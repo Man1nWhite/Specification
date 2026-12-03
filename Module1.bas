@@ -29,11 +29,13 @@ Public Sub СформироватьТКП()
     Dim widths As Variant
     Dim isGroup As Boolean
     Dim number As String, subjectText As String, headers As Variant, errorText As String
+    Dim createdWord As Boolean, specBuilt As Boolean, missing As String
 
     On Error GoTo Failed
 
     Application.Calculate
     itemCount = СобратьСпецификацию()
+    specBuilt = True
     If itemCount = 0 Then
         MsgBox "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО.", vbExclamation
         Exit Sub
@@ -52,22 +54,50 @@ Public Sub СформироватьТКП()
     On Error Resume Next
     Set wd = GetObject(, "Word.Application")
     On Error GoTo Failed
-    If wd Is Nothing Then Set wd = CreateObject("Word.Application")
+    If wd Is Nothing Then
+        Set wd = CreateObject("Word.Application")
+        createdWord = True
+    End If
     wd.Visible = True
+    wd.ScreenUpdating = False
     Set doc = wd.Documents.Add(templatePath)
 
-    Set info = НайтиЛист("Наценки-Скидки")
-    number = НомерПредложения(ЧистыйТекст(info.Range("C2").Value2))
-    doc.Bookmarks("Num").Range.Text = number
-    doc.Bookmarks("Customer").Range.Text = ЧистыйТекст(info.Range("C3").Value2)
-    doc.Bookmarks("Object").Range.Text = ЧистыйТекст(info.Range("C4").Value2)
-    subjectText = ЧистыйТекст(info.Range("C5").Value2)
-    If doc.Bookmarks.Exists("Subject") And Len(subjectText) > 0 Then
-        doc.Bookmarks("Subject").Range.Text = subjectText
+    ' Fail before writing anything when the template is not the reviewed one.
+    missing = ""
+    If Not doc.Bookmarks.Exists("Num") Then missing = missing & "Num, "
+    If Not doc.Bookmarks.Exists("Customer") Then missing = missing & "Customer, "
+    If Not doc.Bookmarks.Exists("Object") Then missing = missing & "Object, "
+    If Not doc.Bookmarks.Exists("HeaderNum") Then missing = missing & "HeaderNum, "
+    If Not doc.Bookmarks.Exists("Spec_Table") Then missing = missing & "Spec_Table, "
+    If Len(missing) > 0 Then
+        missing = Left$(missing, Len(missing) - 2)
+        Err.Raise vbObjectError + 1003, "СформироватьТКП", _
+                  "В шаблоне нет закладок: " & missing
     End If
+
+    Set info = НайтиЛист("Наценки-Скидки")
+    If info Is Nothing Then
+        ' Python treats a missing metadata sheet as empty metadata.
+        number = ""
+        subjectText = ""
+        doc.Bookmarks("Customer").Range.Text = ""
+        doc.Bookmarks("Object").Range.Text = ""
+    Else
+        number = НомерПредложения(ЧистыйТекст(info.Range("C2").Value2))
+        doc.Bookmarks("Customer").Range.Text = ЧистыйТекст(info.Range("C3").Value2)
+        doc.Bookmarks("Object").Range.Text = ЧистыйТекст(info.Range("C4").Value2)
+        subjectText = ЧистыйТекст(info.Range("C5").Value2)
+        If doc.Bookmarks.Exists("Subject") And Len(subjectText) > 0 Then
+            doc.Bookmarks("Subject").Range.Text = subjectText
+        End If
+    End If
+    doc.Bookmarks("Num").Range.Text = number
     doc.Bookmarks("HeaderNum").Range.Text = number
 
     Set spec = НайтиЛист("Спец_ТКП")
+    If spec Is Nothing Then
+        Err.Raise vbObjectError + 1005, "СформироватьТКП", "Не найден лист 'Спец_ТКП'"
+    End If
     lastRow = spec.Cells(spec.Rows.Count, "A").End(xlUp).Row
     Set specRange = doc.Bookmarks("Spec_Table").Range
     If specRange.Tables.Count > 0 Then
@@ -125,13 +155,22 @@ Public Sub СформироватьТКП()
         tbl.Columns(col).PreferredWidthType = 2
         tbl.Columns(col).PreferredWidth = widths(col - 1)
     Next col
+    ' Match the Python engine: centred table and 1 pt paragraph spacing.
+    tbl.Rows.Alignment = 1 ' wdAlignRowCenter
+    tbl.Range.ParagraphFormat.SpaceBefore = 1
+    tbl.Range.ParagraphFormat.SpaceAfter = 1
+    wd.ScreenUpdating = True
     Exit Sub
 
 Failed:
     errorText = Err.Description
     On Error Resume Next
     If Not doc Is Nothing Then doc.Close False
-    ОчиститьПредпросмотр
+    If Not wd Is Nothing Then wd.ScreenUpdating = True
+    If createdWord And Not wd Is Nothing Then wd.Quit False
+    ' The preview is only cleared when the specification itself failed to
+    ' build; a later error (template, Word) leaves the user's data visible.
+    If Not specBuilt Then ОчиститьПредпросмотр
     On Error GoTo 0
     MsgBox "Не удалось сформировать ТКП: " & errorText, vbExclamation
 End Sub
@@ -163,8 +202,16 @@ Private Function СобратьСпецификацию() As Long
     Dim dst As Worksheet, src As Worksheet
     Dim oldLastRow As Long, outRow As Long, headingNo As Long
     Dim sheetNo As Long, totalItems As Long
+    Dim screenState As Boolean
+
+    On Error GoTo Failed
+    screenState = Application.ScreenUpdating
+    Application.ScreenUpdating = False
 
     Set dst = НайтиЛист("Спец_ТКП")
+    If dst Is Nothing Then
+        Err.Raise vbObjectError + 1004, "СобратьСпецификацию", "Не найден лист 'Спец_ТКП'"
+    End If
     oldLastRow = dst.Cells(dst.Rows.Count, "A").End(xlUp).Row
     With dst.Range("A1:F" & CStr(Application.Max(oldLastRow, 1)))
         .ClearContents
@@ -209,6 +256,11 @@ Private Function СобратьСпецификацию() As Long
     dst.Columns("F").Hidden = True
     dst.Range("B1:B" & CStr(Application.Max(outRow - 1, 1))).WrapText = True
     СобратьСпецификацию = totalItems
+    Application.ScreenUpdating = screenState
+    Exit Function
+Failed:
+    Application.ScreenUpdating = screenState
+    Err.Raise Err.Number, Err.Source, Err.Description
 End Function
 
 Private Function ОбработатьЛист(ByVal src As Worksheet, ByVal cabNo As Long, _
@@ -260,7 +312,10 @@ Private Function ОбработатьЛист(ByVal src As Worksheet, ByVal cabN
             If effBlock > 0 Then
                 rawQty = src.Cells(r, "G").Value2
                 If ЧислоКоличества(rawQty, qty) Then
-                    If qty > 0 Then
+                    ' A positive quantity that rounds to zero at the six-decimal
+                    ' display precision is not a deliverable row; skip it in
+                    ' both engines instead of printing «0» in Appendix 3.
+                    If qty > 0 And ОкруглённоеКоличество(qty) > 0 Then
                         description = ЧистыйТекст(src.Cells(r, "C").Value2)
                         article = ЧистыйТекст(src.Cells(r, "D").Value2)
                         unit = ЧистыйТекст(src.Cells(r, "F").Value2)
@@ -359,6 +414,15 @@ InvalidNumber:
     ЧислоКоличества = False
 End Function
 
+Private Function ОкруглённоеКоличество(ByVal qty As Double) As Double
+    ' Same six-decimal rounding as ТекстКоличества and Python's format_qty.
+    If Abs(qty) > 1E+302 Then
+        ОкруглённоеКоличество = qty
+    Else
+        ОкруглённоеКоличество = Round(qty * 1000000, 0) / 1000000
+    End If
+End Function
+
 Private Function ТекстКоличества(ByVal value As Variant) As String
     ' Fixed decimal format avoids scientific notation; strip insignificant zeros.
     Dim text As String, rounded As Double
@@ -419,9 +483,10 @@ End Function
 
 Private Function НомерПредложения(ByVal value As String) As String
     ' The first page and the running head show the same number, so the «№» sign
-    ' is normalised here instead of having to be typed into the sheet.
+    ' is normalised here instead of having to be typed into the sheet. Cleaning
+    ' first also blanks Excel error literals, matching Python's format_number.
     Dim numberText As String
-    numberText = Trim$(value)
+    numberText = ЧистыйТекст(value)
     If Len(numberText) = 0 Then Exit Function
     If Left$(numberText, 1) = "№" Then numberText = Trim$(Mid$(numberText, 2))
     If Len(numberText) = 0 Then
@@ -432,11 +497,30 @@ Private Function НомерПредложения(ByVal value As String) As Stri
 End Function
 
 Private Function ЧистыйТекст(ByVal value As Variant) As String
+    ' Normalise a cell value to one line. Numeric values are converted through
+    ' the locale and then the decimal comma is replaced, so an article or a
+    ' quantity reads the same as Python's str()/clean_text() on any Windows.
+    ' NBSP is replaced explicitly because Trim$ only removes ASCII spaces.
+    Dim text As String
     If IsError(value) Or IsNull(value) Or IsEmpty(value) Then Exit Function
     If VarType(value) = vbBoolean Then Exit Function ' A boolean carries no specification text.
-    ЧистыйТекст = Trim$(Replace(Replace(Replace(Replace(CStr(value), _
-                   vbCrLf, " "), vbCr, " "), vbLf, " "), vbTab, " "))
-    If ЭтоОшибкаExcel(ЧистыйТекст) Then ЧистыйТекст = ""
+    Select Case VarType(value)
+        Case vbDouble, vbSingle, vbInteger, vbLong, vbCurrency, vbByte, vbDecimal
+            text = Replace(CStr(value), ",", ".")
+        Case vbDate
+            If CDbl(value) = Int(CDbl(value)) Then
+                text = Format$(value, "yyyy-mm-dd")
+            Else
+                text = Format$(value, "yyyy-mm-dd hh:nn:ss")
+            End If
+        Case Else
+            text = CStr(value)
+    End Select
+    text = Replace(text, ChrW(160), " ")
+    text = Trim$(Replace(Replace(Replace(Replace(text, _
+               vbCrLf, " "), vbCr, " "), vbLf, " "), vbTab, " "))
+    If ЭтоОшибкаExcel(text) Then text = ""
+    ЧистыйТекст = text
 End Function
 
 Private Function ЭтоОшибкаExcel(ByVal value As String) As Boolean

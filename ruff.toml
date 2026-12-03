@@ -1,16 +1,22 @@
 # Pinned so local runs and CI agree regardless of the installed ruff version.
 target-version = "py310"
 line-length = 120
+extend-exclude = ["docs"]
 
 [lint]
 select = [
     "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
     "F",   # pyflakes
     "I",   # import sorting
     "UP",  # pyupgrade
     "B",   # flake8-bugbear
     "SIM", # flake8-simplify
     "EXE", # flake8-executable
+    "C4",  # flake8-comprehensions
+    "PIE", # flake8-pie
+    "PERF", # perflint
+    "S314", # suspicious xml.etree usage
     "RUF", # ruff-specific rules
 ]
 ignore = [

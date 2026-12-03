@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import openpyxl
+from _helpers import load_workbook_quiet
 from pyopenvba.apps.excel import ExcelApplication
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,9 +19,7 @@ WORKBOOK = ROOT / "Gen_TKP.xlsm"
 
 
 def load_formulas():
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-        return openpyxl.load_workbook(WORKBOOK, data_only=False)
+    return load_workbook_quiet(WORKBOOK, data_only=False)
 
 
 class WorkbookCostTests(unittest.TestCase):

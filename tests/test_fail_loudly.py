@@ -10,6 +10,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import openpyxl
+from _helpers import load_workbook_quiet
 from lxml import etree
 
 from generate_tkp import (
@@ -83,8 +84,10 @@ class FailLoudlyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.docx"
             out.write_bytes(b"previous")
-            with (patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
-                  self.assertRaises(PermissionError)):
+            with (
+                patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
+                self.assertRaises(PermissionError),
+            ):
                 generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
             self.assertEqual(out.read_bytes(), b"previous")
             self.assertEqual(list(Path(tmp).iterdir()), [out])
@@ -118,6 +121,95 @@ class FailLoudlyTests(unittest.TestCase):
             with self.assertRaisesRegex(TemplateError, "Customer"):
                 generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
             self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_allow_unresolved_cli_warns_and_writes(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "1"
+            ws["C4"], ws["D4"], ws["F4"], ws["G4"] = '=D4&" kit"', "ART-1", "шт.", 1
+            wb.save(book)
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
+            self.assertEqual(code, 0)
+            self.assertIn("1!C4", err.getvalue())
+            self.assertTrue(out.exists())
+            with ZipFile(out) as archive:
+                self.assertIn("word/document.xml", archive.namelist())
+
+    def test_missing_spec_table_bookmark_does_not_touch_output(self):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "broken.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        for el in root.iter(f"{W}bookmarkStart"):
+                            if el.get(f"{W}name") == "Spec_Table":
+                                el.getparent().remove(el)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_missing_header_num_bookmark_does_not_touch_output(self):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "broken.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/header1.xml":
+                        root = etree.fromstring(data)
+                        for el in root.iter(f"{W}bookmarkStart"):
+                            if el.get(f"{W}name") == "HeaderNum":
+                                el.getparent().remove(el)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "HeaderNum"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_spec_table_anchor_relocates_unrelated_bookmarks(self):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "shared.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+                        paragraph = start.getparent()
+                        shared_id = start.get(f"{W}id")
+                        keep_start = etree.SubElement(paragraph, f"{W}bookmarkStart")
+                        keep_start.set(f"{W}id", shared_id)
+                        keep_start.set(f"{W}name", "_KeepMe")
+                        keep_end = etree.SubElement(paragraph, f"{W}bookmarkEnd")
+                        keep_end.set(f"{W}id", shared_id)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+            starts = {el.get(f"{W}id"): el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")}
+            start_ids = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+            ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+            self.assertIn("_KeepMe", starts.values())
+            self.assertEqual(len(start_ids), len(set(start_ids)))
+            self.assertEqual(len(ends), len(set(ends)))
+            self.assertEqual(set(start_ids), set(ends))
+            spec = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+            self.assertEqual(spec.getparent().tag, f"{W}p")
+            self.assertEqual(spec.getparent().getparent().tag, f"{W}tc")
 
     def test_assets_have_no_author_metadata(self):
         dc = "{http://purl.org/dc/elements/1.1/}"
@@ -167,13 +259,14 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("демонстрационных данных", err.getvalue())
             with ZipFile(TEMPLATE) as src, ZipFile(out) as dst:
+
                 def headers(z):
                     return sorted(n for n in z.namelist() if n.startswith("word/header") and n.endswith(".xml"))
 
                 self.assertEqual(headers(src), headers(dst))
 
     def test_demo_does_not_mutate_workbook(self):
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         before = wb["1"]["G4"].value
         with TemporaryDirectory() as tmp:
             data = generate_tkp(wb, output_path=Path(tmp) / "out.docx", use_demo_if_empty=True)
@@ -188,3 +281,48 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(find_default_workbook(base), base / "Gen_TKP.xlsm")
         rows = build_preview_rows([SpecSection("empty"), SpecSection("full", [SpecItem("x", "a", "шт.", 1)])])
         self.assertEqual(rows[0][0], "1.")
+
+    def test_invalid_workbook_cli_reports_russian_error(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xls"
+            book.write_bytes(b"not an Excel file")
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("Ошибка", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            self.assertFalse(out.exists())
+
+    def test_corrupt_template_xml_reports_russian_error(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "1"
+            ws["C4"], ws["D4"], ws["G4"] = "Module", "A", 1
+            wb.save(book)
+            wb.close()
+            template = Path(tmp) / "broken.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        data = b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p></w:body>'
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-t", str(template), "-o", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("XML", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            self.assertFalse(out.exists())
+
+    def test_output_cannot_replace_an_input(self):
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "same.docx"
+            shutil.copy(TEMPLATE, target)
+            with self.assertRaisesRegex(WorkbookError, "совпадать"):
+                generate_tkp(WORKBOOK, target, target)

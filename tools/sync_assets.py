@@ -13,21 +13,126 @@ Excel and Word are not required for this packaging step.
 
 from __future__ import annotations
 
-import os
+import argparse
 import posixpath
+import re
+import shutil
+import sys
 from copy import deepcopy
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-from zipfile import ZIP_DEFLATED, ZipFile
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from lxml import etree
 from pyopenvba import ExcelFile
+
+# `python tools/sync_assets.py` puts tools/ on sys.path; make the repository
+# root importable so the sibling modules below resolve in that mode as well as
+# when the package is imported by the tests.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.ooxml_utils import (
+    NS,
+    PPR_ORDER,
+    TCPR_ORDER,
+    XML_PARSER,
+    XML_SPACE,
+    W,
+    add_empty_bookmark,
+    append_parameter_runs,
+    arial_rpr,
+    bookmark,
+    drop_para_ids,
+    drop_unpaired_bookmarks,
+    free_bookmark_id,
+    insert_in_order,
+    paragraph_text_of,
+    remove_bookmark,
+    replace_zip_part,
+    run,
+    set_cell_text,
+    set_paragraph_text,
+    word_text,
+    write_xml,
+    xml_root,
+)
+from tools.ooxml_utils import (
+    RPR_ORDER as RPR_ORDER,
+)
+from tools.ooxml_utils import (
+    W_NS as W_NS,
+)
+from tools.ooxml_utils import (
+    parameter_run as parameter_run,
+)
+from tools.ooxml_utils import (
+    split_parameters as split_parameters,
+)
+from tools.ooxml_utils import (
+    styled_run as styled_run,
+)
+from tools.template_content import (
+    APPENDIX_LIST_ANCHOR,
+    BASIS_HEADING,
+    BASIS_INTRO,
+    BASIS_ITEMS,
+    CALENDAR_PLAN_ANCHOR,
+    DOCUMENT_BLOCKS,
+    DOCUMENT_TITLE,
+    DOCUMENTS_ANCHOR,
+    DURATION_ANCHOR,
+    DURATION_LABEL,
+    DURATION_VALUE,
+    EXCLUSIONS_HEADING,
+    EXCLUSIONS_INTRO,
+    EXCLUSIONS_ITEMS,
+    GANTT_ANCHOR,
+    GANTT_STAGES,
+    GANTT_WEEKS,
+    HOUSE_SIZE,
+    LEGACY_DUTIES_HEADING,
+    LEGACY_EXCLUSIONS_HEADING,
+    LEGACY_GANTT_CAPTION,
+    LEGACY_GANTT_HEADING,
+    LEGACY_INFORMATION_GROUP,
+    LEGACY_NOTE_HEADING,
+    LEGACY_SITE_READINESS_HEADING,
+    MOUNTING_ANCHOR,
+    MOUNTING_EXTRA_WORKS,
+    MOUNTING_FIRST_WORK,
+    MOUNTING_NOTE,
+    MOUNTING_NOTE_ANCHOR,
+    NUMBER_PLACEHOLDER,
+    PARAMS_LEGEND,
+    PARAMS_LEGEND_ANCHOR,
+    PAYMENTS,
+    PNR_TABLE_ANCHOR,
+    PREVIEW_SHEET,
+    REFERENCE_APPENDICES,
+    REMOVED_DOCUMENTS,
+    RETIRED_SIZES,
+    REVIEWED_WORDINGS,
+    REWORDINGS,
+    SITE_READINESS,
+    SITE_READINESS_INTRO,
+    STAGE_RENAMES,
+    TERMS,
+    TERMS_COLUMNS,
+    TERMS_INTRO,
+    TERMS_TITLE,
+    TRAVEL_NOTE_MOUNTING,
+    TRAVEL_NOTE_PNR,
+    TRAVEL_NOTE_PREFIX,
+)
+
+# Parsing is deliberately offline and does not expand entities: the assets are
+# ZIP packages of XML parts, not documents that need external resources.
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE_DOTX = ROOT / "ТКП_шаблон.dotx"
 
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 X_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -35,432 +140,9 @@ DC_NS = "http://purl.org/dc/elements/1.1/"
 CP_NS = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
 EP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
 VT_NS = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
-W = f"{{{W_NS}}}"
 X = f"{{{X_NS}}}"
-NS = {"w": W_NS}
 
-PREVIEW_SHEET = "Спец_ТКП"
 
-# Word shows this property as the document name when a document is created from
-# the template. The visible title on the first page stays untouched.
-DOCUMENT_TITLE = "ТКП"
-
-# ---------------------------------------------------------------------------
-# Typography policy
-# ---------------------------------------------------------------------------
-# OOXML stores font sizes in half-points. Every piece of body text is 12 pt
-# ("24"); the 10 pt ("20") and 11 pt ("22") sizes the template used to mix are
-# retired, both in direct run formatting and in the styles/numbering the
-# document actually uses. Running heads and footers keep their own small sizes.
-HOUSE_SIZE = "24"
-RETIRED_SIZES = frozenset({"20", "22"})
-
-# One table is deliberately set at 11 pt: the stages of the calendar plan in
-# Appendix 8. Four columns of names and terms wrap badly at 12 pt, and the table
-# is a schedule rather than prose, so the smaller size stays. It is the only
-# exception to the house size, and `apply_font_policy` skips exactly this table.
-CALENDAR_PLAN_ANCHOR = "Плановая дата выполнения"
-CALENDAR_PLAN_SIZE = "22"
-
-# ---------------------------------------------------------------------------
-# Reviewed content
-# ---------------------------------------------------------------------------
-# The running header repeats the number from the «Номер» row of the first page
-# through a REF field, so both placeholders have to read the same.
-NUMBER_PLACEHOLDER = "№ __/1 от __.__.2026"
-
-# Page two opens with what the offer rests on. The general note that the price
-# «may be refined» gave the customer nothing to hold on to, so it names the
-# source document. The wording is deliberately one sentence on one line: the
-# review asked for short blocks where every sentence carries weight, so the
-# four-bullet list of the previous revision is gone, and the document it rests on
-# stays inside the same sentence instead of starting a line of its own. The
-# constants below are the source of truth, and the sync step rewrites this
-# paragraph to them; the empty item list also folds a template that still keeps
-# the document on a separate line back into one paragraph.
-BASIS_HEADING = "Исходные данные и допущения:"
-BASIS_INTRO = (
-    "Предложение подготовлено на основании следующих исходных данных: "
-    "документ-основание — ____________ (наименование), № ____ от __.__.____, "
-    "ревизия ____;"
-)
-BASIS_ITEMS: tuple[str, ...] = ()
-LEGACY_NOTE_HEADING = "Примечание:"
-
-# Then the scope boundary: what the offer does not cover. The introduction that
-# used to open the list («В объём и стоимость настоящего предложения не
-# входят:») repeated the heading, so the bullets follow it directly.
-EXCLUSIONS_HEADING = "Не входит в объём предложения:"
-EXCLUSIONS_INTRO = ""
-EXCLUSIONS_ITEMS = (
-    "поставка, монтаж и подключение датчиков, измерительных преобразователей и "
-    "исполнительных механизмов;",
-    "внешние кабельные связи между датчиками, механизмами и шкафами управления: "
-    "поставка, прокладка и расключение;",
-    "строительная часть, подготовка помещений и устройство оснований под шкафы;",
-    "поставка и установка АРМ и серверов верхнего уровня;",
-    "электропитание шкафов, включая ИБП и контур гарантированного питания;",
-    "проектная документация стадий «П» и «Р» по объекту в целом: Исполнитель "
-    "разрабатывает РКД в части ПТК АСУ ТП;",
-    "метрологическая аттестация измерительных каналов и поверка средств измерений;",
-    "экспертиза промышленной безопасности документации и технических устройств;",
-    "мероприятия по категорированию объекта КИИ и выполнению требований ФСТЭК "
-    "России, включая аттестацию по требованиям информационной безопасности;",
-    "согласование документации и получение разрешений в надзорных органах.",
-)
-# The first revision of this template called the block «Допущения».
-LEGACY_EXCLUSIONS_HEADING = "Допущения:"
-
-# A «Обязательства Заказчика» section stood between the exclusions and the
-# warranty. It repeated what Appendix 5 already requires from the customer in
-# detail, so it was cut: site readiness is stated once, next to the mounting
-# scope. A template of the previous revision still carries the block, and the
-# sync step removes it rather than leaving a duplicate behind.
-LEGACY_DUTIES_HEADING = "Обязательства Заказчика:"
-
-# The parameters table lists the stages but never said how long the whole
-# project takes; the critical path of Appendix 8 adds up to 35 weeks.
-DURATION_ANCHOR = "ИТОГО без НДС"
-DURATION_LABEL = "Общий срок реализации проекта"
-DURATION_VALUE = "35 недель"
-
-# Payment terms: the moment of the second payment for the equipment, seven days
-# instead of three for the stage advance, and the invoice that follows the signed
-# act. The review cut the sentence about the moment title passes to the customer:
-# the conditions of payment name the signed УПД once, and the guarantee runs from
-# the same document, so the paragraph stops there.
-PAYMENT_EQUIPMENT_ANCHOR = "Оплата аванса в размере 50% от стоимости оборудования"
-PAYMENT_EQUIPMENT = (
-    "Оплата аванса в размере 50% от стоимости оборудования согласно пунктам 1–4 в "
-    "течение 7 (семи) календарных дней с даты подписания Сторонами Договора, 50% "
-    "от стоимости в течение 7 (семи) календарных дней с даты подписания Сторонами "
-    "универсального передаточного документа (УПД), оформляемого при передаче "
-    "оборудования на складе Заказчика."
-)
-PAYMENT_WORKS_ANCHOR = "Оплата работ по пунктам 5–8"
-PAYMENT_WORKS = (
-    "Оплата работ по пунктам 5–8 осуществляется поэтапно: аванс в размере 50% от "
-    "стоимости работ по этапу в течение 7 (семи) календарных дней с даты начала "
-    "этапа по календарному плану, 50% от стоимости работ по этапу в течение 7 "
-    "(семи) календарных дней с даты подписания акта выполненных работ. Возможен "
-    "зачёт аванса пропорционально сумме ежемесячного выполнения."
-)
-PAYMENT_TRAINING_ANCHOR = "Оплата по пункту 9"
-PAYMENT_TRAINING = (
-    "Оплата по пункту 9 в размере 100% осуществляется в течение 10 (десяти) "
-    "календарных дней с даты направления счёта; счёт выставляется после подписания "
-    "Сторонами акта оказанных услуг."
-)
-PAYMENTS = (
-    (PAYMENT_EQUIPMENT_ANCHOR, PAYMENT_EQUIPMENT),
-    (PAYMENT_WORKS_ANCHOR, PAYMENT_WORKS),
-    (PAYMENT_TRAINING_ANCHOR, PAYMENT_TRAINING),
-)
-
-# Guarantee, the status of the document and the confidentiality clause: the
-# offered wording with which the review closed. The guarantee counts from «с
-# даты ввода в эксплуатацию», capped by «но не более 30 месяцев с даты
-# поставки» — the отсчёт from «даты перехода права собственности» a customer
-# keeps rejecting; the status clause says the document is not a public offer
-# (ст. 435 ГК РФ) instead of calling itself an «официальное» предложение with
-# a price and a validity period; the confidentiality clause exempts the
-# customer's own tender procedures from the non-disclosure rule, which the old
-# wording locked out. An earlier revision shipped the old wordings, so the
-# paragraph is located by its opening words and rewritten when it differs.
-WARRANTY_ANCHOR = "Гарантия на оборудование"
-WARRANTY = (
-    "Гарантия на оборудование АРКС400 — 24 месяца, на остальное оборудование — "
-    "12 месяцев, исчисляемые с даты ввода в эксплуатацию, но не более 30 месяцев "
-    "с даты поставки."
-)
-STATUS_DOCUMENT_ANCHOR = "Настоящий документ"
-STATUS_DOCUMENT = (
-    "Настоящий документ не является публичной офертой; окончательные условия "
-    "определяются Договором."
-)
-CONFIDENTIALITY_ANCHOR = "Информация, содержащаяся"
-CONFIDENTIALITY = (
-    "Информация, содержащаяся в настоящем документе, представляет собой "
-    "коммерческую тайну Исполнителя и является конфиденциальной для третьих лиц. "
-    "Никакая часть настоящего документа не может быть скопирована, воспроизведена "
-    "или передана в каком-либо виде третьим лицам без письменного разрешения "
-    "Исполнителя, за исключением случаев, предусмотренных закупочными процедурами "
-    "Заказчика."
-)
-REVIEWED_WORDINGS = (
-    (WARRANTY_ANCHOR, WARRANTY),
-    (STATUS_DOCUMENT_ANCHOR, STATUS_DOCUMENT),
-    (CONFIDENTIALITY_ANCHOR, CONFIDENTIALITY),
-)
-
-# Renames applied to whole paragraphs anywhere in the document, tables included.
-# The parameters table, the table of stages in Appendix 8 and the chart now name
-# a stage exactly the same; an earlier revision mixed the names, so a template
-# of that revision is brought forward by renaming the exact paragraph. Matching
-# the whole paragraph keeps prose like «Разработка РКД в части ПТК АСУ ТП.Этап
-# завершается …» untouched, and the old Gantt rows are replaced wholesale by
-# the rebuilt chart anyway.
-STAGE_RENAMES = (
-    ("Наладка ПТК и комплексная наладка системы", "Пусконаладочные работы"),
-    ("Разработка РКД", "Разработка РКД в части ПТК АСУ ТП"),
-    ("Разработка конструкторской документации.", "Разработка РКД в части ПТК АСУ ТП."),
-    ("Доставка", "Доставка оборудования"),
-    ("Монтаж оборудования", "Монтажные работы."),
-    ("Обучение", "Обучение персонала"),
-)
-
-# Openings that are re-worded in place, so the rest of the paragraph (and its
-# runs, which carry non-breaking spaces around the certificate numbers) survives.
-REWORDINGS = (
-    (
-        "Поставка оборудования и выполнение работ по созданию АСУ ТП осуществляется",
-        "Поставка оборудования для создания АСУ ТП осуществляется",
-    ),
-    (
-        "Система «МИРТС» является основой создаваемой АСУ",
-        "ПТК АРКС400 входит в состав системы «МИРТС», которая является основой "
-        "создаваемой АСУ",
-    ),
-)
-
-# The reference pages at the end are appendices in their own right: each gets a
-# «Приложение N» label with the same automatic number the other appendices use,
-# and a numbered line in the list of appendices. The pair is (the line in the
-# list, the opening words of the page the label goes on).
-REFERENCE_APPENDICES = (
-    ("Описание ПТК АРКС400", "АРКС400 — современные универсальные контроллеры"),
-    ("О компании «ЭКСАРА»", "О компании «ЭКСАРА»"),
-)
-# An earlier revision listed the same pages as unnumbered reference material.
-LEGACY_INFORMATION_GROUP = "Информационные материалы"
-APPENDIX_LIST_ANCHOR = "Наименование приложения"
-
-MOUNTING_ANCHOR = "Монтаж шкафов на подготовленные основания"
-MOUNTING_FIRST_WORK = "Разгрузка оборудования и перемещение к месту установки"
-MOUNTING_EXTRA_WORKS = (
-    "Монтаж межшкафных связей",
-    "Монтаж ЛВС и АРМ",
-    "Сборка кроссов",
-    "Маркировка кабелей",
-)
-# Appendix 5 states the site readiness requirements once, without a heading of
-# their own: the sentence above the list introduces them, the way the paragraphs
-# around it introduce their own lists. The list is what the customer has to
-# prepare before mounting, in the order the works need it.
-SITE_READINESS_INTRO = "К началу монтажных работ Заказчик обеспечивает:"
-SITE_READINESS = (
-    "основания и фальшпол: выполненные основания (цоколи) под шкафы по чертежам "
-    "общего вида, [фальшпол с необходимой несущей способностью и кабельными "
-    "каналами], разметка мест установки.",
-    "контур заземления: смонтированный контур защитного и рабочего (информационного) "
-    "заземления с сопротивлением не более 4 Ом, главная заземляющая шина в помещении.",
-    "электропитание: подведённые сети ~220 В (1ф) и [~380 В (3ф)] частотой 50 Гц с "
-    "запасом по мощности не менее [5] кВт на шкаф, отдельные аппараты защиты.",
-    "освещение: рабочее и аварийное освещение не менее 300 лк в зоне монтажа, "
-    "розетки ~220 В для подключения инструмента.",
-    "пропускной режим: оформленные пропуска для персонала и транспорта, допуск к "
-    "работам, согласование огневых и высотных работ, вводный инструктаж по охране труда.",
-    "бытовки: помещения для хранения инструмента и спецодежды, места для отдыха и "
-    "приёма пищи, доступ к санитарно-бытовым помещениям.",
-    "места складирования: крытая запираемая площадка для разгрузки и временного "
-    "хранения оборудования с подъездными путями и возможностью применения "
-    "грузоподъёмной техники.",
-)
-# A heading and a nine-item list opened this block in the previous revision. Both
-# are gone — the sentence above the list does that job — so a template of that
-# revision is brought forward by removing the heading and its duplicates.
-LEGACY_SITE_READINESS_HEADING = "Требования к готовности площадки:"
-MOUNTING_NOTE_ANCHOR = "Примечание: Прокладка и расключение внешних кабельных связей"
-MOUNTING_NOTE = (
-    "Примечание: Прокладка и расключение внешних кабельных связей от "
-    "датчиков/механизмов до шкафов управления выполняются силами Заказчика. В объём "
-    "монтажных работ также не входят: поставка и монтаж кабеленесущих систем (лотки, "
-    "короба, эстакады), устройство кабельных и противопожарных проходок через стены и "
-    "перекрытия, огнезащита кабельных линий и конструкций, демонтаж существующего "
-    "оборудования и кабельных линий, общестроительные и отделочные работы на объекте."
-)
-# The mounting and the commissioning appendices state how the travel expenses of
-# the contractor's crew are covered. The allocation is negotiated per project, so
-# it is a template parameter like the bracketed values above, not a fixed claim:
-# the sender keeps one of the two wordings and deletes the other.
-TRAVEL_NOTE_MOUNTING = (
-    "Командировочные расходы: [оплату командировочных расходов специалистов "
-    "Исполнителя к месту выполнения монтажных работ и обратно (проезд, проживание, "
-    "суточные) осуществляет Заказчик / командировочные расходы включены в стоимость "
-    "монтажных работ]."
-)
-TRAVEL_NOTE_PNR = (
-    "Командировочные расходы: [оплату командировочных расходов специалистов "
-    "Исполнителя к месту выполнения пусконаладочных работ и обратно (проезд, "
-    "проживание, суточные) осуществляет Заказчик / командировочные расходы включены "
-    "в стоимость пусконаладочных работ]."
-)
-PNR_TABLE_ANCHOR = "Настройка контроллеров ПТК"
-# The legend that tells the sender what the bracketed, yellow values mean. It
-# stands after the mounting note, so the whole appendix reads top to bottom:
-# the works, what the customer prepares, what stays out, and how to fill the
-# template.
-PARAMS_LEGEND = (
-    "Параметры шаблона: текст в квадратных скобках, выделенный жёлтым цветом, "
-    "подставляется по проекту; неприменимые фрагменты удаляются перед направлением "
-    "предложения Заказчику."
-)
-
-DOCUMENTS_ANCHOR = "Кабельный журнал"
-# Appendix 4 hands the documentation over in blocks: working documentation
-# (РКД), operational documentation (ЭД), executive documentation and protocols,
-# and acts. Each group row states the format (paper and electronic, PDF, drawings
-# as PDF + DWG), the number of copies and the standard (ЕСКД / ГОСТ 34), so the
-# table stands on its own without an introductory paragraph. The act of the
-# commissioning stage is not documentation: Appendix 8 tracks it with the stage
-# «Пусконаладочные работы», so it is not listed here.
-DOCUMENT_BLOCKS = (
-    (
-        "РКД — рабочая конструкторская документация (ЕСКД, ГОСТ 34.201): "
-        "2 экземпляра на бумажном носителе, 1 экземпляр в электронном виде "
-        "(PDF; графическая часть — PDF + DWG)",
-        (
-            "Схема структурная комплекса технических средств автоматизации",
-            "Схемы соединений внешних проводок и таблицы соединений внешних проводок",
-            "Схемы принципиальные и схемы подключений",
-            "Чертежи общего вида шкафов",
-            "Ведомость покупных изделий",
-            "Программа и методика испытаний (ПМИ)",
-            "Описание прикладного программного обеспечения (ППО)",
-        ),
-    ),
-    (
-        "ЭД — эксплуатационная документация (ГОСТ 34.201): "
-        "2 экземпляра на бумажном носителе, 1 экземпляр в электронном виде "
-        "(PDF; исходные файлы — по запросу)",
-        (
-            "Руководство оператора",
-            "Руководство администратора",
-            "Инструкция по техническому обслуживанию",
-            "Формуляр (паспорт) на оборудование",
-            "Ведомость ЗИП",
-            "Паспорта и сертификаты соответствия на покупное оборудование",
-        ),
-    ),
-    (
-        "Исполнительная документация и протоколы: "
-        "1 экземпляр на бумажном носителе, 1 экземпляр в электронном виде "
-        "(PDF; исполнительные схемы — PDF + DWG)",
-        (
-            "Протоколы заводских приёмо‑сдаточных испытаний (ЗПИ)",
-            "Протоколы приёмо‑сдаточных испытаний (ПСИ)",
-            "Протокол проверки наличия цепи между заземлителями и заземляемыми элементами",
-            "Протокол измерения сопротивления изоляции",
-            "Протокол проверки автоматических выключателей в электроустановках "
-            "напряжением до 1000 В",
-            "Кабельный журнал",
-            "Исполнительные схемы",
-        ),
-    ),
-    (
-        "Акты: 2 экземпляра на бумажном носителе",
-        ("Акты скрытых работ",),
-    ),
-)
-# Rows an earlier revision listed as documentation. The general rows repeated
-# the specific items; the act of the commissioning stage belongs to the calendar
-# plan; the trailing period after «1000 В» is gone with the rebuild.
-REMOVED_DOCUMENTS = frozenset(
-    {
-        "Акт выполненных пусконаладочных работ",
-        "Документация на ППО",
-        "Эксплуатационная документация (руководство оператора, паспорта)",
-    }
-)
-
-# Only the abbreviations the document actually uses: the review found ИМ, ПД,
-# СИ and ТО in the list with no use in the text, and found HMI (Appendix 6),
-# SIL (Appendix 9), УПД (payment terms, Appendix 8) and ГИСП (Appendix 9) used
-# without an entry. ЕСКД joined with the handover blocks of Appendix 4. Latin
-# abbreviations come first, then the Russian ones alphabetically.
-TERMS_TITLE = "Термины и сокращения"
-TERMS_INTRO = "В настоящем документе используются следующие термины и сокращения:"
-TERMS_COLUMNS = ("Сокращение", "Расшифровка")
-TERMS = (
-    ("HMI", "человеко-машинный интерфейс (панель оператора)"),
-    ("SIL", "уровень полноты безопасности (Safety Integrity Level)"),
-    ("АРМ", "автоматизированное рабочее место"),
-    ("АСУ ТП", "автоматизированная система управления технологическим процессом"),
-    ("ГИСП", "Государственная информационная система промышленности"),
-    ("ЕСКД", "единая система конструкторской документации"),
-    ("ЗИП", "запасные части, инструменты и принадлежности"),
-    ("ЗПИ", "заводские приёмо‑сдаточные испытания"),
-    ("ИБП", "источник бесперебойного питания"),
-    ("КИИ", "критическая информационная инфраструктура"),
-    ("ЛВС", "локальная вычислительная сеть"),
-    ("НДС", "налог на добавленную стоимость"),
-    ("ПМИ", "программа и методика испытаний"),
-    ("ПНР", "пусконаладочные работы"),
-    ("ППО", "прикладное программное обеспечение"),
-    ("ПСИ", "приёмо‑сдаточные испытания на объекте"),
-    ("ПТК", "программно-технический комплекс"),
-    ("РКД", "рабочая конструкторская документация"),
-    ("УПД", "универсальный передаточный документ"),
-    ("УСО", "устройства связи с объектом"),
-    ("ФСТЭК России", "Федеральная служба по техническому и экспортному контролю"),
-    ("ЭД", "эксплуатационная документация"),
-)
-
-# Appendix 8 gives the stages in words; the chart shows the same plan in weeks.
-# The bars follow the critical path: 20 weeks of equipment, a week of factory
-# tests, a week of delivery, three weeks of mounting and ten weeks of
-# commissioning — 35 weeks in total.
-#
-# The chart goes straight under the table of stages, without a heading and a
-# caption: the whole appendix is the calendar plan, so «Диаграмма Ганта:» above
-# the bars told the reader nothing new. A template of the previous revision
-# carries both paragraphs, and the sync step removes them.
-LEGACY_GANTT_HEADING = "Диаграмма Ганта:"
-LEGACY_GANTT_CAPTION = (
-    "Полосы показывают недели выполнения этапов; отсчёт недель — с даты "
-    "заключения Договора."
-)
-GANTT_ANCHOR = "20 (двадцать) недель с даты поступления авансового платежа"
-# Stage names match the parameters table and the table of stages word for word;
-# an earlier revision drew «Разработка РКД» in the chart against «Разработка РКД
-# в части ПТК АСУ ТП» in both tables.
-GANTT_STAGES = (
-    ("Разработка РКД в части ПТК АСУ ТП", 1, 10),
-    ("Разработка ППО", 1, 19),
-    ("Заказ и сборка оборудования", 1, 20),
-    ("Заводские приёмо‑сдаточные испытания", 21, 21),
-    ("Доставка оборудования", 22, 22),
-    ("Монтажные работы", 23, 25),
-    ("Пусконаладочные работы", 26, 35),
-    ("Обучение персонала", 35, 35),
-)
-GANTT_WEEKS = 35
-
-# CT_* child order, so that generated properties stay schema-valid for Word.
-RPR_ORDER = (
-    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike",
-    "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid",
-    "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz",
-    "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign",
-    "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
-)
-PPR_ORDER = (
-    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
-    "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
-    "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct",
-    "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
-    "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents",
-    "suppressOverlap", "jc", "textDirection", "textAlignment",
-    "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr",
-)
-TCPR_ORDER = (
-    "cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd",
-    "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark",
-    "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange",
-)
-
-W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
-XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 GROUP_ROW_FILL = "D9D9D9"
 TERMS_COLUMN_TWIPS = ("2200", "7700")
 TERMS_COLUMN_PCT = ("1111", "3889")
@@ -489,279 +171,6 @@ GANTT_SCALE_SIZE = "16"
 # is the only content of that section, and the appendix continues on a portrait
 # page after it, so the document keeps two breaks and three sections.
 GANTT_SECTION_TYPE = "nextPage"
-
-
-def replace_zip_part(
-    path: Path,
-    parts: dict[str, bytes],
-    *,
-    remove_members: set[str] | None = None,
-) -> None:
-    """Replace just the requested members; preserve the other ZIP entries."""
-    remove_members = remove_members or set()
-    mode = path.stat().st_mode & 0o777
-    with NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as temp:
-        temp_path = Path(temp.name)
-    try:
-        with ZipFile(path) as old, ZipFile(temp_path, "w", ZIP_DEFLATED) as new:
-            for info in old.infolist():
-                if info.filename in remove_members:
-                    continue
-                new.writestr(info, parts.get(info.filename, old.read(info.filename)))
-        os.replace(temp_path, path)
-        os.chmod(path, mode)
-    finally:
-        temp_path.unlink(missing_ok=True)
-
-
-def write_xml(element: etree._Element) -> bytes:
-    return etree.tostring(element, encoding="UTF-8", xml_declaration=True, standalone=True)
-
-
-def word_text(element: etree._Element) -> str:
-    return "".join(t.text or "" for t in element.findall(".//w:t", NS))
-
-
-def bookmark(name: str, bookmark_id: int) -> tuple[etree._Element, etree._Element]:
-    start = etree.Element(W + "bookmarkStart", {W + "id": str(bookmark_id), W + "name": name})
-    end = etree.Element(W + "bookmarkEnd", {W + "id": str(bookmark_id)})
-    return start, end
-
-
-def run(text: str, example: etree._Element | None = None) -> etree._Element:
-    result = etree.Element(W + "r")
-    if example is not None:
-        props = example.find(W + "rPr")
-        if props is not None:
-            result.append(deepcopy(props))
-    value = etree.SubElement(result, W + "t")
-    if text.startswith(" ") or text.endswith(" "):
-        value.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-    value.text = text
-    return result
-
-
-def split_parameters(text: str) -> list[tuple[str, bool]]:
-    """Split `text` into plain and yellow (parameter) segments.
-
-    The template marks the values a sender fills in per project with square
-    brackets, and the sync step colours them yellow so they cannot be missed:
-    «[~380 В (3ф)]» is a parameter, «~220 В» is not. Brackets nest nowhere, so a
-    single pass is enough; an unbalanced bracket fails the build instead of
-    shipping a half-marked document.
-    """
-    segments: list[tuple[str, bool]] = []
-    depth = 0
-    current = ""
-    for char in text:
-        if char == "[":
-            if depth:
-                raise ValueError(f"Nested template parameter in {text!r}")
-            if current:
-                segments.append((current, False))
-            current = char
-            depth += 1
-            continue
-        if char == "]":
-            if not depth:
-                raise ValueError(f"Unbalanced template parameter in {text!r}")
-            current += char
-            segments.append((current, True))
-            current = ""
-            depth -= 1
-            continue
-        current += char
-    if depth:
-        raise ValueError(f"Unbalanced template parameter in {text!r}")
-    if current:
-        segments.append((current, False))
-    return segments
-
-
-def parameter_run(text: str, example: etree._Element | None) -> etree._Element:
-    """A run for a {[...]} segment: the brackets stay, the segment is yellow."""
-    result = run(text, example)
-    properties = result.find(W + "rPr")
-    if properties is None:
-        properties = etree.Element(W + "rPr")
-        result.insert(0, properties)
-    if properties.find(W + "highlight") is None:
-        highlight = etree.Element(W + "highlight")
-        highlight.set(W + "val", "yellow")
-        insert_in_order(properties, highlight, RPR_ORDER)
-    return result
-
-
-def append_parameter_runs(
-    paragraph: etree._Element,
-    text: str,
-    example: etree._Element | None,
-) -> None:
-    """Write `text` into `paragraph`; {[...]} segments come out yellow."""
-    for segment, is_parameter in split_parameters(text):
-        if is_parameter:
-            paragraph.append(parameter_run(segment, example))
-        else:
-            paragraph.append(run(segment, example))
-
-
-def remove_bookmark(root: etree._Element, name: str) -> None:
-    """Remove the bookmark `name` together with the end that closes it.
-
-    An earlier revision of the template reused bookmark ids: the «Spec_Table»
-    bookmark shared its id with a `_Toc` entry, so removing every end with that
-    id tore the ends off the other bookmarks as well. The start is paired with
-    its own end by their order in the part, which keeps the rest untouched.
-    """
-    starts = root.xpath(".//w:bookmarkStart[@w:name=$name]", namespaces=NS, name=name)
-    if len(starts) != 1:
-        raise ValueError(f"Expected one bookmark {name!r}, found {len(starts)}")
-    start = starts[0]
-    bm_id = start.get(W + "id")
-    same_id_starts = root.xpath(
-        ".//w:bookmarkStart[@w:id=$id]", namespaces=NS, id=bm_id
-    )
-    ends = root.xpath(".//w:bookmarkEnd[@w:id=$id]", namespaces=NS, id=bm_id)
-    position = same_id_starts.index(start)
-    if ends:
-        end = ends[position] if position < len(ends) else ends[-1]
-        if end.getparent() is not None:
-            end.getparent().remove(end)
-    if start.getparent() is not None:
-        start.getparent().remove(start)
-
-
-def xml_root(element: etree._Element) -> etree._Element:
-    """The root of the part `element` belongs to."""
-    node = element
-    while node.getparent() is not None:
-        node = node.getparent()
-    return node
-
-
-def free_bookmark_id(root: etree._Element) -> int:
-    """An id no bookmark of `root` uses yet.
-
-    The ids are hard-coded numbers in older revisions of this step, and the
-    document already uses some of them for its own `_Hlk` and `_Toc` bookmarks:
-    the same id twice makes Word repair the file, so every created bookmark asks
-    for a free one first.
-    """
-    used = set()
-    for tag in ("bookmarkStart", "bookmarkEnd"):
-        for element in root.iter(W + tag):
-            try:
-                used.add(int(element.get(W + "id")))
-            except (TypeError, ValueError):
-                continue
-    return max(used, default=0) + 1
-
-
-def drop_unpaired_bookmarks(root: etree._Element) -> int:
-    """Remove bookmark starts that no end closes.
-
-    The template of the previous revision reused bookmark ids, so removing one
-    bookmark could take the end of another with it. A start without its end is
-    an invalid part, which Word offers to repair: the start goes instead.
-    """
-    ends = {end.get(W + "id") for end in root.iter(W + "bookmarkEnd")}
-    dropped = 0
-    for start in list(root.iter(W + "bookmarkStart")):
-        if start.get(W + "id") in ends:
-            continue
-        if start.getparent() is not None:
-            start.getparent().remove(start)
-        dropped += 1
-    return dropped
-
-
-def add_empty_bookmark(paragraph: etree._Element, name: str, number: int) -> None:
-    start, end = bookmark(name, number)
-    paragraph.extend((start, end))
-
-
-def insert_in_order(
-    parent: etree._Element, child: etree._Element, order: tuple[str, ...]
-) -> etree._Element:
-    """Insert `child` into `parent` where the OOXML content model expects it."""
-    name = etree.QName(child).localname
-    position = len(parent)
-    for index, existing in enumerate(parent):
-        existing_name = etree.QName(existing).localname
-        if existing_name in order and order.index(existing_name) > order.index(name):
-            position = index
-            break
-    parent.insert(position, child)
-    return child
-
-
-def drop_para_ids(element: etree._Element) -> etree._Element:
-    """Drop w14:paraId/w14:textId from a clone so paragraph ids stay unique."""
-    for node in element.iter():
-        for attribute in (f"{{{W14_NS}}}paraId", f"{{{W14_NS}}}textId"):
-            node.attrib.pop(attribute, None)
-    return element
-
-
-def arial_rpr(bold: bool = False) -> etree._Element:
-    """Run properties in the house face: Arial, optionally bold."""
-    rpr = etree.Element(W + "rPr")
-    fonts = etree.SubElement(rpr, W + "rFonts")
-    fonts.set(W + "ascii", "Arial")
-    fonts.set(W + "hAnsi", "Arial")
-    fonts.set(W + "cs", "Arial")
-    if bold:
-        etree.SubElement(rpr, W + "b")
-    return rpr
-
-
-def styled_run(text: str, *, bold: bool = False) -> etree._Element:
-    result = etree.Element(W + "r")
-    result.append(arial_rpr(bold))
-    value = etree.SubElement(result, W + "t")
-    if text != text.strip():
-        value.set(XML_SPACE, "preserve")
-    value.text = text
-    return result
-
-
-def paragraph_text_of(example: etree._Element, text: str, *, bold: bool = False) -> etree._Element:
-    """Copy the paragraph formatting of `example` and give it one run of `text`."""
-    paragraph = drop_para_ids(deepcopy(example))
-    model = paragraph.find(W + "r")
-    for child in list(paragraph):
-        if child.tag != W + "pPr":
-            paragraph.remove(child)
-    properties = paragraph.find(W + "pPr")
-    if properties is not None:
-        mark = properties.find(W + "rPr")
-        if mark is None and bold:
-            mark = insert_in_order(properties, etree.Element(W + "rPr"), PPR_ORDER)
-        if mark is not None and bold and mark.find(W + "b") is None:
-            insert_in_order(mark, etree.Element(W + "b"), RPR_ORDER)
-    new_run = run(text, model)
-    if bold:
-        rpr = new_run.find(W + "rPr")
-        if rpr is None:
-            rpr = etree.Element(W + "rPr")
-            new_run.insert(0, rpr)
-        if rpr.find(W + "b") is None:
-            insert_in_order(rpr, etree.Element(W + "b"), RPR_ORDER)
-    paragraph.append(new_run)
-    return paragraph
-
-
-def set_paragraph_text(paragraph: etree._Element, text: str) -> None:
-    """Rewrite the runs of `paragraph`, keeping its formatting.
-
-    Segments in square brackets come out yellow: they are template parameters the
-    sender fills in per project.
-    """
-    model = paragraph.find(W + "r")
-    for child in list(paragraph):
-        if child.tag != W + "pPr":
-            paragraph.remove(child)
-    append_parameter_runs(paragraph, text, model)
 
 
 def bullet_paragraph(text: str) -> etree._Element:
@@ -896,9 +305,7 @@ def sync_list_block(
         anchor = bullet
 
 
-def section_heading(
-    body: etree._Element, heading: str, legacy: str | None = None
-) -> etree._Element | None:
+def section_heading(body: etree._Element, heading: str, legacy: str | None = None) -> etree._Element | None:
     """Find a page-two section heading, renaming an earlier wording of it."""
     for paragraph in body.findall(W + "p"):
         text = word_text(paragraph).strip()
@@ -937,62 +344,6 @@ def row_label(row: etree._Element) -> str:
     return word_text(cells[-1]).strip() if cells else ""
 
 
-def set_cell_text(
-    cell: etree._Element,
-    text: str,
-    *,
-    bold: bool = False,
-    numbered: bool = True,
-    align: str | None = None,
-) -> None:
-    """Replace a table cell's content with one paragraph holding `text`."""
-    paragraphs = cell.findall(W + "p")
-    for extra in paragraphs[1:]:
-        cell.remove(extra)
-    paragraph = paragraphs[0]
-    drop_para_ids(paragraph)
-    model = paragraph.find(W + "r")
-    for child in list(paragraph):
-        if child.tag != W + "pPr":
-            paragraph.remove(child)
-    properties = paragraph.find(W + "pPr")
-    if properties is None:
-        properties = etree.Element(W + "pPr")
-        paragraph.insert(0, properties)
-    if not numbered:
-        numbering = properties.find(W + "numPr")
-        if numbering is not None:
-            properties.remove(numbering)
-    if align is not None:
-        justification = properties.find(W + "jc")
-        if justification is None:
-            justification = insert_in_order(properties, etree.Element(W + "jc"), PPR_ORDER)
-        justification.set(W + "val", align)
-    mark = properties.find(W + "rPr")
-    if mark is None and bold:
-        mark = insert_in_order(properties, etree.Element(W + "rPr"), PPR_ORDER)
-    if mark is not None and bold and mark.find(W + "b") is None:
-        insert_in_order(mark, etree.Element(W + "b"), RPR_ORDER)
-    if not text:
-        # An empty cell keeps its paragraph mark and nothing else: a run with an
-        # empty «w:t» would be serialised differently on the next round trip.
-        return
-    if model is None:
-        # The numbered column of these tables holds no run to copy the face
-        # from, so the text falls back to the house formatting.
-        paragraph.append(styled_run(text, bold=bold))
-        return
-    new_run = run(text, model)
-    if bold:
-        rpr = new_run.find(W + "rPr")
-        if rpr is None:
-            rpr = etree.Element(W + "rPr")
-            new_run.insert(0, rpr)
-        if rpr.find(W + "b") is None:
-            insert_in_order(rpr, etree.Element(W + "b"), RPR_ORDER)
-    paragraph.append(new_run)
-
-
 def item_row(example: etree._Element, text: str) -> etree._Element:
     """A numbered data row cloned from `example`, describing `text`."""
     row = drop_para_ids(deepcopy(example))
@@ -1027,6 +378,7 @@ def group_row(example: etree._Element, text: str) -> etree._Element:
 
 def field_runs(instruction: str, cached: str, example: etree._Element | None) -> list[etree._Element]:
     """The runs of a Word field with `instruction` and the `cached` result."""
+
     def holder(child: etree._Element) -> etree._Element:
         result = etree.Element(W + "r")
         if example is not None:
@@ -1057,10 +409,7 @@ def field_runs(instruction: str, cached: str, example: etree._Element | None) ->
     ]
 
 
-
-def _apply_title_and_header_bookmarks(
-    body: etree._Element, header: etree._Element
-) -> None:
+def _apply_title_and_header_bookmarks(body: etree._Element, header: etree._Element) -> None:
     number_cell = customer_cell = object_cell = subject_cell = None
     for table in body.findall(".//w:tbl", NS):
         rows = table.findall("w:tr", NS)
@@ -1084,9 +433,7 @@ def _apply_title_and_header_bookmarks(
         if child.tag != W + "pPr":
             number_p.remove(child)
     number_start, number_end = bookmark("Num", free_bookmark_id(xml_root(number_p)))
-    number_p.extend(
-        (number_start, run(NUMBER_PLACEHOLDER, original_run), number_end)
-    )
+    number_p.extend((number_start, run(NUMBER_PLACEHOLDER, original_run), number_end))
 
     for cell, name in ((customer_cell, "Customer"), (object_cell, "Object")):
         p = cell.find("w:p", NS)
@@ -1116,11 +463,7 @@ def _apply_title_and_header_bookmarks(
         )
 
     running_header = next(
-        (
-            p
-            for p in header.findall(".//w:p", NS)
-            if "Технико-коммерческое предложение" in word_text(p)
-        ),
+        (p for p in header.findall(".//w:p", NS) if "Технико-коммерческое предложение" in word_text(p)),
         None,
     )
     if running_header is None:
@@ -1201,9 +544,7 @@ def add_project_duration(body: etree._Element) -> None:
     rows = table.findall(W + "tr")
     if any(DURATION_LABEL in word_text(row) for row in rows):
         return
-    totals = next(
-        row for row in rows if word_text(row).strip().startswith(DURATION_ANCHOR)
-    )
+    totals = next(row for row in rows if word_text(row).strip().startswith(DURATION_ANCHOR))
     row = drop_para_ids(deepcopy(totals.getprevious()))
     cells = row.findall(W + "tc")
     set_cell_text(cells[0], "")
@@ -1214,15 +555,52 @@ def add_project_duration(body: etree._Element) -> None:
 
 
 def reword_opening(body: etree._Element, old: str, new: str) -> None:
-    """Replace the opening words of a paragraph, keeping its remaining runs."""
+    """Replace the opening words of a paragraph, keeping its remaining runs.
+
+    Word often splits a sentence over several runs after a manual edit, so the
+    opening is consumed across as many leading `w:t` nodes as it takes. The
+    first node receives the new wording, the consumed prefix disappears from
+    the following nodes, and every trailing run keeps its own formatting (and
+    its non-breaking spaces).
+    """
     if has_paragraph(body, new):
         return
     paragraph = find_paragraph(body, old)
-    for value in paragraph.iter(W + "t"):
-        if value.text and value.text.startswith(old):
-            value.text = new + value.text[len(old) :]
-            return
-    raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+    values = list(paragraph.iter(W + "t"))
+    full = "".join(value.text or "" for value in values)
+    if not full.startswith(old):
+        raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+
+    def assign(value: etree._Element, text: str) -> None:
+        value.text = text
+        if text[:1].isspace() or text[-1:].isspace():
+            value.set(XML_SPACE, "preserve")
+
+    remaining = len(old)
+    placed = False
+    for value in values:
+        if remaining <= 0:
+            break
+        text = value.text or ""
+        if not text:
+            continue
+        if not placed:
+            if len(text) >= remaining:
+                assign(value, new + text[remaining:])
+                remaining = 0
+            else:
+                assign(value, new)
+                remaining -= len(text)
+            placed = True
+            continue
+        if len(text) >= remaining:
+            assign(value, text[remaining:])
+            remaining = 0
+        else:
+            assign(value, "")
+            remaining -= len(text)
+    if remaining:
+        raise ValueError(f"Could not reword the paragraph starting with {old!r}")
 
 
 def rename_stages(body: etree._Element) -> None:
@@ -1268,26 +646,21 @@ def extend_appendix_list(body: etree._Element) -> None:
 
 def is_appendix_label(paragraph: etree._Element) -> bool:
     """A «Приложение N» label: its number is a SEQ field, not typed in."""
-    return any(
-        "SEQ App" in (instruction.text or "")
-        for instruction in paragraph.iter(W + "instrText")
-    )
+    return any("SEQ App" in (instruction.text or "") for instruction in paragraph.iter(W + "instrText"))
 
 
 def appendix_number(body: etree._Element, target: etree._Element) -> str:
     """The number an appendix label at `target`'s place in the document shows."""
     position = body.index(target)
     before = sum(
-        1
-        for paragraph in body.findall(W + "p")
-        if is_appendix_label(paragraph) and body.index(paragraph) < position
+        1 for paragraph in body.findall(W + "p") if is_appendix_label(paragraph) and body.index(paragraph) < position
     )
     return str(before + 1)
 
 
 def cached_appendix_number(label: etree._Element) -> etree._Element:
     """The «w:t» of the label that holds the number until Word recalculates it."""
-    return [value for value in label.iter(W + "t")][-1]
+    return list(label.iter(W + "t"))[-1]
 
 
 def appendix_label(example: etree._Element, number: str) -> etree._Element:
@@ -1301,9 +674,7 @@ def appendix_label(example: etree._Element, number: str) -> etree._Element:
 
 def add_reference_appendix_labels(body: etree._Element) -> None:
     """Label the reference pages as Приложение 9 and Приложение 10."""
-    example = next(
-        paragraph for paragraph in body.findall(W + "p") if is_appendix_label(paragraph)
-    )
+    example = next(paragraph for paragraph in body.findall(W + "p") if is_appendix_label(paragraph))
     for _, anchor in REFERENCE_APPENDICES:
         title = find_paragraph(body, anchor)
         label = title.getprevious()
@@ -1332,9 +703,7 @@ def add_document_blocks(body: etree._Element) -> None:
     table = find_table(body, DOCUMENTS_ANCHOR)
     rows = table.findall(W + "tr")
     header = rows[0]
-    example = next(
-        (row for row in rows[1:] if len(row.findall(W + "tc")) > 1), None
-    )
+    example = next((row for row in rows[1:] if len(row.findall(W + "tc")) > 1), None)
     if example is None:
         raise ValueError("Could not locate a document row to clone in Appendix 4")
     for row in rows[1:]:
@@ -1353,6 +722,50 @@ def add_document_blocks(body: etree._Element) -> None:
             anchor = row
 
 
+def _following_block_paragraphs(element: etree._Element) -> list[etree._Element]:
+    """Paragraphs after `element`, up to the next table.
+
+    A note belongs to the block it follows: the mounting travel note lives
+    between the mounting note and the commissioning table, and the commissioning
+    travel note lives between that table and the next one. Stopping at the next
+    table keeps the two travel notes from being confused with each other.
+    """
+    paragraphs = []
+    sibling = element.getnext()
+    while sibling is not None:
+        if sibling.tag == W + "tbl":
+            break
+        if sibling.tag == W + "p":
+            paragraphs.append(sibling)
+        sibling = sibling.getnext()
+    return paragraphs
+
+
+def _sync_note_after(anchor: etree._Element, prefix: str, text: str) -> etree._Element:
+    """Keep exactly one `prefix` note after `anchor`, worded as `text`.
+
+    Matching by prefix rather than by the full current wording is what makes a
+    changed constant a rewrite instead of a duplicate. Extra copies left by an
+    earlier revision go, and the surviving paragraph keeps its yellow parameter
+    runs because `set_paragraph_text` rebuilds them.
+    """
+    matches = [
+        paragraph
+        for paragraph in _following_block_paragraphs(anchor)
+        if word_text(paragraph).strip().startswith(prefix)
+    ]
+    if not matches:
+        note = note_paragraph(text)
+        anchor.addnext(note)
+        return note
+    note = matches[0]
+    if word_text(note).strip() != text:
+        set_paragraph_text(note, text)
+    for extra in matches[1:]:
+        extra.getparent().remove(extra)
+    return note
+
+
 def add_parameter_notes(body: etree._Element) -> None:
     """The travel expenses of the mounting and the commissioning, and the legend.
 
@@ -1360,22 +773,15 @@ def add_parameter_notes(body: etree._Element) -> None:
     allocation is a template parameter with two wordings the sender chooses
     between, like the bracketed readiness values of Appendix 5. The legend after
     the mounting note explains what the bracketed yellow segments mean. The
-    steps are idempotent: a note already in the document is not added twice.
+    steps are idempotent: a note already in the document is not added twice, and
+    a changed constant rewrites the existing note in place.
     """
     mounting_note = find_paragraph(body, MOUNTING_NOTE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_MOUNTING):
-        mounting_note.addnext(note_paragraph(TRAVEL_NOTE_MOUNTING))
-    travel = next(
-        paragraph
-        for paragraph in body.findall(W + "p")
-        if word_text(paragraph).strip() == TRAVEL_NOTE_MOUNTING
-    )
-    if not has_paragraph(body, PARAMS_LEGEND):
-        travel.addnext(note_paragraph(PARAMS_LEGEND))
+    travel = _sync_note_after(mounting_note, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_MOUNTING)
+    _sync_note_after(travel, PARAMS_LEGEND_ANCHOR, PARAMS_LEGEND)
 
     table = find_table(body, PNR_TABLE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_PNR):
-        table.addnext(note_paragraph(TRAVEL_NOTE_PNR))
+    _sync_note_after(table, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_PNR)
 
 
 def add_mounting_scope(body: etree._Element) -> None:
@@ -1396,10 +802,15 @@ def add_mounting_scope(body: etree._Element) -> None:
             continue
         row = item_row(example, text)
         if anchor is not None and anchor in labels:
-            table.insert(list(table).index(rows[labels.index(anchor)]), row)
+            index = labels.index(anchor)
+            table.insert(list(table).index(rows[index]), row)
+            labels.insert(index, text)
+            # `rows` and `labels` must describe the same table after an insert:
+            # the next insertion before an anchor uses both.
+            rows = table.findall(W + "tr")
         else:
             table.append(row)
-        labels.append(text)
+            labels.append(text)
 
     note = find_paragraph(body, MOUNTING_NOTE_ANCHOR)
     if word_text(note).strip() != MOUNTING_NOTE:
@@ -1412,11 +823,7 @@ def add_mounting_scope(body: etree._Element) -> None:
     ]:
         body.remove(heading)
 
-    intros = [
-        paragraph
-        for paragraph in body.findall(W + "p")
-        if word_text(paragraph).strip() == SITE_READINESS_INTRO
-    ]
+    intros = [paragraph for paragraph in body.findall(W + "p") if word_text(paragraph).strip() == SITE_READINESS_INTRO]
     if not intros:
         intro = paragraph_text_of(note, SITE_READINESS_INTRO)
         note.addprevious(intro)
@@ -1425,18 +832,14 @@ def add_mounting_scope(body: etree._Element) -> None:
     # without finding its heading left a second copy behind: keep one block.
     for extra in intros[1:]:
         following = extra.getnext()
-        while following is not None and following.tag == W + "p" and is_item_bullet(
-            following
-        ):
+        while following is not None and following.tag == W + "p" and is_item_bullet(following):
             following.getparent().remove(following)
             following = extra.getnext()
         body.remove(extra)
     intro = intros[0]
     current = []
     following = intro.getnext()
-    while following is not None and following.tag == W + "p" and is_item_bullet(
-        following
-    ):
+    while following is not None and following.tag == W + "p" and is_item_bullet(following):
         current.append(following)
         following = following.getnext()
     for paragraph, text in zip(current, SITE_READINESS, strict=False):
@@ -1466,9 +869,7 @@ def add_terms_page(body: etree._Element) -> None:
             raise ValueError("Could not locate the terms table")
         fill_terms_table(table)
         return
-    heading = paragraph_text_of(
-        find_paragraph(body, "Приложения", exact=True), TERMS_TITLE
-    )
+    heading = paragraph_text_of(find_paragraph(body, "Приложения", exact=True), TERMS_TITLE)
     insert_in_order(heading.find(W + "pPr"), etree.Element(W + "pageBreakBefore"), PPR_ORDER)
     intro = paragraph_text_of(find_paragraph(body, BASIS_INTRO), TERMS_INTRO)
     section = body.find(W + "sectPr")
@@ -1494,9 +895,7 @@ def find_terms_table(body: etree._Element) -> etree._Element | None:
 def fill_terms_table(table: etree._Element) -> None:
     """Rewrite the rows of the terms table from the constants."""
     rows = table.findall(W + "tr")
-    example = next(
-        row for row in rows[1:] if len(row.findall(W + "tc")) > 1
-    )
+    example = next(row for row in rows[1:] if len(row.findall(W + "tc")) > 1)
     for row in rows[1:]:
         table.remove(row)
     for abbreviation, meaning in TERMS:
@@ -1624,7 +1023,7 @@ def gantt_table() -> etree._Element:
         line.set(W + "sz", "4")
         line.set(W + "space", "0")
         line.set(W + "color", BAR_FILL)
-    # A fixed layout keeps the 190-twip week columns exactly as wide as the grid
+    # A fixed layout keeps the 275-twip week columns exactly as wide as the grid
     # says, whatever the stage names in the first column wrap to.
     layout = etree.SubElement(properties, W + "tblLayout")
     layout.set(W + "type", "fixed")
@@ -1733,10 +1132,28 @@ def blank_paragraph_example(body: etree._Element) -> etree._Element | None:
 
 
 SECTPR_ORDER = (
-    "headerReference", "footerReference", "footnotePr", "endnotePr", "type",
-    "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols",
-    "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi",
-    "rtlGutter", "docGrid", "printerSettings", "sectPrChange",
+    "headerReference",
+    "footerReference",
+    "footnotePr",
+    "endnotePr",
+    "type",
+    "pgSz",
+    "pgMar",
+    "paperSrc",
+    "pgBorders",
+    "lnNumType",
+    "pgNumType",
+    "cols",
+    "formProt",
+    "vAlign",
+    "noEndnote",
+    "titlePg",
+    "textDirection",
+    "bidi",
+    "rtlGutter",
+    "docGrid",
+    "printerSettings",
+    "sectPrChange",
 )
 
 
@@ -1751,11 +1168,19 @@ def is_landscape(sectPr: etree._Element) -> bool:
 
 
 def set_page_orientation(sectPr: etree._Element, *, landscape: bool) -> None:
-    """Turn the section, keeping its paper size, margins and everything else."""
+    """Turn the section, keeping its paper size, margins and everything else.
+
+    A section built from scratch has no `pgSz`; start it at A4 portrait
+    (11906 x 16838 twips) so the swap below has numbers to work with.
+    """
     page = sectPr.find(W + "pgSz")
     if page is None:
         page = etree.Element(W + "pgSz")
-        _insert_in_order(sectPr, page, SECTPR_ORDER)
+        insert_in_order(sectPr, page, SECTPR_ORDER)
+    if page.get(W + "w") is None:
+        page.set(W + "w", "11906")
+    if page.get(W + "h") is None:
+        page.set(W + "h", "16838")
     width = int(page.get(W + "w"))
     height = int(page.get(W + "h"))
     if landscape != (width > height):
@@ -1773,18 +1198,7 @@ def set_section_type(sectPr: etree._Element, value: str) -> None:
         sectPr.remove(old)
     node = etree.Element(W + "type")
     node.set(W + "val", value)
-    _insert_in_order(sectPr, node, SECTPR_ORDER)
-
-
-def _insert_in_order(parent: etree._Element, child: etree._Element, order: tuple[str, ...]) -> None:
-    """Put `child` before the first sibling the schema wants after it."""
-    rank = order.index(etree.QName(child).localname)
-    for index, sibling in enumerate(parent):
-        name = etree.QName(sibling).localname
-        if name in order and order.index(name) > rank:
-            parent.insert(index, child)
-            return
-    parent.append(child)
+    insert_in_order(sectPr, node, SECTPR_ORDER)
 
 
 def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._Element:
@@ -1806,6 +1220,11 @@ def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._
     for old in properties.findall(W + "sectPr"):
         properties.remove(old)
     sectPr = deepcopy(source)
+    # The Gantt section is a plain continuation: it must neither hide its
+    # running head (titlePg) nor restart the page numbering (pgNumType).
+    for tag in ("titlePg", "pgNumType"):
+        for element in sectPr.findall(W + tag):
+            sectPr.remove(element)
     set_page_orientation(sectPr, landscape=landscape)
     set_section_type(sectPr, GANTT_SECTION_TYPE)
     properties.append(sectPr)
@@ -1829,6 +1248,15 @@ def add_gantt(body: etree._Element) -> None:
     """
     plan = find_table(body, GANTT_ANCHOR)
 
+    # A legacy template keeps the old heading and caption between the table of
+    # stages and the old chart. They are not blank and carry no sectPr, so the
+    # cleanup loop below used to stop on them and leave the old chart behind.
+    # Remove them first, wherever they are, and then rebuild the chart block.
+    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
+    for paragraph in list(body.findall(W + "p")):
+        if word_text(paragraph).strip() in stale:
+            body.remove(paragraph)
+
     # Everything between the table of stages and the next block of the document
     # belongs to the chart: the chart itself, the breaks around it, the spacers.
     # All of it is rebuilt below.
@@ -1839,10 +1267,7 @@ def add_gantt(body: etree._Element) -> None:
         if kind == "tbl" and is_gantt_table(element):
             body.remove(element)
             continue
-        if kind == "p" and (
-            element.find(W + "pPr/" + W + "sectPr") is not None
-            or is_blank_paragraph(element)
-        ):
+        if kind == "p" and (element.find(W + "pPr/" + W + "sectPr") is not None or is_blank_paragraph(element)):
             body.remove(element)
             continue
         break
@@ -1853,10 +1278,9 @@ def add_gantt(body: etree._Element) -> None:
     position += 1
     body.insert(position, section_break_paragraph(body, landscape=True))
 
-    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
-    for paragraph in body.findall(W + "p"):
-        if word_text(paragraph).strip() in stale:
-            body.remove(paragraph)
+    charts = [table for table in body.findall(W + "tbl") if is_gantt_table(table)]
+    if len(charts) != 1:
+        raise AssertionError(f"Expected one Gantt chart after rebuilding, found {len(charts)}")
 
 
 def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
@@ -1869,9 +1293,7 @@ def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
     return False
 
 
-def raise_text_sizes(
-    element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()
-) -> int:
+def raise_text_sizes(element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()) -> int:
     """Bring every 10 pt / 11 pt run up to the 12 pt house size.
 
     Everything below `keep_inside` keeps its own size: the calendar-plan table
@@ -1890,16 +1312,10 @@ def raise_text_sizes(
 
 def calendar_plan_tables(document: etree._Element) -> tuple[etree._Element, ...]:
     """The table of stages in Appendix 8: the one with the «Плановая дата» column."""
-    return tuple(
-        table
-        for table in document.findall(f".//{W}tbl")
-        if CALENDAR_PLAN_ANCHOR in word_text(table)
-    )
+    return tuple(table for table in document.findall(f".//{W}tbl") if CALENDAR_PLAN_ANCHOR in word_text(table))
 
 
-def apply_font_policy(
-    document: etree._Element, styles: etree._Element, numbering: etree._Element
-) -> None:
+def apply_font_policy(document: etree._Element, styles: etree._Element, numbering: etree._Element) -> None:
     """Apply the 12 pt rule to the text, its numbering and the styles it uses.
 
     Headers and footers are left alone: they carry their own small sizes, and
@@ -1921,11 +1337,23 @@ def apply_font_policy(
     used_styles = set()
     for tag in ("pStyle", "rStyle", "tblStyle"):
         used_styles.update(style.get(W + "val") for style in document.iter(W + tag))
-    for style in styles.findall(W + "style"):
-        if style.get(W + "styleId") in used_styles:
-            link = style.find(W + "link")
-            if link is not None:
-                used_styles.add(link.get(W + "val"))
+    # A used style inherits from its basedOn parent and may be linked to a
+    # character/paragraph counterpart; both can carry retired sizes too. Walk
+    # the closure so the policy covers the whole chain, not one level of it.
+    style_by_id = {style.get(W + "styleId"): style for style in styles.findall(W + "style")}
+    pending = list(used_styles)
+    while pending:
+        style = style_by_id.get(pending.pop())
+        if style is None:
+            continue
+        for tag in ("basedOn", "link"):
+            reference = style.find(W + tag)
+            if reference is None:
+                continue
+            parent = reference.get(W + "val")
+            if parent and parent not in used_styles:
+                used_styles.add(parent)
+                pending.append(parent)
     for style in styles.findall(W + "style"):
         if style.get(W + "styleId") in used_styles:
             raise_text_sizes(style)
@@ -1936,7 +1364,7 @@ def apply_font_policy(
 
 def _clear_author_metadata(core_xml: bytes) -> bytes:
     """Remove personal author fields without changing unrelated properties."""
-    core = etree.fromstring(core_xml)
+    core = etree.fromstring(core_xml, parser=XML_PARSER)
     changed = False
     for tag in (f"{{{DC_NS}}}creator", f"{{{CP_NS}}}lastModifiedBy"):
         for element in core.findall(tag):
@@ -1962,14 +1390,14 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
     from the template, so the new document is called «ТКП» while the visible
     title on the first page keeps its own wording.
     """
-    core = etree.fromstring(parts["docProps/core.xml"])
+    core = etree.fromstring(parts["docProps/core.xml"], parser=XML_PARSER)
     title = core.find(f"{{{DC_NS}}}title")
     if title is None:
         title = etree.SubElement(core, f"{{{DC_NS}}}title")
     title.text = DOCUMENT_TITLE
     parts["docProps/core.xml"] = write_xml(core)
 
-    app = etree.fromstring(parts["docProps/app.xml"])
+    app = etree.fromstring(parts["docProps/app.xml"], parser=XML_PARSER)
     vector = app.find(f"{{{EP_NS}}}TitlesOfParts/{{{VT_NS}}}vector")
     if vector is not None:
         first = vector.find(f"{{{VT_NS}}}lpstr")
@@ -1981,11 +1409,13 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
 def patch_template() -> None:
     """Update the single ТКП_шаблон.dotx file in place."""
     with ZipFile(TEMPLATE_DOTX) as archive:
-        document = etree.fromstring(archive.read("word/document.xml"))
-        header = etree.fromstring(archive.read("word/header1.xml"))
-        settings = etree.fromstring(archive.read("word/settings.xml"))
-        styles = etree.fromstring(archive.read("word/styles.xml"))
-        numbering = etree.fromstring(archive.read("word/numbering.xml"))
+        names = archive.namelist()
+        document = etree.fromstring(archive.read("word/document.xml"), parser=XML_PARSER)
+        header_names = sorted(name for name in names if re.fullmatch(r"word/header\d+\.xml", name))
+        headers = {name: etree.fromstring(archive.read(name), parser=XML_PARSER) for name in header_names}
+        settings = etree.fromstring(archive.read("word/settings.xml"), parser=XML_PARSER)
+        styles = etree.fromstring(archive.read("word/styles.xml"), parser=XML_PARSER)
+        numbering = etree.fromstring(archive.read("word/numbering.xml"), parser=XML_PARSER)
         core = archive.read("docProps/core.xml")
         app = archive.read("docProps/app.xml")
 
@@ -1994,28 +1424,34 @@ def patch_template() -> None:
 
     body = document.find(".//w:body", NS)
     assert body is not None
-    note_paragraphs = [
-        p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)
-    ]
+    note_paragraphs = [p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)]
     if len(note_paragraphs) != 1:
         raise ValueError("Could not locate the notes after Appendix 3")
     notes = note_paragraphs[0]
     _fix_notes_paragraph(notes)
 
-    spec_start = document.xpath(".//w:bookmarkStart[@w:name='Spec_Table']", namespaces=NS)[0]
+    spec_starts = document.xpath(".//w:bookmarkStart[@w:name='Spec_Table']", namespaces=NS)
+    if not spec_starts:
+        raise ValueError("Could not locate bookmark 'Spec_Table'")
+    spec_start = spec_starts[0]
     old_spec_paragraph = spec_start.getparent()
     for name in ("Num", "Customer", "Object", "Spec_Table"):
         remove_bookmark(document, name)
     if document.xpath(".//w:bookmarkStart[@w:name='Subject']", namespaces=NS):
         remove_bookmark(document, "Subject")
-    if (
-        old_spec_paragraph is not notes
-        and not word_text(old_spec_paragraph)
-        and old_spec_paragraph.getparent() is body
-    ):
+    if old_spec_paragraph is not notes and not word_text(old_spec_paragraph) and old_spec_paragraph.getparent() is body:
         body.remove(old_spec_paragraph)
 
-    _apply_title_and_header_bookmarks(body, header)
+    # The running head is the header part that carries the proposal title; do
+    # not assume it is header1 (a template may add a title-page header before
+    # it). Every header part is inspected so a second running head is caught.
+    running_headers = [
+        name for name, header in headers.items() if "Технико-коммерческое предложение" in word_text(header)
+    ]
+    if len(running_headers) != 1:
+        raise ValueError(f"Expected one running header, found {len(running_headers)}")
+    running_header = running_headers[0]
+    _apply_title_and_header_bookmarks(body, headers[running_header])
 
     spec_p = etree.Element(W + "p")
     add_empty_bookmark(spec_p, "Spec_Table", free_bookmark_id(document))
@@ -2038,7 +1474,7 @@ def patch_template() -> None:
 
     parts = {
         "word/document.xml": write_xml(document),
-        "word/header1.xml": write_xml(header),
+        running_header: write_xml(headers[running_header]),
         "word/settings.xml": write_xml(settings),
         "word/styles.xml": write_xml(styles),
         "word/numbering.xml": write_xml(numbering),
@@ -2047,7 +1483,7 @@ def patch_template() -> None:
     }
     _set_document_title(parts)
     parts["docProps/core.xml"] = _clear_author_metadata(parts["docProps/core.xml"])
-    app_root = etree.fromstring(parts["docProps/app.xml"])
+    app_root = etree.fromstring(parts["docProps/app.xml"], parser=XML_PARSER)
     template_property = app_root.find(f"{{{EP_NS}}}Template")
     if template_property is not None and template_property.text != TEMPLATE_DOTX.name:
         template_property.text = TEMPLATE_DOTX.name
@@ -2073,89 +1509,144 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
     unrelated worksheet as soon as a sheet is inserted, removed or reordered.
     """
     with ZipFile(WORKBOOK) as archive:
-        book = etree.fromstring(archive.read("xl/workbook.xml"))
-        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        book = etree.fromstring(archive.read("xl/workbook.xml"), parser=XML_PARSER)
+        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), parser=XML_PARSER)
 
-    sheets = book.xpath(
-        ".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name
-    )
+    sheets = book.xpath(".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name)
     if len(sheets) != 1:
         raise ValueError(f"Expected one worksheet named {sheet_name!r}, found {len(sheets)}")
     rel_id = sheets[0].get(f"{{{R_NS}}}id")
-    targets = rels.xpath(
-        ".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id
-    )
+    targets = rels.xpath(".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id)
     if len(targets) != 1:
         raise ValueError(f"No relationship {rel_id!r} for worksheet {sheet_name!r}")
     target = targets[0].get("Target").lstrip("/")
-    return posixpath.normpath(
-        target if target.startswith("xl/") else posixpath.join("xl", target)
-    )
+    return posixpath.normpath(target if target.startswith("xl/") else posixpath.join("xl", target))
+
+
+PREVIEW_CELL_RE = re.compile(r"^[A-F]\d+$")
+PREVIEW_HINTS = (
+    "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
+    "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
+    "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
+)
+PREVIEW_HEADERS = (
+    "№ п/п",
+    "Наименование и техническая характеристика",
+    "Артикул",
+    "Ед. изм.",
+    "Кол-во",
+)
+PREVIEW_COLUMN_WIDTHS = ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78))
+
+
+def _cell_has_content(cell: etree._Element) -> bool:
+    """Whether a worksheet cell carries a formula, a value or inline text."""
+    if cell.find(X + "f") is not None:
+        return True
+    value = cell.find(X + "v")
+    if value is not None and (value.text or "") != "":
+        return True
+    inline = cell.find(X + "is")
+    return inline is not None and bool("".join(inline.itertext()))
+
+
+def _column_number(address: str) -> int:
+    letters = re.match(r"[A-Z]+", address)
+    if letters is None:
+        return 0
+    number = 0
+    for char in letters.group(0):
+        number = number * 26 + ord(char) - ord("A") + 1
+    return number
+
+
+def _put_inline_cell(row: etree._Element, address: str, text: str) -> None:
+    """Replace `address` in `row` with an inline string, keeping column order."""
+    for cell in list(row.findall(X + "c")):
+        if cell.get("r") == address:
+            row.remove(cell)
+    cell = inline_cell(address, text)
+    target = _column_number(address)
+    for existing in row.findall(X + "c"):
+        if _column_number(existing.get("r", "")) > target:
+            row.insert(list(row).index(existing), cell)
+            return
+    row.append(cell)
+
+
+def _ensure_sheet_row(data: etree._Element, number: int, spans: str) -> etree._Element:
+    """Return row `number`, creating it in numeric order when it is missing."""
+    for row in data.findall(X + "row"):
+        if row.get("r") == str(number):
+            row.set("spans", spans)
+            return row
+    row = etree.Element(X + "row", r=str(number), spans=spans)
+    for following in data.findall(X + "row"):
+        if int(following.get("r", "0")) > number:
+            data.insert(list(data).index(following), row)
+            return row
+    data.append(row)
+    return row
 
 
 def patch_preview_sheet() -> None:
-    """Initialize the preview and keep its helper marker column hidden."""
+    """Initialize the preview and keep its helper marker column hidden.
+
+    The README workflow clears A2:F after the macro has run. Excel then leaves
+    the enlarged dimension and the rows behind, so the sheet is normalised
+    instead of being mistaken for a sheet that still holds data. A2:F is the
+    only range that must be empty: the helper notes in G1:G3 belong to the
+    template and are restored here.
+    """
     part = preview_sheet_part()
     with ZipFile(WORKBOOK) as archive:
-        root = etree.fromstring(archive.read(part))
+        root = etree.fromstring(archive.read(part), parser=XML_PARSER)
     data = root.find(X + "sheetData")
     dimension = root.find(X + "dimension")
     assert data is not None and dimension is not None
 
-    # The normal A1:G3 dimension also covers two possible preview rows. Refuse
-    # to package real data even if the worksheet dimension has not grown.
+    # Refuse to package real data even when the worksheet dimension has not
+    # grown. The column check is an exact A-F address match, not a prefix test.
     for row in data.findall(X + "row"):
         if int(row.get("r", "0")) < 2:
             continue
         for cell in row.findall(X + "c"):
-            address = cell.get("r", "")
-            if address and address[0] in "ABCDEF" and not address[1:2].isalpha():
-                value = cell.find(X + "v")
-                inline = cell.find(X + "is")
-                if (cell.find(X + "f") is not None or (value is not None and value.text is not None)
-                        or (inline is not None and "".join(inline.itertext()))):
-                    raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
+            if PREVIEW_CELL_RE.fullmatch(cell.get("r", "")) and _cell_has_content(cell):
+                raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
 
-    if dimension.get("ref") == "A1:G3":
-        header = root.xpath(".//x:c[@r='A1']", namespaces={"x": X_NS})
-        if header:
-            header[0].clear()
-            header[0].set("r", "A1")
-            header[0].set("t", "inlineStr")
-            header[0].append(etree.Element(X + "is"))
-            etree.SubElement(header[0][0], X + "t").text = "№ п/п"
-        columns = root.find(X + "cols")
-        if columns is not None:
-            for col in columns.findall(X + "col"):
-                if col.get("min") == "6" and col.get("max") == "6":
-                    col.set("hidden", "1")
-        replace_zip_part(WORKBOOK, {part: write_xml(root)})
-        return
+    # A2:F is empty: drop its stale cells and every row below the helper
+    # notes. Excel keeps cleared cells for formatting and leaves the enlarged
+    # dimension behind, so the sheet is rebuilt to the canonical A1:G3 shape.
+    for row in list(data.findall(X + "row")):
+        number = int(row.get("r", "0"))
+        if number < 2:
+            continue
+        if number >= 4:
+            data.remove(row)
+            continue
+        for cell in list(row.findall(X + "c")):
+            row.remove(cell)
 
-    if len(data) != 1 or data[0].get("r") != "1":
-        raise ValueError("The preview sheet is not empty; refusing to erase it")
-    data.remove(data[0])
-    hints = (
-        "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
-        "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
-        "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
-    )
-    first = etree.SubElement(data, X + "row", r="1", spans="1:7")
-    for letter, value in zip(
-        "ABCDE",
-        ("№ п/п", "Наименование и техническая характеристика", "Артикул", "Ед. изм.", "Кол-во"),
-        strict=True,
-    ):
-        first.append(inline_cell(letter + "1", value))
-    first.append(inline_cell("G1", hints[0]))
+    first = _ensure_sheet_row(data, 1, "1:7")
+    for cell in list(first.findall(X + "c")):
+        first.remove(cell)
+    for letter, value in zip("ABCDE", PREVIEW_HEADERS, strict=True):
+        _put_inline_cell(first, letter + "1", value)
+    _put_inline_cell(first, "G1", PREVIEW_HINTS[0])
     for row_num in (2, 3):
-        row = etree.SubElement(data, X + "row", r=str(row_num), spans="7:7")
-        row.append(inline_cell(f"G{row_num}", hints[row_num - 1]))
+        row = _ensure_sheet_row(data, row_num, "7:7")
+        for cell in list(row.findall(X + "c")):
+            if _column_number(cell.get("r", "")) <= 7:
+                row.remove(cell)
+        _put_inline_cell(row, f"G{row_num}", PREVIEW_HINTS[row_num - 1])
+
     dimension.set("ref", "A1:G3")
     sheet_format = root.find(X + "sheetFormatPr")
     assert sheet_format is not None
+    for old_columns in root.findall(X + "cols"):
+        root.remove(old_columns)
     columns = etree.Element(X + "cols")
-    for col_no, width in ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78)):
+    for col_no, width in PREVIEW_COLUMN_WIDTHS:
         attributes = {
             "min": str(col_no),
             "max": str(col_no),
@@ -2165,7 +1656,7 @@ def patch_preview_sheet() -> None:
         if col_no == 6:
             attributes["hidden"] = "1"
         etree.SubElement(columns, X + "col", **attributes)
-    root.insert(root.index(sheet_format) + 1, columns)
+    root.insert(list(root).index(sheet_format) + 1, columns)
     replace_zip_part(WORKBOOK, {part: write_xml(root)})
 
 
@@ -2176,13 +1667,102 @@ def embed_macro() -> None:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
             book.set_module("Module1", source)
             book.save(allow_protected=True)
+    # Verify what is actually on disk: the in-memory module can match the
+    # source even when the save did not write it (or wrote a stale version).
+    with ExcelFile(WORKBOOK) as book:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
             raise ValueError("Embedded VBA source does not match Module1.bas")
 
 
-if __name__ == "__main__":
-    patch_template()
+def _sync_workbook() -> None:
     patch_preview_sheet()
     embed_macro()
     sanitize_workbook_metadata()
+
+
+def _archive_signature(path: Path) -> dict[str, bytes]:
+    """Every member of a ZIP asset, for a content-level comparison."""
+    with ZipFile(path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def check_assets() -> list[str]:
+    """Run the sync against temporary copies and report which assets drifted.
+
+    The working files are never opened for writing, so this is safe to run in
+    CI and from a pre-commit hook. Returns the file names that differ from what
+    the constants and Module1.bas would produce.
+    """
+    drifted: list[str] = []
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        template = folder / TEMPLATE_DOTX.name
+        workbook = folder / WORKBOOK.name
+        shutil.copy2(TEMPLATE_DOTX, template)
+        shutil.copy2(WORKBOOK, workbook)
+        original_template, original_workbook = TEMPLATE_DOTX, WORKBOOK
+        template_failed = workbook_failed = False
+        try:
+            globals()["TEMPLATE_DOTX"] = template
+            globals()["WORKBOOK"] = workbook
+            try:
+                patch_template()
+            except Exception:
+                template_failed = True
+            try:
+                _sync_workbook()
+            except Exception:
+                workbook_failed = True
+        finally:
+            globals()["TEMPLATE_DOTX"] = original_template
+            globals()["WORKBOOK"] = original_workbook
+        if template_failed or _archive_signature(template) != _archive_signature(original_template):
+            drifted.append(original_template.name)
+        if workbook_failed or _archive_signature(workbook) != _archive_signature(original_workbook):
+            drifted.append(original_workbook.name)
+    return drifted
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Синхронизация ТКП_шаблон.dotx, листа Спец_ТКП и макроса Module1.bas.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="не менять файлы, а проверить, что они совпадают с константами и Module1.bas",
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--only-template",
+        action="store_true",
+        help="синхронизировать только ТКП_шаблон.dotx",
+    )
+    group.add_argument(
+        "--only-workbook",
+        action="store_true",
+        help="синхронизировать только Gen_TKP.xlsm",
+    )
+    args = parser.parse_args(argv)
+
+    if args.check:
+        if args.only_template or args.only_workbook:
+            parser.error("--check cannot be combined with --only-template/--only-workbook")
+        drifted = check_assets()
+        if drifted:
+            print("Расходятся с константами: " + ", ".join(drifted))
+            return 1
+        print("Шаблон, лист предпросмотра и встроенный макрос синхронизированы.")
+        return 0
+
+    if args.only_template:
+        patch_template()
+    elif args.only_workbook:
+        _sync_workbook()
+    else:
+        patch_template()
+        _sync_workbook()
     print("Updated the .dotx template, Excel preview sheet, and embedded VBA macro.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
