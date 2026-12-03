@@ -17,6 +17,7 @@ import warnings
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -194,6 +195,7 @@ def _block_from_row(row: int) -> int:
 
 _SHEET_REF_RE = re.compile(r"^='?([^'!]+)'?!\$?([A-Z]+)\$?(\d+)$")
 _ZIP_TERM_RE = re.compile(r"SUMIF\('([^']+)'!\$D\$3:\$D\$100,D(\d+),'([^']+)'!\$G\$3:\$G\$100\)")
+_PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
 
 
 def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
@@ -248,14 +250,23 @@ def _eval_cell(
     if sheets is not None and wb_fml is not None:
         article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
         if article_value is not UNRESOLVED:
-            article = clean_text(article_value).lower()
-            if not article:
+            if article_value is None or article_value == "":
                 return 0
-            # SUMIF interprets wildcards and leading comparison operators; do
-            # not silently substitute literal matching for those criteria.
-            special = (not isinstance(article_value, str) or article != article_value.lower()
-                       or any(c in article for c in "*?~") or article.startswith(("<", ">", "=")))
-            total = 0.0
+            # SUMIF compares text verbatim (case-insensitively, without trimming)
+            # and interprets wildcards, leading comparison operators and
+            # numeric-looking criteria specially. Do not silently substitute
+            # literal matching for those: fall back to the cached value or
+            # UNRESOLVED instead of diverging from Excel.
+            special = (
+                not isinstance(article_value, str)
+                or any(c in article_value for c in "*?~")
+                or article_value.startswith(("<", ">", "="))
+                or _PLAIN_NUMBER_RE.fullmatch(article_value.strip()) is not None
+            )
+            # Accumulate in decimal so a fractional sum that lands on an integer
+            # multiple of 10 (0.2+0.2+0.2+9.4) does not overshoot in binary float
+            # and round up to one pack too many.
+            total = Decimal(0)
             complete = not special
             for name in sheets:
                 if not complete:
@@ -270,17 +281,17 @@ def _eval_cell(
                     if candidate is UNRESOLVED:
                         complete = False
                         break
-                    if clean_text(candidate).lower() == article:
+                    if isinstance(candidate, str) and candidate.lower() == article_value.lower():
                         qty = _eval_cell(cv, cf, wb_val, wb_fml, r, 7, seen)
                         if qty is UNRESOLVED:
                             complete = False
                             break
                         if isinstance(qty, (int, float)) and not isinstance(qty, bool):
-                            total += float(qty)
+                            total += Decimal(str(qty))
                 if not complete:
                     break
             if complete:
-                return math.ceil(total / 10) if total > 0 else 0
+                return math.ceil(total / Decimal(10)) if total > 0 else 0
 
     if ws_val is None or ws_val is ws_fml:
         return UNRESOLVED
@@ -296,7 +307,6 @@ def _describe_unresolved(ws: Worksheet, row: int, col: int) -> str:
     return f"{ws.title}!{openpyxl.utils.get_column_letter(col)}{row}: {formula[:80]}"
 
 
-_PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
 CABINET_BLOCK_TITLES = {
     1: "Оборудование ПТК",
     2: "Телекоммуникационное оборудование для АСУ ТП",

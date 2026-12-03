@@ -119,3 +119,67 @@ class EngineTests(unittest.TestCase):
             table = docx.Document(output).tables[2]
             row = next(r for r in table.rows if r.cells[2].text.strip() == "АРКС400-ДВ-32")
             self.assertEqual(row.cells[4].text.strip(), "2,5")
+
+    # ------------------------------------------------------------------ #10
+    @staticmethod
+    def _zip_item_qty(rows, article):
+        """The quantity of the item under the «ЗИП» group header.
+
+        The same article also appears in the cabinet sections, so the lookup is
+        anchored to the ЗИП group rather than matching the first item by article.
+        """
+        for index, (_, desc, _, _, _, mark) in enumerate(rows):
+            if mark == "H" and desc == "ЗИП":
+                item = rows[index + 1]
+                assert item[5] == "I" and item[2] == article, item
+                return item[4]
+        raise AssertionError("no ЗИП section in the preview")
+
+    def test_spare_parts_rollup_matches_excel(self):
+        """The real ROUNDUP(SUMIF(...)/10,0) rollup agrees with the VBA engine.
+
+        Cabinet quantities on sheets 1-3 sum to 11, so the spare-parts pack count
+        is ceil(11/10) = 2. The shipped formula (all 17 cabinets) is kept intact.
+        """
+        article = "АРКС400-ЦП-01"
+        cells = [
+            ("1", "D3", article), ("1", "G3", 4),
+            ("2", "D3", article), ("2", "G3", 3),
+            ("3", "D3", article), ("3", "G3", 4),
+            ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
+        ]
+        vba, python, data = rows_in_both(cells)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 2)
+        self.assertEqual(self._zip_item_qty(vba, article), 2)
+
+    def test_spare_parts_rollup_float_boundary(self):
+        """0.2+0.2+0.2+9.4 lands on 10 and rounds up to one pack, not two."""
+        article = "FLOAT-ART"
+        cells = [("Spare parts", "D3", article), ("Spare parts", "F3", "шт.")]
+        for row, qty in zip(range(3, 7), (0.2, 0.2, 0.2, 9.4), strict=True):
+            cells += [("1", f"D{row}", article), ("1", f"G{row}", qty)]
+        vba, python, data = rows_in_both(cells)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 1)
+        self.assertEqual(self._zip_item_qty(vba, article), 1)
+
+    def test_spare_parts_rollup_does_not_trim_candidates(self):
+        """A trailing-space candidate article must not match the trimmed criteria.
+
+        Excel SUMIF compares verbatim: 'TRIM-ART ' (25) does not match 'TRIM-ART',
+        so only the exact 'TRIM-ART' row (10) is summed and the pack count is 1.
+        """
+        article = "TRIM-ART"
+        cells = [
+            ("1", "D3", article + " "), ("1", "G3", 25),
+            ("1", "D4", article), ("1", "G4", 10),
+            ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
+        ]
+        vba, python, data = rows_in_both(cells)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 1)
+        self.assertEqual(self._zip_item_qty(vba, article), 1)

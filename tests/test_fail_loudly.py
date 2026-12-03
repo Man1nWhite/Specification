@@ -188,3 +188,44 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(find_default_workbook(base), base / "Gen_TKP.xlsm")
         rows = build_preview_rows([SpecSection("empty"), SpecSection("full", [SpecItem("x", "a", "шт.", 1)])])
         self.assertEqual(rows[0][0], "1.")
+
+    # ------------------------------------------------------------------ #10
+    @staticmethod
+    def _rollup_book(criteria):
+        wb = openpyxl.Workbook()
+        cab = wb.active
+        cab.title = "1"
+        cab["D3"], cab["G3"] = "AB1", 3
+        sp = wb.create_sheet("Spare parts")
+        sp["D3"] = criteria
+        sp["G3"] = "=ROUNDUP((SUMIF('1'!$D$3:$D$100,D3,'1'!$G$3:$G$100))/10,0)"
+        return wb, sp
+
+    def test_wildcard_and_operator_criteria_are_unresolved_without_cache(self):
+        for criteria in ("A*1", "A?1", "=10", ">5", "~A"):
+            wb, sp = self._rollup_book(criteria)
+            self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED, criteria)
+
+    def test_numeric_looking_criteria_is_unresolved_without_cache(self):
+        # Excel coerces numeric-text criteria to numbers; the Python evaluator
+        # must not silently substitute literal matching, so it falls back.
+        wb, sp = self._rollup_book("0441504")
+        wb["1"]["D3"] = 441504
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_special_criteria_use_the_cached_value_when_present(self):
+        formulas, values = openpyxl.Workbook(), openpyxl.Workbook()
+        cf, cv = formulas.active, values.active
+        cf.title = cv.title = "Spare parts"
+        sf = formulas.create_sheet("1")
+        values.create_sheet("1")
+        sf["D3"], sf["G3"] = "AB1", 3
+        cf["D3"] = "A*1"
+        cf["G3"] = "=ROUNDUP((SUMIF('1'!$D$3:$D$100,D3,'1'!$G$3:$G$100))/10,0)"
+        cv["G3"] = 7  # the value Excel cached before the file was saved
+        self.assertEqual(_eval_cell(cv, cf, values, formulas, 3, 7), 7)
+
+    def test_unresolved_target_cell_in_referenced_sheet_is_unresolved(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = "=2+3"  # a quantity formula with no saved cache
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
