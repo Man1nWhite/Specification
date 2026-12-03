@@ -494,6 +494,17 @@ class CliScopeTests(unittest.TestCase):
         self.assertEqual(bt, at)  # template byte-for-byte unchanged
         self.assertEqual(bb, ab)  # workbook already in sync, stays in sync
 
+    def test_check_flag_honors_scope(self):
+        # --check is read-only, so it can run against the committed assets.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sa.main(["--check", "--only-template"]), 0)
+            self.assertEqual(sa.main(["--check", "--only-workbook"]), 0)
+
+    def test_scope_flags_are_mutually_exclusive(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            sa.main(["--only-template", "--only-workbook"])
+        self.assertEqual(caught.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
