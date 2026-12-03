@@ -14,11 +14,10 @@ import re
 import sys
 import tempfile
 import warnings
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from decimal import Decimal, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -42,8 +41,8 @@ W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{W_NS}}}"
 NS = {"w": W_NS}
 
-# The template and the workbook are read as XML in several places; entities
-# are never resolved and nothing is fetched over the network.
+# Parse the OOXML parts of untrusted .dotx/.xlsm files without expanding entities
+# or reaching the network (billion-laughs / XXE hardening).
 XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
 
 TEMPLATE_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
@@ -59,10 +58,6 @@ SPEC_HEADERS = (
 
 # The proposal is set in 12 pt throughout, the specification table included.
 SPEC_FONT_SIZE = Pt(12)
-
-# Excel keeps 15 significant digits, which is what hides the binary
-# representation of a cell such as =0.1+0.2 from its own arithmetic.
-EXCEL_PRECISION = 15
 
 # Excel error literals. These are blanked out wherever they appear; any other
 # value starting with "#" (a legitimate article such as "#A-100") is kept.
@@ -132,47 +127,20 @@ class TKPData:
         return sum(len(s.items) for s in self.sections)
 
 
-# Word separators no reader distinguishes from a space, and the ones a cell
-# value may carry; a non-breaking space is stripped at the edges too, exactly
-# as the macro does.
-LINE_BREAKS = ("\r\n", "\r", "\n", "\t")
-TRIMMED = " \u00a0"
-
-
-def _number_text(value: float) -> str:
-    """A number as Excel shows it: 15 significant digits, no exponent.
-
-    CStr() in the macro depends on the Windows locale for the decimal sign and
-    switches to scientific notation for tiny numbers, which would put a locale
-    into the document; both engines instead print the same invariant text.
-    """
-    if not math.isfinite(value):
-        # Excel stores an over- or underflow as an error, and errors read blank.
-        return ""
-    if value == 0:
-        return "0"
-    with localcontext() as context:
-        context.prec = EXCEL_PRECISION
-        rounded = +Decimal(repr(float(value)))
-    text = format(rounded, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text
-
-
 def clean_text(value: object) -> str:
     """Normalize cell values into a single-line trimmed string, ignoring errors/None."""
     if value is None or value is UNRESOLVED or isinstance(value, bool):
         return ""
-    if isinstance(value, int):
-        text = str(value)
-    elif isinstance(value, float):
-        text = _number_text(value)
-    else:
-        text = str(value)
-    for ch in LINE_BREAKS:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value)
+    # Normalise non-breaking spaces inside the string too, matching the VBA
+    # ЧистыйТекст (Trim$ only strips the ASCII space, so it replaces ChrW(160)
+    # first). str.strip() would drop edge NBSPs but leave interior ones.
+    text = text.replace("\u00a0", " ")
+    for ch in ("\r\n", "\r", "\n", "\t"):
         text = text.replace(ch, " ")
-    text = text.strip(TRIMMED)
+    text = text.strip()
     if text in EXCEL_ERRORS:
         return ""
     return text
@@ -232,6 +200,17 @@ def _block_from_row(row: int) -> int:
 
 _SHEET_REF_RE = re.compile(r"^='?([^'!]+)'?!\$?([A-Z]+)\$?(\d+)$")
 _ZIP_TERM_RE = re.compile(r"SUMIF\('([^']+)'!\$D\$3:\$D\$100,D(\d+),'([^']+)'!\$G\$3:\$G\$100\)")
+_PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+# SUMIF coerces a numeric-looking criterion to a number, including scientific
+# notation ("1e3"), so such criteria must defer to Excel's cache rather than be
+# compared as literal text. _PLAIN_NUMBER_RE (used for quantity parsing) stays
+# exponent-free to match the VBA ЧислоКоличества, which rejects "1e3".
+_NUMERIC_CRITERION_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def _looks_numeric(text: str) -> bool:
+    """Whether Excel SUMIF would read the criterion as a number, not literal text."""
+    return _NUMERIC_CRITERION_RE.fullmatch(text.strip()) is not None
 
 
 def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
@@ -245,102 +224,6 @@ def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
     if not terms or rebuilt != body or any(a != b or int(r) != row for a, r, b in terms):
         return None
     return [a for a, _, _ in terms]
-
-
-def _looks_numeric(text: str) -> bool:
-    """Whether Excel reads `text` as a number when it is used as a criterion."""
-    candidate = text.strip()
-    if _PLAIN_NUMBER_RE.fullmatch(candidate):
-        return True
-    try:
-        float(candidate)
-    except ValueError:
-        return False
-    return True
-
-
-def _is_plain_criterion(value: object) -> bool:
-    """Whether SUMIF compares `value` as plain text, verbatim and case-insensitively.
-
-    Excel reads a criterion as a number when it looks like one, as a pattern
-    when it holds a wildcard, and as a comparison when it opens with an
-    operator. Only plain text is matched literally here; everything else is
-    left to the result Excel itself saved.
-    """
-    if not isinstance(value, str):
-        return False
-    text = value.lower()
-    if any(character in text for character in "*?~"):
-        return False
-    if text.startswith(("<", ">", "=")):
-        return False
-    return not _looks_numeric(text)
-
-
-def _roundup_tenths(total: Decimal) -> int:
-    """Excel's ROUNDUP(total / 10, 0) on an exact decimal sum.
-
-    ROUNDUP rounds away from zero, so a negative total stays negative.
-    """
-    if not total:
-        return 0
-    units = math.ceil(abs(total) / Decimal(10))
-    return units if total > 0 else -units
-
-
-def _sumif_rollup(
-    ws_val: Worksheet | None,
-    ws_fml: Worksheet,
-    wb_val: Workbook | None,
-    wb_fml: Workbook,
-    row: int,
-    sheets: list[str],
-    seen: frozenset[tuple[str, int, int]],
-) -> object:
-    """The Spare parts roll-up of `row`: ROUNDUP((SUMIF(...)+...)/10, 0).
-
-    Returns UNRESOLVED whenever the exact result is out of reach — a criterion
-    Excel would not compare as plain text, or a cell of the referenced sheets
-    that is itself unresolved — so that the caller falls back to the value
-    Excel saved instead of quietly computing something else.
-    """
-    article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
-    if article_value is UNRESOLVED:
-        return UNRESOLVED
-    if article_value is None or article_value == "":
-        # Nothing to roll up: the row carries no article, and its quantity is 0.
-        return 0
-    if not _is_plain_criterion(article_value):
-        return UNRESOLVED
-    criterion = article_value.lower()
-
-    # Excel adds the quantities as decimal numbers of 15 significant digits:
-    # 1.1 + 1.3 + 3.4 + 1.4 + 1.4 + 1.4 is exactly 10 there, while binary
-    # floating point makes 10.000000000000002 of it and would round up to 2.
-    with localcontext() as context:
-        context.prec = EXCEL_PRECISION
-        total = Decimal(0)
-        for name in sheets:
-            if name not in wb_fml.sheetnames:
-                return UNRESOLVED
-            formulas = wb_fml[name]
-            values = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
-            # Excel scans D3:D100; nothing below the last row of the sheet can
-            # hold an article, and a blank cell never matches plain text.
-            for candidate_row in range(3, min(formulas.max_row, 100) + 1):
-                candidate = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 4, seen)
-                if candidate is UNRESOLVED or isinstance(candidate, bool):
-                    return UNRESOLVED
-                # SUMIF compares text verbatim: a trailing space is a difference.
-                if not isinstance(candidate, str) or candidate.lower() != criterion:
-                    continue
-                qty = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 7, seen)
-                if qty is UNRESOLVED:
-                    return UNRESOLVED
-                # Text and logical values in the sum range are ignored, as in Excel.
-                if isinstance(qty, (int, float)) and not isinstance(qty, bool) and math.isfinite(qty):
-                    total += +Decimal(str(qty))
-    return _roundup_tenths(total)
 
 
 def _eval_cell(
@@ -381,9 +264,70 @@ def _eval_cell(
 
     sheets = _zip_rollup_sheets(raw, row) if ws_fml.title in ("Spare parts", "ЗИП") and col == 7 else None
     if sheets is not None and wb_fml is not None:
-        rolled = _sumif_rollup(ws_val, ws_fml, wb_val, wb_fml, row, sheets, seen)
-        if rolled is not UNRESOLVED:
-            return rolled
+        article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
+        if article_value is not UNRESOLVED:
+            if article_value is None or article_value == "":
+                return 0
+            # SUMIF compares text verbatim (case-insensitively, without trimming)
+            # and interprets wildcards, leading comparison operators and
+            # numeric-looking criteria specially. Do not silently substitute
+            # literal matching for those: fall back to the cached value or
+            # UNRESOLVED instead of diverging from Excel.
+            special = (
+                not isinstance(article_value, str)
+                or any(c in article_value for c in "*?~")
+                or article_value.startswith(("<", ">", "="))
+                or _looks_numeric(article_value)
+            )
+            # Accumulate in decimal so a fractional sum that lands on an integer
+            # multiple of 10 (0.2+0.2+0.2+9.4) does not overshoot in binary float
+            # and round up to one pack too many.
+            total = Decimal(0)
+            complete = not special
+            for name in sheets:
+                if not complete:
+                    break
+                if name not in wb_fml.sheetnames:
+                    complete = False
+                    break
+                cf = wb_fml[name]
+                cv = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
+                for r in range(3, min(cf.max_row, 100) + 1):
+                    candidate = _eval_cell(cv, cf, wb_val, wb_fml, r, 4, seen)
+                    if candidate is UNRESOLVED:
+                        complete = False
+                        break
+                    # SUMIF compares a boolean candidate differently from text;
+                    # defer to the cache rather than guess.
+                    if isinstance(candidate, bool):
+                        complete = False
+                        break
+                    if isinstance(candidate, str) and candidate.lower() == article_value.lower():
+                        qty = _eval_cell(cv, cf, wb_val, wb_fml, r, 7, seen)
+                        if qty is UNRESOLVED:
+                            complete = False
+                            break
+                        if isinstance(qty, (int, float)) and not isinstance(qty, bool):
+                            amount = Decimal(str(qty))
+                            # A non-finite quantity (inf/nan) cannot be packed;
+                            # defer instead of raising in the rounding below.
+                            if not amount.is_finite():
+                                complete = False
+                                break
+                            total += amount
+                if not complete:
+                    break
+            if complete:
+                # Excel keeps 15 significant digits, so a binary-float artefact
+                # such as 10.000000000000002 is really 10 and packs as 1, not 2.
+                # ROUNDUP rounds away from zero, so a negative total rounds down.
+                with localcontext() as ctx:
+                    ctx.prec = 15
+                    total = +total
+                    packs = (total / Decimal(10)).to_integral_value(
+                        rounding=ROUND_CEILING if total >= 0 else ROUND_FLOOR
+                    )
+                return int(packs)
 
     if ws_val is None or ws_val is ws_fml:
         return UNRESOLVED
@@ -399,7 +343,6 @@ def _describe_unresolved(ws: Worksheet, row: int, col: int) -> str:
     return f"{ws.title}!{openpyxl.utils.get_column_letter(col)}{row}: {formula[:80]}"
 
 
-_PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
 CABINET_BLOCK_TITLES = {
     1: "Оборудование ПТК",
     2: "Телекоммуникационное оборудование для АСУ ТП",
@@ -482,7 +425,10 @@ def _collect_sheet_sections(
             issues.append(_describe_unresolved(ws_fml, row, 7))
             continue
         qty = _parse_numeric_qty(raw_qty)
-        if qty <= 0:
+        # A positive quantity that rounds to a displayed "0" (0 < qty < 5e-7)
+        # would reach Appendix 3 as a zero line; skip it, exactly as the VBA
+        # engine does via ТекстКоличества(qty) <> "0".
+        if qty <= 0 or format_qty(qty) == "0":
             continue
         values = [description_raw, value(row, 4), value(row, 6)]
         for col, cell_value in zip((3, 4, 6), values, strict=True):
@@ -502,38 +448,33 @@ def _collect_sheet_sections(
 
 
 def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
-    """Read title metadata and Appendix 3 specification sections from Excel."""
+    """Read title metadata and Appendix 3 specification sections from Excel.
+
+    Passing an in-memory ``openpyxl.Workbook`` disables the cached-formula
+    fallback (``wb_val is wb_fml``): there is no second, data-only copy to read
+    saved values from. Callers whose workbook still holds formulas should pass a
+    file path so the reader can fall back to the values Excel cached on save.
+    """
     if isinstance(excel_source, Workbook):
-        # The caller owns the workbook it passed in, and keeps it open.
-        wb_fml = excel_source
-        wb_val = excel_source
-        with _quiet_target():
-            return _read_tkp_data(wb_val, wb_fml)
-    # Two views of one file: the formulas, and the results Excel saved for
-    # them. Both are opened here, so both are closed here.
-    with _quiet_target():
-        wb_val = openpyxl.load_workbook(excel_source, data_only=True)
-        try:
-            wb_fml = openpyxl.load_workbook(excel_source, data_only=False)
-        except BaseException:
-            wb_val.close()
-            raise
-        try:
-            return _read_tkp_data(wb_val, wb_fml)
-        finally:
-            wb_fml.close()
-            wb_val.close()
-
-
-@contextmanager
-def _quiet_target() -> Iterator[None]:
-    """Silence the openpyxl complaint about a data-validation extension it skips."""
+        return _read_workbook(excel_source, excel_source)
+    path = Path(excel_source)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-        yield
+        wb_val = openpyxl.load_workbook(path, data_only=True)
+        try:
+            wb_fml = openpyxl.load_workbook(path, data_only=False)
+        except BaseException:
+            # The second load can fail (corrupt part, OOM); do not leak the first.
+            wb_val.close()
+            raise
+    try:
+        return _read_workbook(wb_val, wb_fml)
+    finally:
+        wb_val.close()
+        wb_fml.close()
 
 
-def _read_tkp_data(wb_val: Workbook, wb_fml: Workbook) -> TKPData:
+def _read_workbook(wb_val: Workbook, wb_fml: Workbook) -> TKPData:
     issues: list[str] = []
     info_fml = _find_sheet(wb_fml, "Наценки-Скидки")
     info_val = _find_sheet(wb_val, "Наценки-Скидки") if wb_val is not None else None
@@ -752,6 +693,26 @@ def _set_row_repeat_header(row) -> None:
         trPr.append(OxmlElement("w:tblHeader"))
 
 
+def _assert_bookmarks_valid(root: etree._Element) -> None:
+    """Fail loudly on unpaired, duplicate-id or duplicate-name bookmarks.
+
+    Word offers to repair a part whose bookmarkStart/bookmarkEnd are unbalanced or
+    whose ids or names repeat, so the generator refuses to emit one rather than
+    handing the user a document that needs repair.
+    """
+    starts = list(root.iter(f"{W}bookmarkStart"))
+    ends = list(root.iter(f"{W}bookmarkEnd"))
+    start_ids = [el.get(f"{W}id") for el in starts]
+    end_ids = [el.get(f"{W}id") for el in ends]
+    names = [el.get(f"{W}name") for el in starts]
+    if len(start_ids) != len(set(start_ids)) or len(end_ids) != len(set(end_ids)):
+        raise TemplateError("Закладки документа имеют повторяющиеся идентификаторы.")
+    if set(start_ids) != set(end_ids):
+        raise TemplateError("Закладки документа не закрыты: bookmarkStart без парного bookmarkEnd.")
+    if len(names) != len(set(names)):
+        raise TemplateError("Закладки документа имеют повторяющиеся имена.")
+
+
 def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> docx.table.Table:
     """Create and populate the Appendix 3 specification table at bookmark Spec_Table."""
     preview_rows = build_preview_rows(sections)
@@ -846,92 +807,75 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
                     rPr = etree.SubElement(pPr, f"{W}rPr")
                     etree.SubElement(rPr, f"{W}b")
 
-    _place_at_spec_table_bookmark(doc.element, table)
-    return table
-
-
-def _body_ancestor(element: etree._Element, body: etree._Element) -> etree._Element | None:
-    """The child of `body` that holds `element`, or None when it holds none of it."""
-    while element.getparent() is not None and element.getparent() is not body:
-        element = element.getparent()
-    return element if element.getparent() is body else None
-
-
-def _place_at_spec_table_bookmark(doc_el: etree._Element, table) -> None:
-    """Put `table` where the Spec_Table bookmark is and re-anchor the bookmark.
-
-    The template marks an empty paragraph between «Спецификация оборудования»
-    and «Примечания к Приложению»: the new table takes that paragraph's place,
-    and the bookmark moves into its first cell so that a second run — or a
-    reader — still finds it.
-    """
+    # Place the table at bookmark Spec_Table
+    doc_el = doc.element
     body = doc_el.find(f".//{W}body")
-    starts = [el for el in doc_el.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
-    if body is None or not starts:
+    starts = [el for el in doc_el.findall(f".//{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
+    if not starts or body is None:
         raise TemplateError("В шаблоне нет закладки Spec_Table.")
-    if len(starts) > 1:
-        raise TemplateError("В шаблоне несколько закладок Spec_Table.")
-    bookmark = starts[0]
-    parent = bookmark.getparent()
-    anchor = _body_ancestor(bookmark, body)
-    if anchor is None or parent is None:
+    bm_start = starts[0]
+    anchor = bm_start
+    while anchor.getparent() is not None and anchor.getparent() is not body:
+        anchor = anchor.getparent()
+    if anchor.getparent() is not body:
         raise TemplateError("Закладка Spec_Table находится вне документа.")
-    ids = [int(value) for el in doc_el.iter(f"{W}bookmarkStart") if (value := el.get(f"{W}id", "")).isdigit()]
-    bookmark_id = bookmark.get(f"{W}id") or str(max(ids, default=0) + 1)
 
-    # Only the end of this bookmark goes: other bookmarks share the anchor
-    # paragraph or end inside it, and their own ends have to stay where they are.
-    for end in [el for el in doc_el.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == bookmark_id]:
-        end.getparent().remove(end)
+    bm_id = bm_start.get(f"{W}id")
+    if not bm_id:
+        ids = [int(v) for el in doc_el.iter(f"{W}bookmarkStart") if (v := el.get(f"{W}id", "")).isdigit()]
+        bm_id = str(max(ids, default=0) + 1)
+        bm_start.set(f"{W}id", bm_id)
 
-    # A paragraph that carries nothing but the bookmark moves into the first
-    # cell of the table: the formatting of that paragraph (a page break, for
-    # one) is what the table is supposed to start with. A paragraph with text
-    # or another bookmark stays, so that unrelated content is not thrown away,
-    # and the table follows it; the bookmark itself goes to the first cell.
-    if _paragraph_holds_only(anchor, bookmark):
-        parent.remove(bookmark)
-        first_p = table.rows[0].cells[0].paragraphs[0]._p
-        pPr = anchor.find(f"{W}pPr")
-        if pPr is not None:
-            existing = first_p.find(f"{W}pPr")
-            if existing is not None:
-                first_p.remove(existing)
-            first_p.insert(0, pPr)
-        body.insert(list(body).index(anchor), table._tbl)
-        body.remove(anchor)
-    else:
-        parent.remove(bookmark)
-        anchor.addnext(table._tbl)
-        first_p = table.rows[0].cells[0].paragraphs[0]._p
+    # Remove only the end paired with this start. Bookmark ids may be reused by
+    # other marks (_Toc, _Hlk), so pairing by their order in the part keeps the
+    # ends of those bookmarks intact instead of tearing them all off.
+    same_id_starts = [el for el in doc_el.findall(f".//{W}bookmarkStart") if el.get(f"{W}id") == bm_id]
+    bm_ends = [el for el in doc_el.findall(f".//{W}bookmarkEnd") if el.get(f"{W}id") == bm_id]
+    if len(same_id_starts) > 1 or len(bm_ends) > 1:
+        # The id is shared with other marks (_Toc, _Hlk): recreating Spec_Table
+        # under it would collide, so allocate a fresh unique id instead.
+        used_ids = {
+            int(v)
+            for el in doc_el.iter()
+            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and (v := el.get(f"{W}id", "")).isdigit()
+        }
+        bm_id = str(max(used_ids, default=0) + 1)
+    position = same_id_starts.index(bm_start)
+    bm_end = bm_ends[position] if position < len(bm_ends) else (bm_ends[-1] if bm_ends else None)
+    if bm_end is not None and bm_end.getparent() is not None:
+        bm_end.getparent().remove(bm_end)
 
-    start = OxmlElement("w:bookmarkStart")
-    start.set(qn("w:id"), str(bookmark_id))
-    start.set(qn("w:name"), "Spec_Table")
-    end = OxmlElement("w:bookmarkEnd")
-    end.set(qn("w:id"), str(bookmark_id))
+    # The anchor paragraph may share its space with other bookmarks. Relocate
+    # them into the first cell before removing the anchor, so the output never
+    # carries an unpaired bookmarkStart/bookmarkEnd.
+    first_p = table.rows[0].cells[0].paragraphs[0]._p
     pPr = first_p.find(f"{W}pPr")
-    insert_at = (list(first_p).index(pPr) + 1) if pPr is not None else 0
-    first_p.insert(insert_at, end)
-    first_p.insert(insert_at, start)
+    insert_idx = (list(first_p).index(pPr) + 1) if pPr is not None else 0
+    if anchor.tag == f"{W}p":
+        # Walk the whole subtree, not just direct children: an unrelated bookmark
+        # may sit inside a hyperlink or another wrapper. Rescue both its start and
+        # end into the first cell so the output never carries an unpaired mark.
+        for el in list(anchor.iter()):
+            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and el is not bm_start and el is not bm_end:
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                first_p.insert(insert_idx, el)
+                insert_idx += 1
+    body.insert(list(body).index(anchor), table._tbl)
+    body.remove(anchor)
 
-    remaining = [el for el in doc_el.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
-    ends = [el for el in doc_el.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == bookmark_id]
-    if len(remaining) != 1 or len(ends) != 1:
-        raise TemplateError("Закладка Spec_Table не удалась: пара закладок нарушена.")
+    # Keep Spec_Table bookmark after <w:pPr> in cell(0, 0) so the bookmark remains valid
+    new_start = OxmlElement("w:bookmarkStart")
+    new_start.set(qn("w:id"), str(bm_id))
+    new_start.set(qn("w:name"), "Spec_Table")
+    new_end = OxmlElement("w:bookmarkEnd")
+    new_end.set(qn("w:id"), str(bm_id))
+    first_p.insert(insert_idx, new_end)
+    first_p.insert(insert_idx, new_start)
 
-
-def _paragraph_holds_only(anchor: etree._Element, bookmark: etree._Element) -> bool:
-    """Whether `anchor` is a paragraph with no text and no other bookmark.
-
-    Its own formatting (a page break, a paragraph style) goes with the anchor:
-    the table replaces the paragraph these properties described.
-    """
-    if anchor.tag != f"{W}p":
-        return False
-    return not any(
-        child.tag == f"{W}r" or (child.tag == f"{W}bookmarkStart" and child is not bookmark) for child in anchor
-    )
+    _assert_bookmarks_valid(doc_el)
+    return table
 
 
 def find_default_template(base_dir: Path = ROOT) -> Path:
@@ -1018,10 +962,11 @@ def generate_tkp(
     excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
     template_path = template_path if template_path is not None else find_default_template(ROOT)
     output_path = Path(output_path) if output_path is not None else ROOT / "Технико-коммерческое предложение.docx"
-    for source in (excel_source, template_path):
-        if isinstance(source, (str, Path)) and output_path.resolve() == Path(source).resolve():
-            # Writing the proposal over its own input destroys the generator.
-            raise WorkbookError(f"Файл результата совпадает с исходным файлом: {output_path}")
+    # Never write the result over an input: the template or the source book.
+    resolved_output = output_path.resolve()
+    for source_path in (template_path, excel_source):
+        if isinstance(source_path, (str, Path)) and Path(source_path).resolve() == resolved_output:
+            raise WorkbookError("Выходной файл совпадает с входным; укажите другой путь для результата.")
     data = read_tkp_data(excel_source)
     # Check issues first: unresolved quantities are not proof of an empty book.
     if strict and data.issues:
@@ -1044,7 +989,8 @@ def generate_tkp(
             source.seek(0)
         else:
             source = excel_source
-        with _quiet_target():
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
             wb = openpyxl.load_workbook(source, data_only=False)
         try:
             populate_demo_workbook(wb)
@@ -1106,19 +1052,14 @@ def main(argv: list[str] | None = None) -> int:
         data = generate_tkp(
             excel, args.template, args.output, use_demo_if_empty=args.demo, strict=not args.allow_unresolved
         )
-    except (
-        WorkbookError,
-        TemplateError,
-        OSError,
-        BadZipFile,
-        InvalidFileException,
-        etree.XMLSyntaxError,
-        KeyError,
-    ) as exc:
-        # A file that is not a workbook, a template that is not a package, a
-        # zip part a formula points at that is gone: all of them mean the same
-        # to the user, and none of them deserves a traceback.
+    except (WorkbookError, TemplateError, OSError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
+        return 2
+    except (BadZipFile, InvalidFileException, etree.XMLSyntaxError) as exc:
+        print(
+            f"Ошибка: не удалось прочитать книгу или шаблон (повреждённый или неподдерживаемый файл): {exc}",
+            file=sys.stderr,
+        )
         return 2
     for issue in data.issues:
         print(f"ВНИМАНИЕ: формула не вычислена — {issue}", file=sys.stderr)

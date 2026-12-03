@@ -1,25 +1,28 @@
 # Pinned so local runs and CI agree regardless of the installed ruff version.
 target-version = "py310"
 line-length = 120
-# The audit reports quote the code of earlier revisions: those snippets are
-# quotations, not sources, and neither the linter nor the formatter owns them.
+# The audit reports under docs/ are historical snapshots; their illustrative
+# Python snippets are not maintained code, so leave them out of lint/format.
 extend-exclude = ["docs"]
 
 [lint]
 select = [
     "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
     "F",   # pyflakes
     "I",   # import sorting
     "UP",  # pyupgrade
     "B",   # flake8-bugbear
     "SIM", # flake8-simplify
-    "EXE", # flake8-executable
-    "RUF", # ruff-specific rules
-    "W",   # pycodestyle warnings (trailing whitespace, tabs)
     "C4",  # flake8-comprehensions
     "PIE", # flake8-pie
     "PERF",# perflint
-    "S314",# suspicious XML parsing: no entity resolution
+    "EXE", # flake8-executable
+    "RUF", # ruff-specific rules
+    "S314",# suspicious stdlib-xml parser call (entity-expansion / XXE guard)
+    # NOTE: the lxml counterpart (S320) was removed from ruff; the generator and
+    # the sync tool instead parse every OOXML part with the hardened XML_PARSER
+    # (resolve_entities=False, no_network=True).
 ]
 ignore = [
     # The project is Russian-language, so Cyrillic in strings, comments and

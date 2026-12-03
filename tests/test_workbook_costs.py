@@ -5,7 +5,6 @@ and review a real populated workbook in Excel before it is used.
 """
 
 import unittest
-import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -13,14 +12,11 @@ from zipfile import ZipFile
 import openpyxl
 from pyopenvba.apps.excel import ExcelApplication
 
-ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
+from tests._helpers import WORKBOOK, load_workbook_quiet
 
 
 def load_formulas():
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-        return openpyxl.load_workbook(WORKBOOK, data_only=False)
+    return load_workbook_quiet(WORKBOOK)
 
 
 class WorkbookCostTests(unittest.TestCase):
@@ -51,9 +47,7 @@ class WorkbookCostTests(unittest.TestCase):
         self.assertTrue(wb.calculation.forceFullCalc)
         with ZipFile(WORKBOOK) as z:
             self.assertNotIn("xl/calcChain.xml", z.namelist())
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-            cached = openpyxl.load_workbook(WORKBOOK, data_only=True)
+        cached = load_workbook_quiet(WORKBOOK, data_only=True)
         # Old total is not presented to a non-recalculating reader as a current price.
         self.assertIsNone(cached["Сводная спецификация"]["J88"].value)
         self.assertIsNone(cached["3"]["H55"].value)

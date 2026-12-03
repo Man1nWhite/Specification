@@ -1,14 +1,14 @@
-"""Small OOXML helpers shared by the template and workbook synchronizers.
+"""Low-level OOXML helpers shared by the template/content builders.
 
-XML in, XML out: parsing a part, writing it back, creating runs and paragraphs
-that carry the formatting of an example, and finding the block of text a step
-owns. Nothing here knows which document the parts belong to.
+Namespace constants, a hardened XML parser, and generic WordprocessingML /
+SpreadsheetML manipulation (bookmarks, runs, paragraphs, tables, section
+properties, ZIP part replacement). Nothing here knows the ТКП prose; the
+document-specific builders live in template_content.py.
 """
 
 from __future__ import annotations
 
 import os
-import re
 from copy import deepcopy
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -17,61 +17,50 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
-TEMPLATE_DOTX = ROOT / "ТКП_шаблон.dotx"
-VBA_MODULE = ROOT / "Module1.bas"
+
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
 X_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
 PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+
 DC_NS = "http://purl.org/dc/elements/1.1/"
+
+
 CP_NS = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+
+
 EP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
+
+
 VT_NS = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+
+
 W = f"{{{W_NS}}}"
+
+
 X = f"{{{X_NS}}}"
+
+
 NS = {"w": W_NS}
 
-# Every part of an untrusted archive is parsed with this parser: no entity is
-# resolved and no network access is attempted.
+
 XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
 
-RUNNING_HEAD_TEXT = "Технико-коммерческое предложение"
-HEADER_PART_RE = re.compile(r"word/header[^/]*\.xml")
-PREVIEW_SHEET = "Спец_ТКП"
-W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
-XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-GROUP_ROW_FILL = "D9D9D9"
-# The preview sheet is generated: A:E are the five columns of the specification,
-# F is the hidden group marker and G holds the usage hints in rows 1-3.
-PREVIEW_HEADERS = (
-    "№ п/п",
-    "Наименование и техническая характеристика",
-    "Артикул",
-    "Ед. изм.",
-    "Кол-во",
-)
-PREVIEW_HINTS = (
-    "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
-    "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
-    "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
-)
-PREVIEW_COLUMNS = ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78))
-PREVIEW_MARKER_COLUMN = 6
-# The data cells the generator owns: columns A-F from the second row down. A
-# column letter is exactly one character, so a plain regex keeps columns such as
-# «AA2» of a wider sheet out of the check.
-PREVIEW_DATA_CELL_RE = re.compile(r"[A-F][0-9]+")
 
-# Word shows this property as the document name when a document is created from
-# the template. The visible title on the first page stays untouched.
+HOUSE_SIZE = "24"
 
-# A4 in twips, for a section that is created without a paper size of its own.
-A4_WIDTH_TWIPS = "11906"
-A4_HEIGHT_TWIPS = "16838"
-# The attributes of a run, a paragraph and a table row, in schema order, so a
-# property added to an existing element lands where OOXML expects it.
+
+RETIRED_SIZES = frozenset({"20", "22"})
+
+
 RPR_ORDER = (
     "rStyle",
     "rFonts",
@@ -113,6 +102,8 @@ RPR_ORDER = (
     "specVanish",
     "oMath",
 )
+
+
 PPR_ORDER = (
     "pStyle",
     "keepNext",
@@ -149,8 +140,9 @@ PPR_ORDER = (
     "cnfStyle",
     "rPr",
     "sectPr",
-    "pPrChange",
 )
+
+
 TCPR_ORDER = (
     "cnfStyle",
     "tcW",
@@ -165,7 +157,48 @@ TCPR_ORDER = (
     "tcFitText",
     "vAlign",
     "hideMark",
+    "headers",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "tcPrChange",
 )
+
+
+W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
+
+
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+GROUP_ROW_FILL = "D9D9D9"
+
+
+TERMS_COLUMN_TWIPS = ("2200", "7700")
+
+
+TERMS_COLUMN_PCT = ("1111", "3889")
+
+
+BAR_FILL = "0640A5"
+
+
+HEAD_FILL = "C00000"
+
+
+GRID_LINE = "BFBFBF"
+
+
+GANTT_LABEL_TWIPS = 4949
+
+
+GANTT_WEEK_TWIPS = 275
+
+
+GANTT_SCALE_SIZE = "16"
+
+
+GANTT_SECTION_TYPE = "nextPage"
 
 
 def replace_zip_part(
@@ -176,10 +209,11 @@ def replace_zip_part(
 ) -> None:
     """Replace just the requested members; preserve the other ZIP entries.
 
-    A key of `parts` that names no member of the archive is a mistake, not a new
-    part: an added member needs a content-type override and a relationship of its
-    own to be reachable, so the call fails with a `KeyError` instead of leaving
-    an orphan behind.
+    Every member named in `parts` must already exist in the archive: appending an
+    unreferenced part without registering it in ``[Content_Types].xml`` and the
+    ``.rels`` would leave an orphan entry, not a valid Word/Excel part, so an
+    unknown name raises ``KeyError`` and the archive is left untouched. A member
+    named in `remove_members` is dropped (a no-op when it is absent).
     """
     remove_members = remove_members or set()
     mode = path.stat().st_mode & 0o777
@@ -187,9 +221,9 @@ def replace_zip_part(
         temp_path = Path(temp.name)
     try:
         with ZipFile(path) as old, ZipFile(temp_path, "w", ZIP_DEFLATED) as new:
-            unexpected = sorted(set(parts) - {info.filename for info in old.infolist()})
-            if unexpected:
-                raise KeyError(f"{path.name} has no member(s): {', '.join(unexpected)}")
+            unknown = set(parts) - set(old.namelist())
+            if unknown:
+                raise KeyError(f"{path.name} has no ZIP member(s): {', '.join(sorted(unknown))}")
             for info in old.infolist():
                 if info.filename in remove_members:
                     continue
@@ -331,8 +365,14 @@ def free_bookmark_id(root: etree._Element) -> int:
     the same id twice makes Word repair the file, so every created bookmark asks
     for a free one first.
     """
-    ids = [element.get(W + "id", "") for tag in ("bookmarkStart", "bookmarkEnd") for element in root.iter(W + tag)]
-    used = {int(value) for value in ids if value.lstrip("-").isdigit()}
+    used = set()
+    for tag in ("bookmarkStart", "bookmarkEnd"):
+        for element in root.iter(W + tag):
+            raw = element.get(W + "id")
+            # OOXML bookmark ids are unsigned decimal integers; skip anything
+            # else without a per-iteration try/except (PERF203).
+            if raw is not None and raw.isdecimal():
+                used.add(int(raw))
     return max(used, default=0) + 1
 
 
@@ -731,3 +771,304 @@ def field_runs(instruction: str, cached: str, example: etree._Element | None) ->
         run(cached, example),
         holder(end),
     ]
+
+
+def reword_opening(body: etree._Element, old: str, new: str) -> None:
+    """Replace the opening words of a paragraph, keeping its remaining runs.
+
+    Word often splits the opening sentence across several <w:r><w:t> nodes after
+    a manual edit, so the match consumes characters across the leading text nodes
+    until len(old) characters are matched: the first matched node takes the new
+    wording, the consumed prefix is trimmed from the following nodes, and the
+    trailing runs (with their non-breaking spaces and formatting) survive.
+
+    ``find_paragraph`` matches on the stripped text, so a paragraph may begin with
+    whitespace that is not part of `old`; that leading whitespace is preserved,
+    not consumed. Every consumed slice is verified against `old`, so a paragraph
+    whose runs do not actually spell `old` fails loudly instead of being trimmed
+    blindly and left with a stray fragment of the old wording.
+    """
+    if has_paragraph(body, new):
+        return
+    paragraph = find_paragraph(body, old)
+    consumed = 0
+    replaced = False
+    for value in paragraph.iter(W + "t"):
+        if consumed >= len(old):
+            break
+        text = value.text or ""
+        if not text:
+            continue
+        # Leading whitespace ahead of the opening words is kept verbatim.
+        lead = 0
+        if not replaced:
+            lead = len(text) - len(text.lstrip())
+            if lead == len(text):
+                continue
+        take = min(len(text) - lead, len(old) - consumed)
+        if take == 0:
+            continue
+        if text[lead : lead + take] != old[consumed : consumed + take]:
+            raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+        value.text = text[:lead] + (new if not replaced else "") + text[lead + take :]
+        replaced = True
+        consumed += take
+        if value.text != value.text.strip():
+            value.set(XML_SPACE, "preserve")
+    if consumed < len(old):
+        raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+
+
+def is_appendix_label(paragraph: etree._Element) -> bool:
+    """A «Приложение N» label: its number is a SEQ field, not typed in."""
+    return any("SEQ App" in (instruction.text or "") for instruction in paragraph.iter(W + "instrText"))
+
+
+def appendix_number(body: etree._Element, target: etree._Element) -> str:
+    """The number an appendix label at `target`'s place in the document shows."""
+    position = body.index(target)
+    before = sum(
+        1 for paragraph in body.findall(W + "p") if is_appendix_label(paragraph) and body.index(paragraph) < position
+    )
+    return str(before + 1)
+
+
+def cached_appendix_number(label: etree._Element) -> etree._Element:
+    """The «w:t» of the label that holds the number until Word recalculates it."""
+    return list(label.iter(W + "t"))[-1]
+
+
+def appendix_label(example: etree._Element, number: str) -> etree._Element:
+    """A copy of the label `example`, showing `number` as the cached result."""
+    label = drop_para_ids(deepcopy(example))
+    for marker in label.iter(W + "lastRenderedPageBreak"):
+        marker.getparent().remove(marker)
+    cached_appendix_number(label).text = number
+    return label
+
+
+def notes_after(anchor: etree._Element, prefix: str) -> list[etree._Element]:
+    """The paragraphs starting with `prefix` in the block right after `anchor`.
+
+    The scan walks the following siblings, skips blank spacers and stops at the
+    first paragraph of other prose or at the next table, so it collects the note
+    (and any accidental duplicate of it) without reaching into the next block.
+    """
+    found: list[etree._Element] = []
+    sibling = anchor.getnext()
+    while sibling is not None and sibling.tag == W + "p":
+        text = word_text(sibling).strip()
+        if text.startswith(prefix):
+            found.append(sibling)
+        elif text:
+            break
+        sibling = sibling.getnext()
+    return found
+
+
+def sync_note_after(anchor: etree._Element, prefix: str, text: str) -> etree._Element:
+    """Keep exactly one note starting with `prefix` after `anchor`, worded `text`.
+
+    An existing note is rewritten in place when its wording drifted from the
+    constant (keeping its formatting and the yellow parameter runs); duplicate
+    copies in the same block are removed; a missing note is inserted.
+    """
+    notes = notes_after(anchor, prefix)
+    if notes:
+        note = notes[0]
+        if word_text(note).strip() != text:
+            set_paragraph_text(note, text)
+        for extra in notes[1:]:
+            extra.getparent().remove(extra)
+        return note
+    note = note_paragraph(text)
+    anchor.addnext(note)
+    return note
+
+
+def is_gantt_table(table: etree._Element) -> bool:
+    """The chart, as opposed to the tables of the document: it starts with «Этап»."""
+    rows = table.findall(W + "tr")
+    if not rows:
+        return False
+    cells = rows[0].findall(W + "tc")
+    return bool(cells) and word_text(cells[0]).strip() == "Этап"
+
+
+def is_blank_paragraph(element: etree._Element) -> bool:
+    """An empty spacer paragraph: a paragraph mark and its properties, nothing else."""
+    if element.tag != W + "p" or word_text(element):
+        return False
+    return all(child.tag == W + "pPr" for child in element)
+
+
+def blank_paragraph_example(body: etree._Element) -> etree._Element | None:
+    """A spacer paragraph to clone, so the new one carries the same spacing.
+
+    A paragraph that carries section properties is not a spacer: cloning it would
+    copy a section break into the middle of the text.
+    """
+    for paragraph in body.findall(W + "p"):
+        if is_blank_paragraph(paragraph) and paragraph.find(W + "pPr/" + W + "sectPr") is None:
+            return paragraph
+    return None
+
+
+SECTPR_ORDER = (
+    "headerReference",
+    "footerReference",
+    "footnotePr",
+    "endnotePr",
+    "type",
+    "pgSz",
+    "pgMar",
+    "paperSrc",
+    "pgBorders",
+    "lnNumType",
+    "pgNumType",
+    "cols",
+    "formProt",
+    "vAlign",
+    "noEndnote",
+    "titlePg",
+    "textDirection",
+    "bidi",
+    "rtlGutter",
+    "docGrid",
+    "printerSettings",
+    "sectPrChange",
+)
+
+
+def is_landscape(sectPr: etree._Element) -> bool:
+    """Whether the section is printed with the sheet turned."""
+    page = sectPr.find(W + "pgSz")
+    if page is None:
+        return False
+    if page.get(W + "orient") == "landscape":
+        return True
+    return int(page.get(W + "w") or "11906") > int(page.get(W + "h") or "16838")
+
+
+def set_page_orientation(sectPr: etree._Element, *, landscape: bool) -> None:
+    """Turn the section, keeping its paper size, margins and everything else."""
+    page = sectPr.find(W + "pgSz")
+    if page is None:
+        # A section built from scratch has no paper size; start from A4 so the
+        # swap below has real dimensions to turn instead of crashing on None.
+        page = etree.Element(W + "pgSz")
+        page.set(W + "w", "11906")
+        page.set(W + "h", "16838")
+        insert_in_order(sectPr, page, SECTPR_ORDER)
+    # An existing <w:pgSz> may omit w/h (Word then assumes A4); default instead of
+    # raising TypeError on int(None).
+    width = int(page.get(W + "w") or "11906")
+    height = int(page.get(W + "h") or "16838")
+    if landscape != (width > height):
+        page.set(W + "w", str(height))
+        page.set(W + "h", str(width))
+    if landscape:
+        page.set(W + "orient", "landscape")
+    else:
+        page.attrib.pop(W + "orient", None)
+
+
+def set_section_type(sectPr: etree._Element, value: str) -> None:
+    """Say how the section starts: a new page, a new odd page, or no break."""
+    for old in sectPr.findall(W + "type"):
+        sectPr.remove(old)
+    node = etree.Element(W + "type")
+    node.set(W + "val", value)
+    insert_in_order(sectPr, node, SECTPR_ORDER)
+
+
+def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._Element:
+    """An empty paragraph that closes a section of the requested orientation.
+
+    Word stores the properties of a section on the last paragraph of that
+    section (and the last section of the document in `w:body`), so a break is a
+    paragraph mark carrying `w:sectPr`, not an element of its own.
+    """
+    source = body.find(W + "sectPr")
+    if source is None:
+        raise ValueError("The template has no section properties")
+    example = blank_paragraph_example(body)
+    paragraph = etree.Element(W + "p") if example is None else drop_para_ids(deepcopy(example))
+    properties = paragraph.find(W + "pPr")
+    if properties is None:
+        properties = etree.Element(W + "pPr")
+        paragraph.insert(0, properties)
+    for old in properties.findall(W + "sectPr"):
+        properties.remove(old)
+    sectPr = deepcopy(source)
+    # The chart section must not inherit a different first-page header or a page
+    # number reset from the section it is cloned from.
+    for tag in ("titlePg", "pgNumType"):
+        for old in sectPr.findall(W + tag):
+            sectPr.remove(old)
+    set_page_orientation(sectPr, landscape=landscape)
+    set_section_type(sectPr, GANTT_SECTION_TYPE)
+    properties.append(sectPr)
+    return paragraph
+
+
+def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
+    """Whether `element` sits anywhere below `ancestor`."""
+    parent = element.getparent()
+    while parent is not None:
+        if parent is ancestor:
+            return True
+        parent = parent.getparent()
+    return False
+
+
+def raise_text_sizes(element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()) -> int:
+    """Bring every 10 pt / 11 pt run up to the 12 pt house size.
+
+    Everything below `keep_inside` keeps its own size: the calendar-plan table
+    of Appendix 8 is deliberately set at 11 pt.
+    """
+    changed = 0
+    for tag in ("sz", "szCs"):
+        for size in element.iter(W + tag):
+            if any(is_inside(size, kept) for kept in keep_inside):
+                continue
+            if size.get(W + "val") in RETIRED_SIZES:
+                size.set(W + "val", HOUSE_SIZE)
+                changed += 1
+    return changed
+
+
+def inline_cell(address: str, text: str) -> etree._Element:
+    cell = etree.Element(X + "c", r=address, t="inlineStr")
+    etree.SubElement(etree.SubElement(cell, X + "is"), X + "t").text = text
+    return cell
+
+
+PREVIEW_COLUMN_WIDTHS = ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78))
+
+
+def _preview_cell_is_empty(cell: etree._Element) -> bool:
+    value = cell.find(X + "v")
+    inline = cell.find(X + "is")
+    return not (
+        cell.find(X + "f") is not None
+        or (value is not None and value.text is not None)
+        or (inline is not None and "".join(inline.itertext()))
+    )
+
+
+def preview_columns() -> etree._Element:
+    """The canonical column widths, with the helper marker column F hidden."""
+    columns = etree.Element(X + "cols")
+    for col_no, width in PREVIEW_COLUMN_WIDTHS:
+        attributes = {
+            "min": str(col_no),
+            "max": str(col_no),
+            "width": str(width),
+            "customWidth": "1",
+        }
+        if col_no == 6:
+            attributes["hidden"] = "1"
+        etree.SubElement(columns, X + "col", **attributes)
+    return columns

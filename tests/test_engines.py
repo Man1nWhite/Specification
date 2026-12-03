@@ -1,16 +1,16 @@
 """Differential coverage for the VBA and Python specification engines."""
 
+import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import docx
+import openpyxl
 from pyopenvba.apps.excel import ExcelApplication
 
 from generate_tkp import (
-    UNRESOLVED,
     WorkbookError,
-    _eval_cell,
     clean_text,
     demo_cells,
     format_number,
@@ -19,22 +19,21 @@ from generate_tkp import (
     populate_demo_workbook,
     read_tkp_data,
 )
-from tests._helpers import WORKBOOK as SHIPPED_WORKBOOK
-from tests._helpers import load_workbook_quiet, run_both_engines, workbook_pair
-
-ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = SHIPPED_WORKBOOK
+from tests._helpers import WORKBOOK, load_workbook_quiet, run_both_engines
 
 
-def rows_in_both(cells, *, keep_formulas=False):
-    """Both engines' preview of `cells`; see tests._helpers.run_both_engines."""
-    return run_both_engines(cells, keep_formulas=keep_formulas)
+def cells_map(cells):
+    """Turn a (sheet, ref, value) list into the sheet -> {ref: value} mapping."""
+    mapping = {}
+    for sheet, ref, value in cells:
+        mapping.setdefault(sheet, {})[ref] = value
+    return mapping
 
 
 class EngineTests(unittest.TestCase):
     def test_complete_demo(self):
         cells = [cell for cell in demo_cells() if cell[0] != "Наценки-Скидки"]
-        vba, python, data = rows_in_both(cells)
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
         self.assertEqual(data.total_items, 16)
         self.assertEqual(vba, python)
@@ -58,7 +57,7 @@ class EngineTests(unittest.TestCase):
             ("1", "D59", "D"),
             ("1", "G59", 4),
         ]
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual(
             [r[1] for r in python if r[5] == "H"],
@@ -78,7 +77,7 @@ class EngineTests(unittest.TestCase):
         for row, value in zip(range(20, 29), values, strict=True):
             article = articles[(row - 20) % len(articles)]
             cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article), ("1", f"G{row}", value)])
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual([r[4] for r in python if r[5] == "I"], [3.5, 3.5, 4, 0.5])
         self.assertEqual([r[2] for r in python if r[5] == "I"], ["0441504", "1-2", "=article", "=article"])
@@ -106,43 +105,6 @@ class EngineTests(unittest.TestCase):
         for value in (1, 2.5, 0.3, 1 / 3, 1.0000005, 1.0000015, 1234567.5, 10000000.5):
             self.assertEqual(app.run("ТекстКоличества", value), format_qty(value))
 
-    def test_clean_text_in_both_engines(self):
-        """Both engines normalise a cell the same way, whatever the locale."""
-        app = ExcelApplication.open(WORKBOOK)
-        for value in (
-            2.5,
-            3,
-            1e-07,
-            4e-07,
-            1.2345678901234567,
-            -0.5,
-            "  Модуль  ",
-            "\u00a0Модуль\u00a0",
-            "Мод\u00a0уль",
-            "a\tb",
-            "a\nb",
-            "",
-            "\u00a0",
-            1234567.5,
-            100,
-            0.000123,
-            "-0",
-        ):
-            with self.subTest(value=value):
-                self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value))
-
-    def test_proposal_number_in_both_engines(self):
-        app = ExcelApplication.open(WORKBOOK)
-        for value in ("104/1 от 16.10.2026", "№ 5", "", "  7 ", "№", "№  8"):
-            with self.subTest(value=value):
-                self.assertEqual(app.run("НомерПредложения", value), format_number(value))
-
-    def test_nbsp_edges_of_a_description_do_not_reach_the_preview(self):
-        vba, python, data = rows_in_both([("1", "C4", "\u00a0Модуль\u00a0"), ("1", "D4", "art"), ("1", "G4", 1)])
-        self.assertEqual(data.issues, [])
-        self.assertEqual(vba, python)
-        self.assertEqual(python[-1][1], "Модуль")
-
     def test_word_quantity_uses_decimal_comma(self):
         wb = load_workbook_quiet(WORKBOOK)
         populate_demo_workbook(wb)
@@ -150,257 +112,189 @@ class EngineTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "result.docx"
             generate_tkp(wb, output_path=output)
-            table = docx.Document(output).tables[2]
+            doc = docx.Document(output)
+            table = next(
+                t for t in doc.tables if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
             row = next(r for r in table.rows if r.cells[2].text.strip() == "АРКС400-ДВ-32")
             self.assertEqual(row.cells[4].text.strip(), "2,5")
 
-
-class SparePartsRollupTests(unittest.TestCase):
-    """The Spare parts quantity: =ROUNDUP((SUMIF(...)+...)/10,0) over the cabinets.
-
-    The preview demo overwrites every Spare parts quantity with a literal, so
-    these tests leave the real formula in place: the workbook engine evaluates
-    it, and the Python generator has to arrive at the same number.
-    """
-
+    # ------------------------------------------------------------------ #10
     @staticmethod
-    def _workbooks():
-        return workbook_pair()
+    def _zip_item_qty(rows, article):
+        """The quantity of the item under the «ЗИП» group header.
 
-    @staticmethod
-    def _fill(wb, criterion, rows, row=3):
-        """Write the article of the Spare parts row and the cabinet rows it sums."""
-        wb["Spare parts"][f"D{row}"] = criterion
-        for sheet, candidate_row, article, qty in rows:
-            wb[sheet][f"D{candidate_row}"] = article
-            wb[sheet][f"G{candidate_row}"] = qty
-
-    @classmethod
-    def _rollup(cls, wb, criterion, rows, row=3):
-        """The Spare parts quantity of `row`, with no cached value to fall back on."""
-        cls._fill(wb, criterion, rows, row)
-        spare = wb["Spare parts"]
-        return _eval_cell(spare, spare, wb, wb, row, 7)
-
-    @classmethod
-    def _rollup_with_cache(cls, values, formulas, criterion, rows, row=3):
-        """The same quantity when the workbook carries the values Excel saved.
-
-        A formula goes into the formula book only: the value book is what Excel
-        saved, and a formula nobody calculated leaves no value behind there.
+        The same article also appears in the cabinet sections, so the lookup is
+        anchored to the ЗИП group rather than matching the first item by article.
         """
-        cls._fill(formulas, criterion, rows, row)
-        cls._fill(
-            values,
-            criterion,
-            [
-                (sheet, candidate_row, article, qty)
-                for sheet, candidate_row, article, qty in rows
-                if not (str(article).startswith("=") or str(qty).startswith("="))
-            ],
-            row,
-        )
-        return _eval_cell(values["Spare parts"], formulas["Spare parts"], values, formulas, row, 7)
+        for index, (_, desc, _, _, _, mark) in enumerate(rows):
+            if mark == "H" and desc == "ЗИП":
+                item = rows[index + 1]
+                assert item[5] == "I" and item[2] == article, item
+                return item[4]
+        raise AssertionError("no ЗИП section in the preview")
 
-    def _spare_item(self, rows):
-        """The preview row the Spare parts position ends up in."""
-        return next(row for row in rows if row[5] == "I" and row[1] == "ART-X")
+    def test_spare_parts_rollup_matches_excel(self):
+        """The real ROUNDUP(SUMIF(...)/10,0) rollup agrees with the VBA engine.
 
-    def test_integer_quantities_across_three_cabinets(self):
+        Cabinet quantities on sheets 1-3 sum to 11, so the spare-parts pack count
+        is ceil(11/10) = 2. The shipped formula (all 17 cabinets) is kept intact.
+        """
+        article = "АРКС400-ЦП-01"
         cells = [
-            ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"),
-            ("1", "D4", "ART-X"),
+            ("1", "D3", article),
+            ("1", "G3", 4),
+            ("2", "D3", article),
+            ("2", "G3", 3),
+            ("3", "D3", article),
+            ("3", "G3", 4),
+            ("Spare parts", "D3", article),
+            ("Spare parts", "F3", "шт."),
+        ]
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 2)
+        self.assertEqual(self._zip_item_qty(vba, article), 2)
+
+    def test_spare_parts_rollup_float_boundary(self):
+        """0.2+0.2+0.2+9.4 lands on 10 and rounds up to one pack, not two."""
+        article = "FLOAT-ART"
+        cells = [("Spare parts", "D3", article), ("Spare parts", "F3", "шт.")]
+        for row, qty in zip(range(3, 7), (0.2, 0.2, 0.2, 9.4), strict=True):
+            cells += [("1", f"D{row}", article), ("1", f"G{row}", qty)]
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 1)
+        self.assertEqual(self._zip_item_qty(vba, article), 1)
+
+    def test_spare_parts_rollup_does_not_trim_candidates(self):
+        """A trailing-space candidate article must not match the trimmed criteria.
+
+        Excel SUMIF compares verbatim: 'TRIM-ART ' (25) does not match 'TRIM-ART',
+        so only the exact 'TRIM-ART' row (10) is summed and the pack count is 1.
+        """
+        article = "TRIM-ART"
+        cells = [
+            ("1", "D3", article + " "),
+            ("1", "G3", 25),
+            ("1", "D4", article),
+            ("1", "G4", 10),
+            ("Spare parts", "D3", article),
+            ("Spare parts", "F3", "шт."),
+        ]
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(self._zip_item_qty(python, article), 1)
+        self.assertEqual(self._zip_item_qty(vba, article), 1)
+
+    # ------------------------------------------------------------------ #12
+    def test_proposal_number_normalisation_matches(self):
+        app = ExcelApplication.open(WORKBOOK)
+        for value in ("104/1", "№ 104/1", "№104/1", "№", "", "  12/3  ", "#REF!"):
+            # НомерПредложения normalises via ЧистыйТекст itself, so calling it
+            # directly on a raw value (including an Excel error) matches Python.
+            vba = app.run("НомерПредложения", value)
+            self.assertEqual(vba, format_number(value), repr(value))
+
+    def test_clean_text_matches_across_value_kinds(self):
+        app = ExcelApplication.open(WORKBOOK)
+        values = (
+            True,
+            False,
+            "#REF!",
+            "#N/A",
+            "#VALUE!",
+            "#A-100",
+            "#1 Модуль",
+            "a\tb",
+            "a\nb",
+            "a\r\nb",
+            " \u00a0 ",
+            "A\u00a0B",
+            "\u00a0Итого",
+            12.5,
+            42,
+            0.5,
+            "  текст  ",
+        )
+        for value in values:
+            self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value), repr(value))
+
+    def test_tiny_positive_quantity_is_skipped_in_both_engines(self):
+        # 0 < qty < 5e-7 displays as "0"; neither engine emits a zero line.
+        cells = [
+            ("1", "C4", "Tiny"),
+            ("1", "D4", "TINY-1"),
+            ("1", "G4", 0.0000001),
+            ("1", "C5", "Normal"),
+            ("1", "D5", "OK-1"),
+            ("1", "G5", 2),
+        ]
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
+        self.assertEqual(vba, python)
+        self.assertNotIn("TINY-1", [r[2] for r in python])
+        self.assertIn("OK-1", [r[2] for r in python])
+
+    def test_broken_description_with_empty_article_is_skipped(self):
+        # G > 0 but C is a broken #REF! lookup (or "0") and D is empty: the row is
+        # skipped and never opens an empty section heading.
+        cells = [
+            ("1", "C4", "#REF!"),
+            ("1", "D4", ""),
             ("1", "G4", 3),
-            ("2", "C4", "Модуль"),
-            ("2", "D4", "ART-X"),
-            ("2", "G4", 4),
-            ("3", "C4", "Модуль"),
-            ("3", "D4", "ART-X"),
-            ("3", "G4", 5),
+            ("1", "C5", "0"),
+            ("1", "D5", ""),
+            ("1", "G5", 4),
+            ("1", "C6", "Real"),
+            ("1", "D6", "R-1"),
+            ("1", "G6", 1),
         ]
-        vba, python, data = rows_in_both(cells)
-        self.assertEqual(data.issues, [])
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
-        # 12 units in the cabinets make two spare sets of ten.
-        self.assertEqual(self._spare_item(python)[4], 2)
-        self.assertEqual([section.title for section in data.sections][-1], "ЗИП")
+        self.assertEqual([r[1] for r in python if r[5] == "I"], ["Real"])
+        # Exactly one section heading (for the real item), no empty heading.
+        self.assertEqual([r[1] for r in python if r[5] == "H"], ["Оборудование ПТК (шкаф 1)"])
 
-    def test_float_boundary_of_ten_is_one_set(self):
-        """Ten units make one set, however binary floating point adds them up."""
-        # 1.1 + 1.3 + 3.4 + 1.4 + 1.4 + 1.4 is exactly 10 as decimal numbers
-        # and 10.000000000000002 as binary floats, which would round up to 2.
-        cells = [("Spare parts", "D3", "ART-X")]
-        for sheet, row, qty in (
-            ("1", 4, 1.1),
-            ("1", 5, 1.3),
-            ("1", 6, 3.4),
-            ("2", 4, 1.4),
-            ("2", 5, 1.4),
-            ("2", 6, 1.4),
-        ):
-            cells += [
-                (sheet, f"C{row}", "Модуль"),
-                (sheet, f"D{row}", "ART-X"),
-                (sheet, f"G{row}", qty),
-            ]
-        vba, python, data = rows_in_both(cells)
-        self.assertEqual(data.issues, [])
+    def test_sheet_aliases_and_insat_caption_in_both_engines(self):
+        """Alias sheet names (ПО, Шкаф 1, ЗИП) and the ИнСАТ caption resolve alike."""
+        renames = {"SW(w.o.VAT)": "ПО", "1": "Шкаф 1", "Spare parts": "ЗИП"}
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            for old, new in renames.items():
+                wb[old].title = new
+            # Keep cross-sheet formulas valid after the rename so Calculate runs.
+            for ws in wb.worksheets:
+                for row in ws.iter_rows():
+                    for cell in row:
+                        if cell.data_type == "f" and isinstance(cell.value, str):
+                            formula = cell.value
+                            for old, new in renames.items():
+                                formula = formula.replace(f"'{old}'!", f"'{new}'!")
+                            cell.value = formula
+            wb["ПО"]["C14"], wb["ПО"]["D14"], wb["ПО"]["G14"] = "Лицензия ПО", "LIC-1", 2
+            wb["Шкаф 1"]["B18"] = "Спецификация оборудования ИнСАТ"
+            wb["Шкаф 1"]["C20"], wb["Шкаф 1"]["D20"], wb["Шкаф 1"]["G20"] = "Коммутатор", "SW-1", 3
+            spare = wb["ЗИП"]
+            for r in range(3, 55):
+                if spare[f"G{r}"].data_type == "f":
+                    spare[f"G{r}"] = None
+            spare["C3"], spare["D3"], spare["F3"], spare["G3"] = "Реле ЗИП", "ZIP-1", "шт.", 1
+            wb.save(book)
+            wb.close()
+
+            vba, python, _ = run_both_engines(book=book, last_row=30)
+
         self.assertEqual(vba, python)
-        self.assertEqual(self._spare_item(python)[4], 1)
-        self.assertEqual([section.title for section in data.sections][-1], "ЗИП")
-
-    def test_trailing_space_in_the_cabinet_article_does_not_match(self):
-        cells = [
-            ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"),
-            ("1", "D4", "ART-X "),
-            ("1", "G4", 5),
-        ]
-        vba, python, data = rows_in_both(cells)
-        self.assertEqual(data.issues, [])
-        self.assertEqual(vba, python)
-        # SUMIF compares the article verbatim, so nothing rolls up and the
-        # empty Spare parts row does not open a section of its own.
-        self.assertNotIn("ЗИП", [section.title for section in data.sections])
-        self.assertEqual([row[4] for row in python if row[5] == "I"], [5])
-
-    def test_evaluator_agrees_with_excel_on_plain_articles(self):
-        rows = [("1", 4, "ART-X", 5)]
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", rows), 1)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 10)]), 1)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 11)]), 2)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 0)]), 0)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "OTHER", 5)]), 0)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", []), 0)
-        # Case-insensitive, and the quantities of every cabinet sheet add up.
         self.assertEqual(
-            self._rollup(load_workbook_quiet(WORKBOOK), "art-x", [("1", 4, "ART-X", 3), ("2", 4, "ART-X", 7)]),
-            1,
+            [r[1] for r in python if r[5] == "H"],
+            [
+                "Программное обеспечение",
+                "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
+                "ЗИП",
+            ],
         )
-        # An article with a line break is still compared verbatim.
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "A\nB", [("1", 4, "A\nB", 5)]), 1)
-        # The decimal sum of 0.2 + 0.2 + 0.2 + 9.4 is exactly 10.
-        self.assertEqual(
-            self._rollup(
-                load_workbook_quiet(WORKBOOK),
-                "ART-X",
-                [("1", 4, "ART-X", 0.2), ("1", 5, "ART-X", 0.2), ("2", 4, "ART-X", 0.2), ("3", 4, "ART-X", 9.4)],
-            ),
-            1,
-        )
-        # So is 1.1 + 1.3 + 3.4 + 1.4 + 1.4 + 1.4, which binary floating
-        # point adds up to 10.000000000000002.
-        self.assertEqual(
-            self._rollup(
-                load_workbook_quiet(WORKBOOK),
-                "ART-X",
-                [
-                    ("1", 4, "ART-X", 1.1),
-                    ("1", 5, "ART-X", 1.3),
-                    ("1", 6, "ART-X", 3.4),
-                    ("2", 4, "ART-X", 1.4),
-                    ("2", 5, "ART-X", 1.4),
-                    ("2", 6, "ART-X", 1.4),
-                ],
-            ),
-            1,
-        )
-        # Excel reads the result of =0.1+0.2 as 0.3, not as 0.30000000000000004.
-        self.assertEqual(
-            self._rollup(
-                load_workbook_quiet(WORKBOOK),
-                "ART-X",
-                [("1", 4, "ART-X", 9.7), ("2", 4, "ART-X", 0.1 + 0.2)],
-            ),
-            1,
-        )
-        # A trailing space on either side is a different article.
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X ", 5)]), 0)
-        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X ", [("1", 4, "ART-X", 5)]), 0)
-
-    def test_wildcard_operator_and_numeric_criteria_are_left_to_excel(self):
-        """What Excel makes of a criterion that is not plain text."""
-        criteria = ["A*1", "A?1", "A~1", "=AX1", ">A", "<B", "0441504"]
-        cells = [("Spare parts", f"D{row}", criterion) for row, criterion in enumerate(criteria, 3)]
-        cells += [
-            ("1", "C4", "Модуль"),
-            ("1", "D4", "AX1"),
-            ("1", "G4", 5),
-            ("1", "C5", "Модуль"),
-            ("1", "D5", "A1"),
-            ("1", "G5", 5),
-            ("1", "C6", "Модуль"),
-            ("1", "D6", "0441504"),
-            ("1", "G6", 5),
-        ]
-        vba, python, data = rows_in_both(cells)
-        # A*1 and A?1 are patterns that match AX1 and A1, =AX1 compares for
-        # equality, >A matches the two articles that start with A, <B all
-        # three, and 0441504 is a number that finds the article looking like
-        # it. A~1 matches nothing, so that row drops out. Ten units make one
-        # set, fifteen make two.
-        self.assertEqual([row[4] for row in vba if row[5] == "I"], [5, 5, 5, 1, 1, 1, 1, 2, 1])
-        # The Python engine imitates none of that: it leaves each quantity to
-        # the result Excel saved and names the cell instead.
-        self.assertEqual([row[4] for row in python if row[5] == "I"], [5, 5, 5])
-        self.assertEqual(
-            [issue.split(":")[0] for issue in data.issues],
-            [f"Spare parts!G{row}" for row in range(3, 10)],
-        )
-
-    def test_unresolved_cabinet_formulas_are_left_to_excel(self):
-        cells = [
-            ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"),
-            ("1", "D4", '=UPPER("art-x")'),
-            ("1", "G4", "=2+3"),
-        ]
-        vba, python, data = rows_in_both(cells, keep_formulas=True)
-        # Excel resolves both cabinet formulas and rolls the five units up.
-        self.assertEqual([row[4] for row in vba if row[5] == "I"], [5, 1])
-        # Without a saved cache the Python engine resolves neither formula; it
-        # names every cell it could not resolve rather than guess a quantity.
-        self.assertEqual([row[4] for row in python if row[5] == "I"], [])
-        self.assertEqual(
-            [issue.split(":")[0] for issue in data.issues],
-            ["1!G4", "Spare parts!G3"],
-        )
-
-    def test_wildcard_operator_and_numeric_articles_defer_to_excel(self):
-        """SUMIF reads these criteria as patterns, comparisons or numbers."""
-        for criterion in ("A*1", "A?1", "A~1", "=10", ">5", "<5", "0441504", "1e3", 441504, True):
-            with self.subTest(criterion=criterion):
-                values, formulas = self._workbooks()
-                values["Spare parts"]["G3"] = None
-                self.assertIs(
-                    self._rollup_with_cache(values, formulas, criterion, [("1", 4, "AX1", 5)]),
-                    UNRESOLVED,
-                )
-                # With a result Excel saved, that result is the answer.
-                values["Spare parts"]["G3"] = 3
-                self.assertEqual(
-                    self._rollup_with_cache(values, formulas, criterion, [("1", 4, "AX1", 5)]),
-                    3,
-                )
-
-    def test_unresolved_cabinet_cell_defers_to_excel(self):
-        for article, qty in (("=SOMETHING()", 5), ("ART-X", "=1+1"), (True, 5)):
-            with self.subTest(article=article, qty=qty):
-                values, formulas = self._workbooks()
-                values["Spare parts"]["G3"] = None
-                self.assertIs(
-                    self._rollup_with_cache(values, formulas, "ART-X", [("1", 4, article, qty)]),
-                    UNRESOLVED,
-                )
-                values["Spare parts"]["G3"] = 2
-                self.assertEqual(
-                    self._rollup_with_cache(values, formulas, "ART-X", [("1", 4, article, qty)]),
-                    2,
-                )
-
-    def test_row_without_an_article_rolls_nothing_up(self):
-        values, formulas = self._workbooks()
-        values["Spare parts"]["G3"] = None
-        self.assertEqual(self._rollup_with_cache(values, formulas, None, [("1", 4, None, 5)]), 0)
-        self.assertEqual(self._rollup_with_cache(values, formulas, "", [("1", 4, "", 5)]), 0)

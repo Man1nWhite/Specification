@@ -1,45 +1,29 @@
-"""Shared fixtures for the suite: quiet workbooks, both engines, table lookup.
+"""Shared test utilities for the ТКП generator test-suite (roadmap #13).
 
-The generator and the macro are two implementations of one behaviour, so most
-of the interesting tests are differential: the same input goes into pyopenvba
-(the VBA of the shipped workbook) and into openpyxl (the Python engine), and
-both previews are compared row by row. `run_both_engines()` does that once,
-with the same normalisation, for every test that needs it.
+The VBA and Python engines are exercised against the same inputs and compared
+row-for-row. These helpers keep that comparison faithful (integral floats from
+Excel collapse to ints, a fractional quantity is never truncated), silence the
+noisy openpyxl warning about the workbook's data-validation extension, and run
+both engines from a single place so the differential tests cannot drift apart.
 """
 
-from __future__ import annotations
-
-import warnings
 from pathlib import Path
 
 import openpyxl
 from pyopenvba.apps.excel import ExcelApplication
 
-from generate_tkp import build_preview_rows, read_tkp_data
-
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE = ROOT / "ТКП_шаблон.dotx"
 
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-W = f"{{{W_NS}}}"
-NS = {"w": W_NS}
 
-# openpyxl warns about a data-validation extension it skips in the shipped
-# workbook. The extension does not affect anything the generator reads.
-TELLTALE_WARNING = "Data Validation extension is not supported"
+def load_workbook_quiet(path=WORKBOOK, *, data_only=False, **kwargs):
+    """Load a workbook without the noisy data-validation-extension warning."""
+    import warnings
 
-
-def load_workbook_quiet(source, *, data_only: bool = False):
-    """`openpyxl.load_workbook` without the extension warning."""
     with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=TELLTALE_WARNING)
-        return openpyxl.load_workbook(source, data_only=data_only)
-
-
-def workbook_pair(source=WORKBOOK):
-    """The same workbook as Excel saved it (values) and wrote it (formulas)."""
-    return load_workbook_quiet(source, data_only=True), load_workbook_quiet(source, data_only=False)
+        warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+        return openpyxl.load_workbook(path, data_only=data_only, **kwargs)
 
 
 def normalise_preview_rows(rows):
@@ -58,66 +42,61 @@ def normalise_preview_rows(rows):
     return normalised
 
 
-def preview_rows(preview, first_row: int = 2) -> list[tuple]:
-    """The preview cells of «Спец_ТКП», read until the first empty number cell."""
-    rows = []
-    for row in range(first_row, 10000):
-        values = tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-        if values[0] is None:
-            break
-        rows.append(values)
-    return rows
+def _preview_rows(app, last_row):
+    preview = app.sheet("Спец_ТКП")
+    values = [tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF") for row in range(2, last_row)]
+    return [v for v in values if v[1] is not None]
 
 
-def run_both_engines(cells, *, keep_formulas: bool = False, as_text: bool = True):
-    """The preview of both engines for `cells` written into the shipped workbook.
+def run_both_engines(cells=None, *, edits=None, last_row=60, book=WORKBOOK):
+    """Apply the same input to both engines and return (vba, python, data).
 
-    Each cell is `(sheet, ref, value)`. With `as_text`, a string is written as
-    text in both engines, so that "0441504" stays an article and does not turn
-    into a number. A value that opens with "=" is text as well, unless
-    `keep_formulas` leaves it as a formula: the Python engine then has no saved
-    result to read and has to resolve it or say so.
-
-    Returns `(vba, python, data)`: the normalised preview rows of the macro and
-    of the Python generator, plus the `TKPData` the generator read.
+    `cells` is a sheet -> {address: value} mapping written before the run; `edits`
+    is a list of (sheet, row, description, article, quantity) tuples written into
+    C/D/G. `book` is the workbook to open (a temporary copy with renamed sheets,
+    for instance). Both preview row lists are normalised for comparison; `data`
+    is the Python TKPData (issues, sections, preview rows) for the caller that
+    needs it. Neither engine writes to disk: pyopenvba interprets the VBA in
+    memory and openpyxl only mutates the loaded workbook.
     """
-    app = ExcelApplication.open(WORKBOOK)
-    wb = load_workbook_quiet(WORKBOOK)
-    for sheet, ref, value in cells:
-        formula = keep_formulas and isinstance(value, str) and value.startswith("=")
-        if as_text and isinstance(value, str) and not formula:
-            app.sheet(sheet).sheet.vba_get("Range", [ref]).vba_set("NumberFormat", "@")
-        app.sheet(sheet).set_value(ref, value)
-        wb[sheet][ref] = value
-        if as_text and isinstance(value, str) and not formula:
-            wb[sheet][ref].data_type = "s"
+    from generate_tkp import build_preview_rows, read_tkp_data
+
+    def write_vba(sheet, address, value):
+        source = app.sheet(sheet)
+        # Text values stay text in Excel too: a description or article that
+        # starts with "=" must not be evaluated as a formula.
+        if isinstance(value, str):
+            source.sheet.vba_get("Range", [address]).vba_set("NumberFormat", "@")
+        source.set_value(address, value)
+
+    def write_python(ws, address, value):
+        ws[address] = value
+        if isinstance(value, str) and value.startswith("="):
+            ws[address].data_type = "s"
+
+    # VBA engine (headless Excel interpreter).
+    app = ExcelApplication.open(book)
+    for sheet, values in (cells or {}).items():
+        for address, value in values.items():
+            write_vba(sheet, address, value)
+    for sheet, row, description, article, qty in edits or []:
+        write_vba(sheet, f"C{row}", description)
+        write_vba(sheet, f"D{row}", article)
+        write_vba(sheet, f"G{row}", qty)
     app.run("ОбновитьСпецификациюТКП")
-    vba = [row for row in preview_rows(app.sheet("Спец_ТКП")) if row[1] is not None]
+    vba_rows = normalise_preview_rows(_preview_rows(app, last_row))
+
+    # Python engine on the same data.
+    wb = load_workbook_quiet(book, data_only=False)
+    for sheet, values in (cells or {}).items():
+        for address, value in values.items():
+            write_python(wb[sheet], address, value)
+    for sheet, row, description, article, qty in edits or []:
+        ws = wb[sheet]
+        write_python(ws, f"C{row}", description)
+        write_python(ws, f"D{row}", article)
+        write_python(ws, f"G{row}", qty)
     data = read_tkp_data(wb)
-    python = build_preview_rows(data.sections)
-    return normalise_preview_rows(vba), normalise_preview_rows(python), data
-
-
-def element_text(element) -> str:
-    """Every `w:t` of `element`, joined as Word shows it."""
-    return "".join(t.text or "" for t in element.iter(f"{W}t"))
-
-
-def rows_of(table) -> list[list[str]]:
-    """The cell texts of every row; a merged row yields a single cell."""
-    return [
-        [" ".join("".join(p.itertext()) for p in cell.findall(f"{W}p")).strip() for cell in row.findall(f"{W}tc")]
-        for row in table.findall(f"{W}tr")
-    ]
-
-
-def find_table(body, needle: str):
-    """The table under `body` whose text mentions `needle`.
-
-    Tables are found by what they say, not by their position: inserting a table
-    into the template must not silently point a test at the wrong appendix.
-    """
-    for table in body.findall(f"{W}tbl"):
-        if needle in element_text(table):
-            return table
-    raise AssertionError(f"No table contains {needle!r}")
+    wb.close()
+    py_rows = normalise_preview_rows(build_preview_rows(data.sections))
+    return vba_rows, py_rows, data

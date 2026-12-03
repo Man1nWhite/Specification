@@ -1,19 +1,9 @@
 """Synchronize Module1.bas, the single .dotx template, and the Excel preview sheet.
 
-For the template this step owns the bookmarks, the reviewed content blocks
-(assumptions, the list of exclusions, the handover documents, the mounting scope,
-the Gantt chart, the terms page), the number in the running head and the 12 pt
-text policy. The reviewed edition of the template is the source of truth: where
-the review cut a block, the step removes it instead of putting it back, and a
-second run leaves the file byte for byte identical.
-
-The work is split over three modules:
-
-* `tools.ooxml_utils` — parts, XML, runs and paragraphs that copy the formatting
-  of an example, and the vocabulary of the template;
-* `tools.template_content` — the body of the reviewed template, step by step;
-* this module — where the sources are, which assets they produce, the workbook
-  sheet, the embedded macro, and the command line.
+Orchestration only: the prose constants and content builders live in
+template_content.py and the generic OOXML helpers in ooxml_utils.py. This module
+patches the shipped assets in place, embeds the macro, normalizes the preview
+sheet, and exposes the CLI (--check, --only-template, --only-workbook).
 
 Run from the repository root with Python 3.10+ after installing requirements-dev.txt.
 Excel and Word are not required for this packaging step.
@@ -21,60 +11,55 @@ Excel and Word are not required for this packaging step.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-# Run as a script, `tools/` is the import root; imported as a module, the
-# repository root is. Both have to be on the path before the package import.
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-
 import argparse
 import posixpath
+import re
 import shutil
-from collections.abc import Iterable
+import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from lxml import etree
 from pyopenvba import ExcelFile
 
-from tools import ooxml_utils as _ooxml_utils
-from tools import template_content as _template_content
+# Support both `python tools/sync_assets.py` and `python -m tools.sync_assets`:
+# when run as a script the repository root is not on sys.path yet.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from tools.ooxml_utils import (
     CP_NS,
     DC_NS,
     EP_NS,
-    HEADER_PART_RE,
     NS,
     PKG_REL_NS,
-    PREVIEW_COLUMNS,
-    PREVIEW_DATA_CELL_RE,
-    PREVIEW_HEADERS,
-    PREVIEW_HINTS,
-    PREVIEW_MARKER_COLUMN,
-    PREVIEW_SHEET,
     R_NS,
-    RUNNING_HEAD_TEXT,
-    TEMPLATE_DOTX,
-    VBA_MODULE,
     VT_NS,
-    WORKBOOK,
     X_NS,
     XML_PARSER,
     W,
     X,
+    _preview_cell_is_empty,
     add_empty_bookmark,
     drop_unpaired_bookmarks,
     free_bookmark_id,
+    inline_cell,
+    preview_columns,
     remove_bookmark,
     replace_zip_part,
     word_text,
     write_xml,
 )
 from tools.template_content import (
+    _PREVIEW_CELL_RE,
     DOCUMENT_TITLE,
+    MODULE_BAS,
+    PREVIEW_HEADERS,
+    PREVIEW_HINTS,
+    PREVIEW_SHEET,
+    TEMPLATE_DOTX,
+    WORKBOOK,
     _apply_title_and_header_bookmarks,
     _fix_notes_paragraph,
     add_document_blocks,
@@ -137,32 +122,30 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
             parts["docProps/app.xml"] = write_xml(app)
 
 
-def running_header_part(headers: dict[str, etree._Element]) -> str:
-    """The one header part that carries the running head of the proposal."""
-    candidates = [name for name, root in headers.items() if RUNNING_HEAD_TEXT in word_text(root)]
-    if len(candidates) != 1:
-        raise ValueError(f"Expected the running head in exactly one header part, found {len(candidates)}")
-    return candidates[0]
-
-
 def patch_template(path: Path | None = None) -> None:
-    """Update one .dotx template in place."""
+    """Update the single ТКП_шаблон.dotx file in place.
+
+    `path` defaults to the shipped TEMPLATE_DOTX; passing an explicit copy keeps
+    the module global untouched (used by check_assets and the tests).
+    """
     path = TEMPLATE_DOTX if path is None else path
     with ZipFile(path) as archive:
         document = etree.fromstring(archive.read("word/document.xml"), XML_PARSER)
-        headers = {
-            name: etree.fromstring(archive.read(name), XML_PARSER)
-            for name in archive.namelist()
-            if HEADER_PART_RE.fullmatch(name)
-        }
+        header_names = sorted(n for n in archive.namelist() if re.match(r"word/header\d+\.xml$", n))
+        headers = {n: etree.fromstring(archive.read(n), XML_PARSER) for n in header_names}
         settings = etree.fromstring(archive.read("word/settings.xml"), XML_PARSER)
         styles = etree.fromstring(archive.read("word/styles.xml"), XML_PARSER)
         numbering = etree.fromstring(archive.read("word/numbering.xml"), XML_PARSER)
         core = archive.read("docProps/core.xml")
         app = archive.read("docProps/app.xml")
-    # Every header is inspected: the running head is wherever its text is, and
-    # the part that carries it is the one written back.
-    header_name = running_header_part(headers)
+
+    # Inspect every header, not just header1: exactly one carries the running
+    # title and gets the HeaderNum bookmark and REF field. Another header that
+    # also repeats the title would silently miss the field, so refuse it.
+    running = [n for n, root in headers.items() if "Технико-коммерческое предложение" in word_text(root)]
+    if len(running) != 1:
+        raise ValueError(f"Expected one running header, found {len(running)}")
+    header_name = running[0]
     header = headers[header_name]
 
     for attached in settings.findall(W + "attachedTemplate"):
@@ -177,9 +160,10 @@ def patch_template(path: Path | None = None) -> None:
     _fix_notes_paragraph(notes)
 
     spec_starts = document.xpath(".//w:bookmarkStart[@w:name='Spec_Table']", namespaces=NS)
-    if len(spec_starts) != 1:
+    if not spec_starts:
         raise ValueError("Could not locate bookmark 'Spec_Table'")
-    old_spec_paragraph = spec_starts[0].getparent()
+    spec_start = spec_starts[0]
+    old_spec_paragraph = spec_start.getparent()
     for name in ("Num", "Customer", "Object", "Spec_Table"):
         remove_bookmark(document, name)
     if document.xpath(".//w:bookmarkStart[@w:name='Subject']", namespaces=NS):
@@ -225,23 +209,21 @@ def patch_template(path: Path | None = None) -> None:
         template_property.text = path.name
         parts["docProps/app.xml"] = write_xml(app_root)
 
-    replace_zip_part(path, parts, remove_members={"word/_rels/settings.xml.rels"})
+    replace_zip_part(
+        path,
+        parts,
+        remove_members={"word/_rels/settings.xml.rels"},
+    )
 
 
-def inline_cell(address: str, text: str) -> etree._Element:
-    cell = etree.Element(X + "c", r=address, t="inlineStr")
-    etree.SubElement(etree.SubElement(cell, X + "is"), X + "t").text = text
-    return cell
-
-
-def preview_sheet_part(sheet_name: str = PREVIEW_SHEET, workbook: Path | None = None) -> str:
+def preview_sheet_part(sheet_name: str = PREVIEW_SHEET, path: Path | None = None) -> str:
     """Return the ZIP part holding `sheet_name`, resolved through the workbook rels.
 
     Addressing the part by index (for example sheet26.xml) would silently edit an
     unrelated worksheet as soon as a sheet is inserted, removed or reordered.
     """
-    workbook = WORKBOOK if workbook is None else workbook
-    with ZipFile(workbook) as archive:
+    path = WORKBOOK if path is None else path
+    with ZipFile(path) as archive:
         book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
         rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
@@ -256,224 +238,173 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET, workbook: Path | None = 
     return posixpath.normpath(target if target.startswith("xl/") else posixpath.join("xl", target))
 
 
-def cell_has_content(cell: etree._Element) -> bool:
-    """Whether an Excel cell holds a formula, a value or an inline string."""
-    if cell.find(X + "f") is not None:
-        return True
-    value = cell.find(X + "v")
-    if value is not None and value.text is not None:
-        return True
-    inline = cell.find(X + "is")
-    return inline is not None and "".join(inline.itertext()) != ""
+def preview_rows() -> list[etree._Element]:
+    """The canonical header row and the two hint rows of the preview sheet."""
+    first = etree.Element(X + "row", r="1", spans="1:7")
+    for letter, value in zip("ABCDE", PREVIEW_HEADERS, strict=True):
+        first.append(inline_cell(letter + "1", value))
+    first.append(inline_cell("G1", PREVIEW_HINTS[0]))
+    rows = [first]
+    for row_num in (2, 3):
+        row = etree.Element(X + "row", r=str(row_num), spans="7:7")
+        row.append(inline_cell(f"G{row_num}", PREVIEW_HINTS[row_num - 1]))
+        rows.append(row)
+    return rows
 
 
 def patch_preview_sheet(path: Path | None = None) -> None:
     """Initialize the preview and keep its helper marker column hidden.
 
-    The preview is a generated sheet, so the step owns its layout: the header
-    row, the three usage hints, the column widths with the hidden marker column
-    and the `A1:G3` dimension. It refuses to touch the sheet while anything
-    stands in `A2:F`, whatever the dimension says — and once that range is
-    verified empty it normalises the sheet whatever the dimension says, because
-    Excel keeps the old dimension and the cleared rows after the macro has run
-    and the user has cleared the preview by hand.
+    The documented workflow clears A2:F before synchronizing. Excel often keeps
+    the worksheet dimension larger than A1:G3 after that and preserves the empty
+    rows and the hint cells in G2:G3, so the sheet is normalized regardless of its
+    current dimension: once A2:F is verified empty, its stale cells and the empty
+    rows below the hints are removed and the header, hints, widths and dimension
+    are rebuilt. Real data in A2:F still refuses the build.
     """
     path = WORKBOOK if path is None else path
-    part = preview_sheet_part(workbook=path)
+    part = preview_sheet_part(path=path)
     with ZipFile(path) as archive:
         root = etree.fromstring(archive.read(part), XML_PARSER)
     data = root.find(X + "sheetData")
-    if data is None:
-        raise ValueError(f"The preview sheet {part} has no data")
     dimension = root.find(X + "dimension")
-    if dimension is None:
-        dimension = etree.Element(X + "dimension")
-        sheet_properties = root.find(X + "sheetPr")
-        root.insert(root.index(sheet_properties) + 1 if sheet_properties is not None else 0, dimension)
+    assert data is not None and dimension is not None
 
+    # Refuse to package real data: no cell in A2:F* may hold a formula, a value
+    # or a non-empty inline string, whatever the worksheet dimension says.
     for row in data.findall(X + "row"):
-        if int(row.get("r", "0")) < 2:
-            continue
         for cell in row.findall(X + "c"):
-            if PREVIEW_DATA_CELL_RE.fullmatch(cell.get("r", "")) and cell_has_content(cell):
+            match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
+            if match and int(match.group(2)) >= 2 and not _preview_cell_is_empty(cell):
                 raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
 
-    # Rows 2 and 3 hold the hints, so they stay; every cell of the data columns
-    # below the header is gone with the check above, and a row behind them that
-    # has nothing left in it goes as well.
+    # A2:F is empty. Drop its stale cells and the empty rows below the hints,
+    # keeping any non-empty row (the G hints, or anything outside the preview).
     for row in list(data.findall(X + "row")):
         number = int(row.get("r", "0"))
-        if number < 2:
-            continue
-        for cell in row.findall(X + "c"):
-            if PREVIEW_DATA_CELL_RE.fullmatch(cell.get("r", "")):
-                row.remove(cell)
-        if number >= 4 and not any(cell_has_content(cell) for cell in row.findall(X + "c")):
+        if number >= 2:
+            for cell in list(row.findall(X + "c")):
+                match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
+                if match and int(match.group(2)) >= 2:
+                    row.remove(cell)
+        if number >= 4 and len(row) == 0:
             data.remove(row)
 
-    header = etree.Element(X + "row", r="1", spans="1:7")
-    for letter, value in zip("ABCDE", PREVIEW_HEADERS, strict=True):
-        header.append(inline_cell(letter + "1", value))
-    header.append(inline_cell("G1", PREVIEW_HINTS[0]))
-    hints = []
-    for number, hint in zip((2, 3), PREVIEW_HINTS[1:], strict=True):
-        row = etree.Element(X + "row", r=str(number), spans="7:7")
-        row.append(inline_cell(f"G{number}", hint))
-        hints.append(row)
-    for row in (header, *hints):
-        existing = next((old for old in data.findall(X + "row") if old.get("r") == row.get("r")), None)
-        if existing is None:
-            data.append(row)
-        else:
-            data.replace(existing, row)
-    data[:] = sorted(data, key=lambda row: int(row.get("r", "0")))
+    # Rebuild the header and hint rows canonically, ahead of any surviving row.
+    for row in list(data.findall(X + "row")):
+        if int(row.get("r", "0")) in (1, 2, 3):
+            data.remove(row)
+    for offset, row in enumerate(preview_rows()):
+        data.insert(offset, row)
     dimension.set("ref", "A1:G3")
 
-    columns = root.find(X + "cols")
-    if columns is None:
-        columns = etree.Element(X + "cols")
-        sheet_format = root.find(X + "sheetFormatPr")
-        anchor = sheet_format if sheet_format is not None else data
-        root.insert(root.index(anchor) + 1, columns)
-    for number, width in PREVIEW_COLUMNS:
-        column = next(
-            (
-                node
-                for node in columns.findall(X + "col")
-                if int(node.get("min", "0")) <= number <= int(node.get("max", "0"))
-            ),
-            None,
-        )
-        if column is None:
-            column = etree.SubElement(columns, X + "col")
-        column.set("min", str(number))
-        column.set("max", str(number))
-        column.set("width", str(width))
-        column.set("customWidth", "1")
-        if number == PREVIEW_MARKER_COLUMN:
-            column.set("hidden", "1")
-        else:
-            column.attrib.pop("hidden", None)
-    columns[:] = sorted(columns, key=lambda node: int(node.get("min", "0")))
-
+    sheet_format = root.find(X + "sheetFormatPr")
+    assert sheet_format is not None
+    for old in root.findall(X + "cols"):
+        root.remove(old)
+    root.insert(root.index(sheet_format) + 1, preview_columns())
     replace_zip_part(path, {part: write_xml(root)})
 
 
-def embed_macro(path: Path | None = None, module: Path | None = None) -> None:
-    """Keep the VBA project of the workbook identical to `module`."""
+def embed_macro(path: Path | None = None) -> None:
     path = WORKBOOK if path is None else path
-    module = VBA_MODULE if module is None else module
-    source = module.read_text(encoding="utf-8").replace("\r\n", "\n")
+    source = MODULE_BAS.read_text(encoding="utf-8").replace("\r\n", "\n")
     source = source.replace("\n", "\r\n")
+    wanted = source.replace("\r\n", "\n").rstrip()
     with ExcelFile(path) as book:
-        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
+        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             book.set_module("Module1", source)
             book.save(allow_protected=True)
-    # Read the saved book back from disk: the in-memory state of the writer
-    # cannot vouch for what ended up in the file.
+    # Verify against the file on disk, not the in-memory state of the writer.
     with ExcelFile(path) as book:
-        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
+        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             raise ValueError("Embedded VBA source does not match Module1.bas")
 
 
-def archive_parts(path: Path) -> dict[str, bytes]:
-    """Every member of an OOXML package, by name."""
+def _zip_snapshot(path: Path) -> dict[str, bytes]:
     with ZipFile(path) as archive:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
-# The asset each source produces, and the steps that bring it in line. The path
-# of an asset is resolved every time it is used, so a patched module global (the
-# tests point it at a temporary copy) is honoured.
-ASSET_STEPS = {
-    "template": (lambda: TEMPLATE_DOTX, (patch_template,)),
-    "workbook": (lambda: WORKBOOK, (patch_preview_sheet, embed_macro, sanitize_workbook_metadata)),
-}
+def check_assets(*, template: bool = True, workbook: bool = True) -> int:
+    """Run the sync steps against temporary copies and report any drift.
 
-
-def _assets(assets: Iterable[str] | None) -> list[str]:
-    names = list(assets) if assets is not None else list(ASSET_STEPS)
-    unknown = sorted(set(names) - set(ASSET_STEPS))
-    if unknown:
-        raise ValueError(f"Unknown asset(s): {', '.join(unknown)}")
-    return names
-
-
-def check_asset(path: Path, steps: tuple) -> list[str]:
-    """Run `steps` against a temporary copy of `path`.
-
-    Returns the parts that differ from what is on disk; an empty list means the
-    asset is in sync with the sources. The file itself is never written to.
+    This is the CI guard for the committed assets: it exits 1 when the template
+    or the workbook on disk differs from what the constants and Module1.bas
+    produce, i.e. when a source was edited but `python tools/sync_assets.py` was
+    not run before committing. Nothing on disk is modified. `template`/`workbook`
+    narrow the check to one asset (the --only-template / --only-workbook flags).
     """
     with TemporaryDirectory() as tmp:
-        copy = Path(tmp) / path.name
-        shutil.copy2(path, copy)
-        for step in steps:
-            step(copy)
-        synced = archive_parts(copy)
-    before = archive_parts(path)
-    return sorted(part for part in set(before) | set(synced) if before.get(part) != synced.get(part))
+        template_copy = Path(tmp) / TEMPLATE_DOTX.name
+        workbook_copy = Path(tmp) / WORKBOOK.name
+        # The patch steps take an explicit path, so the module globals are never
+        # swapped: a concurrent reader (or a test) sees the committed assets, and
+        # a corrupt XML/ZIP copy reports cleanly with exit 1 instead of escaping.
+        try:
+            shutil.copy(TEMPLATE_DOTX, template_copy)
+            shutil.copy(WORKBOOK, workbook_copy)
+            template_before = _zip_snapshot(template_copy)
+            workbook_before = _zip_snapshot(workbook_copy)
+            if template:
+                patch_template(template_copy)
+            if workbook:
+                patch_preview_sheet(workbook_copy)
+                embed_macro(workbook_copy)
+                sanitize_workbook_metadata(workbook_copy)
+            template_after = _zip_snapshot(template_copy)
+            workbook_after = _zip_snapshot(workbook_copy)
+        except (ValueError, OSError, etree.XMLSyntaxError, BadZipFile) as exc:
+            print(f"Sync failed on a clean copy: {exc}", file=sys.stderr)
+            return 1
 
+    reports = []
+    if template:
+        reports.append((TEMPLATE_DOTX.name, template_before, template_after))
+    if workbook:
+        reports.append((WORKBOOK.name, workbook_before, workbook_after))
 
-# This module is the entry point and the namespace the tests and the README use:
-# everything the helpers and the content steps define stays reachable through it,
-# so `sync_assets.patch_template` and `sync_assets.WARRANTY` keep working.
-for _module in (_ooxml_utils, _template_content):
-    for _name in dir(_module):
-        if not _name.startswith("__") and _name not in globals():
-            globals()[_name] = getattr(_module, _name)
-
-
-def check(assets: Iterable[str] | None = None) -> dict[str, list[str]]:
-    """The assets whose content is not what the sources make of them."""
-    return {path().name: check_asset(path(), steps) for path, steps in (ASSET_STEPS[name] for name in _assets(assets))}
-
-
-def sync(assets: Iterable[str] | None = None) -> None:
-    """Write the assets, all of them or only the requested ones."""
-    for path, steps in (ASSET_STEPS[name] for name in _assets(assets)):
-        for step in steps:
-            step(path())
+    drifted = False
+    for label, before, after in reports:
+        changed = [n for n in sorted(set(before) | set(after)) if before.get(n) != after.get(n)]
+        if changed:
+            drifted = True
+            print(f"{label} is out of sync; run `python tools/sync_assets.py`.", file=sys.stderr)
+            for name in changed:
+                print(f"  changed part: {name}", file=sys.stderr)
+    if drifted:
+        return 1
+    print("Assets are in sync.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Synchronize the .dotx template, the Excel preview sheet and the embedded VBA macro."
-    )
+    parser = argparse.ArgumentParser(description="Synchronize the ТКП template, workbook and VBA.")
     parser.add_argument(
-        "--check",
-        action="store_true",
-        help="write nothing; exit 1 when an asset on disk differs from the sources",
+        "--check", action="store_true", help="Verify the committed assets are in sync; exit 1 on drift (no writes)."
     )
-    parser.add_argument(
-        "--only-template",
-        action="store_true",
-        help=f"touch only {TEMPLATE_DOTX.name}",
-    )
-    parser.add_argument(
-        "--only-workbook",
-        action="store_true",
-        help=f"touch only {WORKBOOK.name}",
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--only-template", action="store_true", help="Sync only the .dotx template.")
+    scope.add_argument(
+        "--only-workbook", action="store_true", help="Sync only the Excel workbook (preview sheet and embedded VBA)."
     )
     args = parser.parse_args(argv)
-    if args.only_template and args.only_workbook:
-        parser.error("--only-template and --only-workbook exclude each other")
-    assets = None
-    if args.only_template:
-        assets = ["template"]
-    elif args.only_workbook:
-        assets = ["workbook"]
-
+    template = not args.only_workbook
+    workbook = not args.only_template
     if args.check:
-        drifted = {name: parts for name, parts in check(assets).items() if parts}
-        for name, parts in drifted.items():
-            print(f"{name} is out of sync: {', '.join(parts)}", file=sys.stderr)
-        if drifted:
-            return 1
-        print("The template and the workbook are in sync with the sources.")
-        return 0
-    sync(assets)
-    print("Updated the .dotx template, Excel preview sheet, and embedded VBA macro.")
+        return check_assets(template=template, workbook=workbook)
+    if template:
+        patch_template()
+    if workbook:
+        patch_preview_sheet()
+        embed_macro()
+        sanitize_workbook_metadata()
+    if template and workbook:
+        print("Updated the .dotx template, Excel preview sheet, and embedded VBA macro.")
+    elif template:
+        print("Updated the .dotx template.")
+    else:
+        print("Updated the Excel preview sheet and embedded VBA macro.")
     return 0
 
 

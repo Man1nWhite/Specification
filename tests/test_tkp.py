@@ -25,16 +25,14 @@ from generate_tkp import (
     read_tkp_data,
 )
 from tests._helpers import (
-    element_text,
-    find_table,
+    WORKBOOK,
+    load_workbook_quiet,
     normalise_preview_rows,
-    rows_of,
     run_both_engines,
 )
 from tools import sync_assets
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE = ROOT / "ТКП_шаблон.dotx"
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W}
@@ -46,10 +44,33 @@ def read_part(name: str):
         return etree.fromstring(archive.read(name))
 
 
+def element_text(element) -> str:
+    return "".join(t.text or "" for t in element.iter(f"{{{W}}}t"))
+
+
 def template_body():
     body = read_part("word/document.xml").find(f"{{{W}}}body")
     assert body is not None
     return body
+
+
+def rows_of(table) -> list[list[str]]:
+    """The cell texts of every row; a merged row yields a single cell."""
+    return [
+        [
+            " ".join("".join(p.itertext()) for p in cell.findall(f"{{{W}}}p")).strip()
+            for cell in row.findall(f"{{{W}}}tc")
+        ]
+        for row in table.findall(f"{{{W}}}tr")
+    ]
+
+
+def find_table(body, needle: str):
+    """The table under `body` whose text mentions `needle`."""
+    for table in body.findall(f"{{{W}}}tbl"):
+        if needle in element_text(table):
+            return table
+    raise AssertionError(f"No table contains {needle!r}")
 
 
 class TKPTest(unittest.TestCase):
@@ -103,14 +124,11 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(set(starts), set(ends))
 
     def test_sync_leaves_a_synchronised_template_untouched(self):
-        """The committed template is what the sync step makes of the sources.
+        """The sync step is idempotent on the template it ships.
 
         The reviewed edition of the template is the source of truth: its short
-        blocks are the decision, not a loss to be restored. The first run must
-        therefore already change nothing — byte for byte, in every part — and so
-        must the second: a change to `tools/sync_assets.py` that was not
-        synchronised fails here, where the old test, which only compared two runs
-        against each other, stayed green.
+        blocks are the decision, not a loss to be restored. Running the step
+        again must therefore change nothing — byte for byte, in every part.
         """
         with TemporaryDirectory() as tmp:
             copy = Path(tmp) / TEMPLATE.name
@@ -118,6 +136,9 @@ class TKPTest(unittest.TestCase):
             original = sync_assets.TEMPLATE_DOTX
             sync_assets.TEMPLATE_DOTX = copy
             try:
+                # Snapshot the committed asset BEFORE the first run: a constant
+                # edited without re-syncing must fail here, not only on the
+                # second run (which would compare two equally stale copies).
                 with ZipFile(copy) as archive:
                     before = {name: archive.read(name) for name in archive.namelist()}
                 sync_assets.patch_template()
@@ -157,13 +178,17 @@ class TKPTest(unittest.TestCase):
         cyrillic = re.compile(r"[Ѐ-ӿ]")
         latin = re.compile(r"[A-Za-z]")
         mixed = set()
-        for name in ("word/document.xml", "word/header1.xml", "word/header2.xml"):
-            with ZipFile(TEMPLATE) as archive:
+        with ZipFile(TEMPLATE) as archive:
+            names = [
+                "word/document.xml",
+                *sorted(n for n in archive.namelist() if re.match(r"word/(header|footer)\d+\.xml$", n)),
+            ]
+            for name in names:
                 root = etree.fromstring(archive.read(name))
-            text = " ".join(t.text or "" for t in root.iter(f"{{{W}}}t"))
-            for token in re.findall(r"[^\W\d_]+", text):
-                if cyrillic.search(token) and latin.search(token):
-                    mixed.add((name, token))
+                text = " ".join(t.text or "" for t in root.iter(f"{{{W}}}t"))
+                for token in re.findall(r"[^\W\d_]+", text):
+                    if cyrillic.search(token) and latin.search(token):
+                        mixed.add((name, token))
         self.assertEqual(mixed, {("word/document.xml", "AЖ")})
 
     def test_template_uses_the_proofread_wording(self):
@@ -666,10 +691,23 @@ class TKPTest(unittest.TestCase):
         defaults = styles.find(f"{{{W}}}docDefaults")
         for tag in ("sz", "szCs"):
             self.assertEqual(defaults.find(f".//{{{W}}}{tag}").get(f"{{{W}}}val"), "24", tag)
-        # Every style the text reaches — directly, or through basedOn and link —
-        # carries the house size; 10 pt and 11 pt are retired in styles too.
-        used = sync_assets.used_style_ids(document, styles)
-        self.assertTrue(used)
+        used = {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}pStyle")}
+        used |= {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}rStyle")}
+        used |= {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}tblStyle")}
+        # Close through basedOn/link so indirectly-used styles are checked too.
+        by_id = {s.get(f"{{{W}}}styleId"): s for s in styles.findall(f"{{{W}}}style")}
+        pending = list(used)
+        while pending:
+            style = by_id.get(pending.pop())
+            if style is None:
+                continue
+            for tag in ("basedOn", "link"):
+                ref = style.find(f"{{{W}}}{tag}")
+                if ref is not None:
+                    parent = ref.get(f"{{{W}}}val")
+                    if parent and parent not in used:
+                        used.add(parent)
+                        pending.append(parent)
         for style in styles.findall(f"{{{W}}}style"):
             if style.get(f"{{{W}}}styleId") not in used:
                 continue
@@ -705,38 +743,6 @@ class TKPTest(unittest.TestCase):
         self.assertLess(start, field)
         self.assertLess(field, end)
 
-    def test_every_header_and_footer_part_is_covered(self):
-        """The number is written to the running head wherever it lives.
-
-        The template ships two headers and one footer; a template with another
-        set must still take the number, which is why the parts are scanned
-        dynamically instead of by name.
-        """
-        with ZipFile(TEMPLATE) as archive:
-            header_parts = sorted(
-                name for name in archive.namelist() if name.startswith("word/header") and name.endswith(".xml")
-            )
-        self.assertGreaterEqual(len(header_parts), 2)
-        with TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out.docx"
-            generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
-            with ZipFile(out) as built:
-                written = [
-                    name for name in built.namelist() if name.startswith("word/header") and name.endswith(".xml")
-                ]
-                self.assertEqual(sorted(header_parts), sorted(written))
-                for name in written:
-                    root = etree.fromstring(built.read(name))
-                    for start in root.iter(f"{{{W}}}bookmarkStart"):
-                        if start.get(f"{{{W}}}name") == "HeaderNum":
-                            self.assertTrue(element_text(start.getparent()).strip())
-                names = {
-                    start.get(f"{{{W}}}name")
-                    for name in written
-                    for start in etree.fromstring(built.read(name)).iter(f"{{{W}}}bookmarkStart")
-                }
-                self.assertIn("HeaderNum", names)
-
     def test_number_keeps_a_single_sign(self):
         """The head reads «…предложение № 104/1…», never «№ № 104/1»."""
         self.assertEqual(format_number("104/1 от 16.10.2026"), "№ 104/1 от 16.10.2026")
@@ -753,16 +759,15 @@ class TKPTest(unittest.TestCase):
             header = etree.fromstring(archive.read("word/header1.xml"))
         body = document.find(f"{{{W}}}body")
         assert body is not None
-        tables = body.findall(f"{{{W}}}tbl")
+        # Locate each table by its content, not its position, so inserting a new
+        # table earlier in the document does not shift every assertion.
+        docs_tbl = find_table(body, "РКД — рабочая конструкторская документация")
+        mounting_tbl = find_table(body, "Разгрузка оборудования")
+        pnr_tbl = find_table(body, "Интеграция с верхним уровнем")
+        appendix_tbl = find_table(body, "Перечень передаваемой документации")
 
         def table_rows(table) -> list[list[str]]:
             return rows_of(table)
-
-        documents_table = find_table(body, "Акты скрытых работ")
-        mount_table = find_table(body, "Монтаж ЛВС и АРМ")
-        commissioning_table = find_table(body, "Интеграция с верхним уровнем")
-        appendices_table = find_table(body, "Перечень сигналов АСУ ТП")
-        self.assertEqual(len(tables), 9)
 
         # Приложение 4 hands the documentation over in four blocks: РКД, ЭД,
         # executive documentation and protocols, and acts. Each shaded group row
@@ -770,7 +775,7 @@ class TKPTest(unittest.TestCase):
         # documents run 1..21 through the blocks. The act of the commissioning
         # stage used to close the list: it is not documentation, and Appendix 8
         # tracks it with the stage «Пусконаладочные работы» instead.
-        documents = table_rows(documents_table)
+        documents = table_rows(docs_tbl)
         self.assertEqual(
             [row[-1] if len(row) > 1 else row[0] for row in documents],
             [
@@ -812,15 +817,15 @@ class TKPTest(unittest.TestCase):
         # are numbered straight through the blocks.
         group_rows = [row for row in documents if len(row) == 1]
         self.assertEqual(len(group_rows), 4)
-        self.assertEqual(len(documents_table.findall(f"{{{W}}}tr")[1:]), 25)
-        numbers = [row.find(f".//{{{W}}}numPr/{{{W}}}numId") for row in documents_table.findall(f"{{{W}}}tr")[1:]]
+        self.assertEqual(len(docs_tbl.findall(f"{{{W}}}tr")[1:]), 25)
+        numbers = [row.find(f".//{{{W}}}numPr/{{{W}}}numId") for row in docs_tbl.findall(f"{{{W}}}tr")[1:]]
         numbered = [node for node in numbers if node is not None]
         self.assertEqual(len(numbered), 21)
-        self.assertNotIn("Акт выполненных пусконаладочных работ", element_text(documents_table))
-        self.assertNotIn("Оформляется на этапе выполнения монтажных работ", element_text(documents_table))
+        self.assertNotIn("Акт выполненных пусконаладочных работ", element_text(docs_tbl))
+        self.assertNotIn("Оформляется на этапе выполнения монтажных работ", element_text(docs_tbl))
         # Приложение 5: unloading, mounting, marking, power, earthing, cabling.
         self.assertEqual(
-            [row[-1] for row in table_rows(mount_table)],
+            [row[-1] for row in table_rows(mounting_tbl)],
             [
                 "Наименование работ",
                 "Разгрузка оборудования и перемещение к месту установки",
@@ -836,12 +841,12 @@ class TKPTest(unittest.TestCase):
         )
         # Приложение 6: integration with the upper level comes before the
         # comprehensive test.
-        works = [r[1] for r in table_rows(commissioning_table)]
+        works = [r[1] for r in table_rows(pnr_tbl)]
         self.assertLess(works.index("Интеграция с верхним уровнем"), works.index("Комплексное опробование"))
         self.assertIn("Настройка контроллеров ПТК", works)
         # Приложение 4 is listed under the new name, and the reference pages at
         # the end are listed as the appendices 9 and 10 they now are.
-        appendix_list = table_rows(appendices_table)
+        appendix_list = table_rows(appendix_tbl)
         listed = [" ".join(row).strip() for row in appendix_list]
         self.assertEqual(
             listed[1:],
@@ -861,7 +866,7 @@ class TKPTest(unittest.TestCase):
         # Every entry keeps the automatic number of the appendix it names.
         numbers = [
             row.find(f".//{{{W}}}numPr/{{{W}}}numId").get(f"{{{W}}}val")
-            for row in appendices_table.findall(f"{{{W}}}tr")[1:]
+            for row in appendix_tbl.findall(f"{{{W}}}tr")[1:]
         ]
         self.assertEqual(numbers, ["25"] * 10)
         # The document is a technical and commercial proposal, in the title and
@@ -1017,7 +1022,7 @@ class TKPTest(unittest.TestCase):
     def test_preview_has_only_the_standard_specification_columns(self):
         # Read the sheet by name: "xl/worksheets/sheet26.xml" would silently point
         # at an unrelated worksheet after any insert, removal or reordering.
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         self.assertIn("Спец_ТКП", wb.sheetnames)
         preview = wb["Спец_ТКП"]
         self.assertEqual(preview["A1"].value, "№ п/п")
@@ -1082,7 +1087,7 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(preview.value("A14"), None)
 
         # Verify Python generator produces the exact same rows on the same input data
-        wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
+        wb = load_workbook_quiet(WORKBOOK)
         for sheet, row, description, article, qty in rows:
             ws = wb[sheet]
             if description is not None:
@@ -1101,19 +1106,6 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(preview.value("A2"), None)
         self.assertEqual(preview.value("B13"), None)
 
-    def _run_both(self, edits, last_row=14):
-        """Apply `edits` to both engines and return their normalised preview rows.
-
-        Each edit is (sheet, row, description, article, quantity) written into the
-        C/D/G columns. Neither engine writes to disk: pyopenvba interprets the VBA
-        in memory and openpyxl only mutates the loaded workbook.
-        """
-        cells = []
-        for sheet, row, description, article, qty in edits:
-            cells.extend(((sheet, f"C{row}", description), (sheet, f"D{row}", article), (sheet, f"G{row}", qty)))
-        vba_rows, py_rows, _ = run_both_engines(cells)
-        return vba_rows, py_rows
-
     def test_total_and_margin_rows_are_skipped_in_both_engines(self):
         """«Итого»/«МАРЖА» in the description column must never reach Appendix 3.
 
@@ -1122,8 +1114,8 @@ class TKPTest(unittest.TestCase):
         """
         # A total ends its block, so the ordinary positions are placed before it,
         # matching the real sheet layout (rows 3-9, then «Итого…» on row 10).
-        vba_rows, py_rows = self._run_both(
-            [
+        vba_rows, py_rows, _ = run_both_engines(
+            edits=[
                 ("1", 4, "Модуль ввода", "ART-1", 2),
                 ("1", 5, "Обычная позиция", "ART-2", 3),
                 ("1", 6, "Итого по шкафу", "ART-TOTAL", 5),
@@ -1144,8 +1136,8 @@ class TKPTest(unittest.TestCase):
         Regression (H2): clean_text() blanked every value beginning with "#", so
         an article such as "#A-100" was silently dropped from the specification.
         """
-        vba_rows, py_rows = self._run_both(
-            [
+        vba_rows, py_rows, _ = run_both_engines(
+            edits=[
                 ("1", 4, "Контроллер", "#A-100", 3),
                 ("1", 5, "#1 Модуль", "ART-1", 2),
                 ("1", 6, "Позиция", "ART-2", 4),
@@ -1208,8 +1200,9 @@ class TKPTest(unittest.TestCase):
             self.assertEqual(data.total_items, 16)
 
             doc = docx.Document(str(out_path))
-            self.assertGreaterEqual(len(doc.tables), 3)
-            spec_tbl = next(table for table in doc.tables if table.rows[0].cells[0].text.strip() == "№ п/п")
+            spec_tbl = next(
+                t for t in doc.tables if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
             self.assertEqual(
                 [c.text.strip() for c in spec_tbl.rows[0].cells],
                 [

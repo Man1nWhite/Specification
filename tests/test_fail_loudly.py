@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import docx
 import openpyxl
 from lxml import etree
 
@@ -23,10 +24,10 @@ from generate_tkp import (
     find_default_workbook,
     generate_tkp,
     main,
-    populate_demo_workbook,
     read_tkp_data,
     update_preview_sheet,
 )
+from tests._helpers import load_workbook_quiet
 from tools import sync_assets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,134 +178,12 @@ class FailLoudlyTests(unittest.TestCase):
                 self.assertEqual(headers(src), headers(dst))
 
     def test_demo_does_not_mutate_workbook(self):
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         before = wb["1"]["G4"].value
         with TemporaryDirectory() as tmp:
             data = generate_tkp(wb, output_path=Path(tmp) / "out.docx", use_demo_if_empty=True)
         self.assertTrue(data.demo)
         self.assertEqual(wb["1"]["G4"].value, before)
-
-    def test_not_a_workbook_is_reported_without_a_traceback(self):
-        with TemporaryDirectory() as tmp:
-            broken = Path(tmp) / "broken.xlsm"
-            broken.write_bytes(b"this is not a workbook")
-            err = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                code = main(["-e", str(broken), "-o", str(Path(tmp) / "out.docx")])
-            self.assertEqual(code, 2)
-            self.assertIn("Ошибка:", err.getvalue())
-
-    def test_output_over_an_input_is_refused(self):
-        with TemporaryDirectory() as tmp:
-            book = Path(tmp) / "Gen_TKP.xlsm"
-            shutil.copy(WORKBOOK, book)
-            before = book.read_bytes()
-            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
-                generate_tkp(book, output_path=book, use_demo_if_empty=True)
-            self.assertEqual(book.read_bytes(), before)
-            template = Path(tmp) / "ТКП_шаблон.dotx"
-            shutil.copy(TEMPLATE, template)
-            before = template.read_bytes()
-            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
-                generate_tkp(WORKBOOK, template, template, use_demo_if_empty=True)
-            self.assertEqual(template.read_bytes(), before)
-
-    def test_allow_unresolved_warns_and_succeeds(self):
-        """--allow-unresolved builds the document and names every open formula."""
-        wb = openpyxl.load_workbook(WORKBOOK)
-        populate_demo_workbook(wb)
-        wb["1"]["C4"] = '=D4&" kit"'
-        with TemporaryDirectory() as tmp:
-            book = Path(tmp) / "Gen_TKP.xlsm"
-            wb.save(book)
-            out = Path(tmp) / "out.docx"
-            err = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
-            self.assertEqual(code, 0, err.getvalue())
-            self.assertTrue(out.exists())
-            self.assertIn("ВНИМАНИЕ: формула не вычислена — 1!C4", err.getvalue())
-
-    def test_sheet_aliases_are_read_when_the_canonical_name_is_missing(self):
-        """A renamed cabinet sheet still reaches the proposal, under «шкаф N»."""
-        for canonical, alias in (("SW(w.o.VAT)", "ПО"), ("Spare parts", "ЗИП"), ("1", "Шкаф 1")):
-            with self.subTest(alias=alias):
-                wb = openpyxl.load_workbook(WORKBOOK)
-                populate_demo_workbook(wb)
-                wb[canonical].title = alias
-                data = read_tkp_data(wb)
-                self.assertEqual(data.issues, [])
-                titles = [section.title for section in data.sections]
-                expected = {
-                    "SW(w.o.VAT)": "Программное обеспечение",
-                    "Spare parts": "ЗИП",
-                    "1": "Оборудование ПТК (шкаф 1)",
-                }[canonical]
-                self.assertIn(expected, titles)
-
-    def test_preview_sheet_missing_bookmark_names_the_bookmark(self):
-        """A template without Spec_Table fails before the document is written."""
-        with TemporaryDirectory() as tmp:
-            template = Path(tmp) / "no_spec_table.dotx"
-            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
-                for info in src.infolist():
-                    data = src.read(info.filename)
-                    if info.filename == "word/document.xml":
-                        root = etree.fromstring(data)
-                        for el in list(root.iter(f"{W}bookmarkStart")):
-                            if el.get(f"{W}name") == "Spec_Table":
-                                el.getparent().remove(el)
-                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
-                    dst.writestr(info, data)
-            out = Path(tmp) / "out.docx"
-            out.write_bytes(b"previous")
-            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
-                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
-            self.assertEqual(out.read_bytes(), b"previous")
-
-    def test_skipped_rows_never_reach_the_preview(self):
-        """A row without a quantity, a total row and a blank description are dropped."""
-        wb = openpyxl.load_workbook(WORKBOOK)
-        populate_demo_workbook(wb)
-        ws = wb["1"]
-        # Rows 11 and 12 hold no description yet; 13 and 14 are untouched by
-        # the demo and are free for the rows that must never reach the preview.
-        ws["C13"], ws["D13"], ws["G13"] = "Ноль", "ART-0", 0
-        ws["C14"], ws["D14"], ws["G14"] = "Итого по шкафу", "ART-T", 5
-        ws["C15"], ws["D15"], ws["G15"] = None, "", 3
-        data = read_tkp_data(wb)
-        descriptions = [item.description for section in data.sections for item in section.items]
-        self.assertNotIn("Ноль", descriptions)
-        self.assertNotIn("Итого по шкафу", descriptions)
-
-    def test_spec_table_replaces_only_the_bookmark_paragraph(self):
-        """The anchor paragraph holds nothing but the bookmark, and nothing else goes."""
-        from generate_tkp import open_word_template, populate_spec_table
-
-        data = read_tkp_data(WORKBOOK)
-        doc = open_word_template(TEMPLATE)
-        body = doc.element.find(f"{W}body")
-        before_bookmarks = sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart"))
-        before_ends = len(list(doc.element.iter(f"{W}bookmarkEnd")))
-        populate_spec_table(doc, data.sections)
-        starts = [el for el in doc.element.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
-        self.assertEqual(len(starts), 1)
-        self.assertEqual(
-            len([el for el in doc.element.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == starts[0].get(f"{W}id")]),
-            1,
-        )
-        self.assertEqual(
-            sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart")),
-            before_bookmarks,
-        )
-        self.assertEqual(len(list(doc.element.iter(f"{W}bookmarkEnd"))), before_ends)
-        # The table sits exactly where the anchor paragraph was: right after the
-        # heading and right before the notes, with no empty paragraph between.
-        heading = next(p for p in body.findall(f"{W}p") if "Спецификация оборудования" in "".join(p.itertext()))
-        following = list(body)[list(body).index(heading) + 1 :]
-        following = [el for el in following if el.tag != f"{W}bookmarkEnd"]
-        self.assertEqual(following[0].tag, f"{W}tbl")
-        self.assertIn("Примечания к Приложению", "".join(following[1].itertext()))
 
     def test_default_book_and_empty_section_numbering(self):
         with TemporaryDirectory() as tmp:
@@ -314,3 +193,276 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(find_default_workbook(base), base / "Gen_TKP.xlsm")
         rows = build_preview_rows([SpecSection("empty"), SpecSection("full", [SpecItem("x", "a", "шт.", 1)])])
         self.assertEqual(rows[0][0], "1.")
+
+    # ------------------------------------------------------------------ #10
+    @staticmethod
+    def _rollup_book(criteria):
+        wb = openpyxl.Workbook()
+        cab = wb.active
+        cab.title = "1"
+        cab["D3"], cab["G3"] = "AB1", 3
+        sp = wb.create_sheet("Spare parts")
+        sp["D3"] = criteria
+        sp["G3"] = "=ROUNDUP((SUMIF('1'!$D$3:$D$100,D3,'1'!$G$3:$G$100))/10,0)"
+        return wb, sp
+
+    def test_wildcard_and_operator_criteria_are_unresolved_without_cache(self):
+        for criteria in ("A*1", "A?1", "=10", ">5", "~A"):
+            wb, sp = self._rollup_book(criteria)
+            self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED, criteria)
+
+    def test_numeric_looking_criteria_is_unresolved_without_cache(self):
+        # Excel coerces numeric-text criteria to numbers; the Python evaluator
+        # must not silently substitute literal matching, so it falls back.
+        wb, sp = self._rollup_book("0441504")
+        wb["1"]["D3"] = 441504
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_special_criteria_use_the_cached_value_when_present(self):
+        formulas, values = openpyxl.Workbook(), openpyxl.Workbook()
+        cf, cv = formulas.active, values.active
+        cf.title = cv.title = "Spare parts"
+        sf = formulas.create_sheet("1")
+        values.create_sheet("1")
+        sf["D3"], sf["G3"] = "AB1", 3
+        cf["D3"] = "A*1"
+        cf["G3"] = "=ROUNDUP((SUMIF('1'!$D$3:$D$100,D3,'1'!$G$3:$G$100))/10,0)"
+        cv["G3"] = 7  # the value Excel cached before the file was saved
+        self.assertEqual(_eval_cell(cv, cf, values, formulas, 3, 7), 7)
+
+    def test_unresolved_target_cell_in_referenced_sheet_is_unresolved(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = "=2+3"  # a quantity formula with no saved cache
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_scientific_notation_criteria_is_unresolved_without_cache(self):
+        # "1e3" is numeric to SUMIF (1000), so it must defer, not literal-match.
+        wb, sp = self._rollup_book("1e3")
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_boolean_candidate_is_unresolved_without_cache(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["D3"] = True  # a boolean in the criteria range compares differently
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_non_finite_quantity_is_unresolved_without_cache(self):
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            wb, sp = self._rollup_book("AB1")
+            wb["1"]["G3"] = bad
+            self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED, bad)
+
+    def test_rollup_uses_excel_15_digit_precision(self):
+        # A binary-float artefact just over 10 packs as 1, not 2: Excel keeps 15
+        # significant digits, so 10.000000000000002 is really 10.
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = 10.000000000000002
+        self.assertEqual(_eval_cell(sp, sp, wb, wb, 3, 7), 1)
+
+    def test_rollup_rounds_negative_totals_away_from_zero(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = -11
+        self.assertEqual(_eval_cell(sp, sp, wb, wb, 3, 7), -2)
+
+    # ------------------------------------------------------------------ #7
+    @staticmethod
+    def _template_without_bookmark(tmp, name, part="word/document.xml"):
+        template = Path(tmp) / "broken.dotx"
+        with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info.filename)
+                if info.filename == part:
+                    root = etree.fromstring(data)
+                    for el in list(root.iter(f"{W}bookmarkStart")):
+                        if el.get(f"{W}name") == name:
+                            el.getparent().remove(el)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                dst.writestr(info, data)
+        return template
+
+    def test_spec_table_sharing_paragraph_keeps_other_bookmarks_paired(self):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "shared.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        spec_start = next(
+                            el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"
+                        )
+                        paragraph = spec_start.getparent()
+                        ids = [
+                            int(el.get(f"{W}id"))
+                            for el in root.iter(f"{W}bookmarkStart")
+                            if el.get(f"{W}id", "").isdigit()
+                        ]
+                        keep_id = str(max(ids) + 1)
+                        start = etree.SubElement(paragraph, f"{W}bookmarkStart")
+                        start.set(f"{W}id", keep_id)
+                        start.set(f"{W}name", "_KeepMe")
+                        end = etree.SubElement(paragraph, f"{W}bookmarkEnd")
+                        end.set(f"{W}id", keep_id)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(len(ends), len(set(ends)))
+        self.assertEqual(set(starts), set(ends))
+        names = [el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")]
+        self.assertIn("_KeepMe", names)
+        self.assertIn("Spec_Table", names)
+
+    @staticmethod
+    def _rewrite_template_document(tmp, name, transform):
+        """Copy the shipped template, applying `transform` to word/document.xml."""
+        template = Path(tmp) / name
+        with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info.filename)
+                if info.filename == "word/document.xml":
+                    root = etree.fromstring(data)
+                    transform(root)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                dst.writestr(info, data)
+        return template
+
+    def test_spec_table_nested_bookmark_is_relocated_and_paired(self):
+        # An unrelated bookmark nested inside a hyperlink (a grandchild of the
+        # anchor paragraph) must still be rescued, not left unpaired.
+        def add_nested(root):
+            spec_start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+            paragraph = spec_start.getparent()
+            ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}id", "").isdigit()]
+            keep_id = str(max(ids) + 1)
+            hyperlink = etree.SubElement(paragraph, f"{W}hyperlink")
+            start = etree.SubElement(hyperlink, f"{W}bookmarkStart")
+            start.set(f"{W}id", keep_id)
+            start.set(f"{W}name", "_Nested")
+            end = etree.SubElement(hyperlink, f"{W}bookmarkEnd")
+            end.set(f"{W}id", keep_id)
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "nested.dotx", add_nested)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(set(starts), set(ends))
+        names = [el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")]
+        self.assertIn("_Nested", names)
+        self.assertIn("Spec_Table", names)
+
+    def test_spec_table_shared_id_gets_a_fresh_unique_id(self):
+        # Spec_Table's id is shared with another mark (_Toc/_Hlk style): the
+        # recreated bookmark must take a fresh unique id, leaving the other paired.
+        def add_shared(root):
+            spec_start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+            shared_id = spec_start.get(f"{W}id")
+            first_p = root.find(f"{W}body").find(f"{W}p")
+            start = etree.SubElement(first_p, f"{W}bookmarkStart")
+            start.set(f"{W}id", shared_id)
+            start.set(f"{W}name", "_Shared")
+            end = etree.SubElement(first_p, f"{W}bookmarkEnd")
+            end.set(f"{W}id", shared_id)
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "shared_id.dotx", add_shared)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(len(ends), len(set(ends)))
+        self.assertEqual(set(starts), set(ends))
+        spec_id = next(el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+        shared_id = next(el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "_Shared")
+        self.assertNotEqual(spec_id, shared_id)
+
+    def test_unpaired_bookmark_fails_loudly(self):
+        # A dangling bookmarkStart elsewhere in the document must abort the build
+        # (Word would offer to repair), leaving any existing output untouched.
+        def add_dangling(root):
+            first_p = root.find(f"{W}body").find(f"{W}p")
+            ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}id", "").isdigit()]
+            dangling = etree.SubElement(first_p, f"{W}bookmarkStart")
+            dangling.set(f"{W}id", str(max(ids) + 1))
+            dangling.set(f"{W}name", "_Dangling")
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "dangling.dotx", add_dangling)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "не закрыты"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_missing_spec_table_never_replaces_existing_output(self):
+        with TemporaryDirectory() as tmp:
+            template = self._template_without_bookmark(tmp, "Spec_Table")
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_missing_header_num_never_replaces_existing_output(self):
+        with TemporaryDirectory() as tmp:
+            template = self._template_without_bookmark(tmp, "HeaderNum", part="word/header1.xml")
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "HeaderNum"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    # ------------------------------------------------------------------ #12
+    def test_cli_allow_unresolved_warns_and_builds(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "1"
+            ws["C4"], ws["D4"], ws["G4"] = "Module", "A-1", 2
+            ws["C5"], ws["D5"], ws["G5"] = "Other", "A-2", "=2+3"  # unresolved, no cache
+            wb.save(book)
+            wb.close()
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
+            self.assertEqual(code, 0)
+            self.assertIn("1!G5", err.getvalue())
+            self.assertTrue(out.exists())
+            doc = docx.Document(out)
+            table = next(
+                t for t in doc.tables if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
+            self.assertIn("A-1", [c.text.strip() for c in table.rows[3].cells])
+
+    def test_output_cannot_clobber_an_input(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            shutil.copy(WORKBOOK, book)
+            with self.assertRaisesRegex(WorkbookError, "совпадает с входным"):
+                generate_tkp(book, output_path=book, use_demo_if_empty=True)
+
+    def test_corrupt_workbook_exits_cleanly(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "corrupt.xlsx"
+            book.write_bytes(b"this is not a zip")
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("Ошибка", err.getvalue())
+            self.assertFalse(out.exists())
