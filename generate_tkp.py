@@ -14,9 +14,11 @@ import re
 import sys
 import tempfile
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+from decimal import Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -31,6 +33,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt, RGBColor
 from lxml import etree
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -39,12 +42,12 @@ W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{W_NS}}}"
 NS = {"w": W_NS}
 
-TEMPLATE_CONTENT_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
-)
-DOCUMENT_CONTENT_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
-)
+# The template and the workbook are read as XML in several places; entities
+# are never resolved and nothing is fetched over the network.
+XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
+
+TEMPLATE_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+DOCUMENT_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 
 SPEC_HEADERS = (
     "№ п/п",
@@ -56,6 +59,10 @@ SPEC_HEADERS = (
 
 # The proposal is set in 12 pt throughout, the specification table included.
 SPEC_FONT_SIZE = Pt(12)
+
+# Excel keeps 15 significant digits, which is what hides the binary
+# representation of a cell such as =0.1+0.2 from its own arithmetic.
+EXCEL_PRECISION = 15
 
 # Excel error literals. These are blanked out wherever they appear; any other
 # value starting with "#" (a legitimate article such as "#A-100") is kept.
@@ -125,16 +132,47 @@ class TKPData:
         return sum(len(s.items) for s in self.sections)
 
 
+# Word separators no reader distinguishes from a space, and the ones a cell
+# value may carry; a non-breaking space is stripped at the edges too, exactly
+# as the macro does.
+LINE_BREAKS = ("\r\n", "\r", "\n", "\t")
+TRIMMED = " \u00a0"
+
+
+def _number_text(value: float) -> str:
+    """A number as Excel shows it: 15 significant digits, no exponent.
+
+    CStr() in the macro depends on the Windows locale for the decimal sign and
+    switches to scientific notation for tiny numbers, which would put a locale
+    into the document; both engines instead print the same invariant text.
+    """
+    if not math.isfinite(value):
+        # Excel stores an over- or underflow as an error, and errors read blank.
+        return ""
+    if value == 0:
+        return "0"
+    with localcontext() as context:
+        context.prec = EXCEL_PRECISION
+        rounded = +Decimal(repr(float(value)))
+    text = format(rounded, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
 def clean_text(value: object) -> str:
     """Normalize cell values into a single-line trimmed string, ignoring errors/None."""
     if value is None or value is UNRESOLVED or isinstance(value, bool):
         return ""
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    text = str(value)
-    for ch in ("\r\n", "\r", "\n", "\t"):
+    if isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, float):
+        text = _number_text(value)
+    else:
+        text = str(value)
+    for ch in LINE_BREAKS:
         text = text.replace(ch, " ")
-    text = text.strip()
+    text = text.strip(TRIMMED)
     if text in EXCEL_ERRORS:
         return ""
     return text
@@ -201,12 +239,108 @@ def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
     head, tail = "=ROUNDUP((", ")/10,0)"
     if not compact.startswith(head) or not compact.endswith(tail):
         return None
-    body = compact[len(head):-len(tail)]
+    body = compact[len(head) : -len(tail)]
     terms = _ZIP_TERM_RE.findall(body)
     rebuilt = "+".join(f"SUMIF('{a}'!$D$3:$D$100,D{r},'{b}'!$G$3:$G$100)" for a, r, b in terms)
     if not terms or rebuilt != body or any(a != b or int(r) != row for a, r, b in terms):
         return None
     return [a for a, _, _ in terms]
+
+
+def _looks_numeric(text: str) -> bool:
+    """Whether Excel reads `text` as a number when it is used as a criterion."""
+    candidate = text.strip()
+    if _PLAIN_NUMBER_RE.fullmatch(candidate):
+        return True
+    try:
+        float(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_plain_criterion(value: object) -> bool:
+    """Whether SUMIF compares `value` as plain text, verbatim and case-insensitively.
+
+    Excel reads a criterion as a number when it looks like one, as a pattern
+    when it holds a wildcard, and as a comparison when it opens with an
+    operator. Only plain text is matched literally here; everything else is
+    left to the result Excel itself saved.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value.lower()
+    if any(character in text for character in "*?~"):
+        return False
+    if text.startswith(("<", ">", "=")):
+        return False
+    return not _looks_numeric(text)
+
+
+def _roundup_tenths(total: Decimal) -> int:
+    """Excel's ROUNDUP(total / 10, 0) on an exact decimal sum.
+
+    ROUNDUP rounds away from zero, so a negative total stays negative.
+    """
+    if not total:
+        return 0
+    units = math.ceil(abs(total) / Decimal(10))
+    return units if total > 0 else -units
+
+
+def _sumif_rollup(
+    ws_val: Worksheet | None,
+    ws_fml: Worksheet,
+    wb_val: Workbook | None,
+    wb_fml: Workbook,
+    row: int,
+    sheets: list[str],
+    seen: frozenset[tuple[str, int, int]],
+) -> object:
+    """The Spare parts roll-up of `row`: ROUNDUP((SUMIF(...)+...)/10, 0).
+
+    Returns UNRESOLVED whenever the exact result is out of reach — a criterion
+    Excel would not compare as plain text, or a cell of the referenced sheets
+    that is itself unresolved — so that the caller falls back to the value
+    Excel saved instead of quietly computing something else.
+    """
+    article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
+    if article_value is UNRESOLVED:
+        return UNRESOLVED
+    if article_value is None or article_value == "":
+        # Nothing to roll up: the row carries no article, and its quantity is 0.
+        return 0
+    if not _is_plain_criterion(article_value):
+        return UNRESOLVED
+    criterion = article_value.lower()
+
+    # Excel adds the quantities as decimal numbers of 15 significant digits:
+    # 1.1 + 1.3 + 3.4 + 1.4 + 1.4 + 1.4 is exactly 10 there, while binary
+    # floating point makes 10.000000000000002 of it and would round up to 2.
+    with localcontext() as context:
+        context.prec = EXCEL_PRECISION
+        total = Decimal(0)
+        for name in sheets:
+            if name not in wb_fml.sheetnames:
+                return UNRESOLVED
+            formulas = wb_fml[name]
+            values = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
+            # Excel scans D3:D100; nothing below the last row of the sheet can
+            # hold an article, and a blank cell never matches plain text.
+            for candidate_row in range(3, min(formulas.max_row, 100) + 1):
+                candidate = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 4, seen)
+                if candidate is UNRESOLVED or isinstance(candidate, bool):
+                    return UNRESOLVED
+                # SUMIF compares text verbatim: a trailing space is a difference.
+                if not isinstance(candidate, str) or candidate.lower() != criterion:
+                    continue
+                qty = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 7, seen)
+                if qty is UNRESOLVED:
+                    return UNRESOLVED
+                # Text and logical values in the sum range are ignored, as in Excel.
+                if isinstance(qty, (int, float)) and not isinstance(qty, bool) and math.isfinite(qty):
+                    total += +Decimal(str(qty))
+    return _roundup_tenths(total)
 
 
 def _eval_cell(
@@ -237,8 +371,9 @@ def _eval_cell(
     if match and wb_fml is not None and match.group(1) in wb_fml.sheetnames:
         target, letters, digits = match.groups()
         val = wb_val[target] if wb_val is not None and target in wb_val.sheetnames else None
-        resolved = _eval_cell(val, wb_fml[target], wb_val, wb_fml, int(digits),
-                              openpyxl.utils.column_index_from_string(letters), seen)
+        resolved = _eval_cell(
+            val, wb_fml[target], wb_val, wb_fml, int(digits), openpyxl.utils.column_index_from_string(letters), seen
+        )
         if resolved is None:
             return 0
         if resolved is not UNRESOLVED:
@@ -246,41 +381,9 @@ def _eval_cell(
 
     sheets = _zip_rollup_sheets(raw, row) if ws_fml.title in ("Spare parts", "ЗИП") and col == 7 else None
     if sheets is not None and wb_fml is not None:
-        article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
-        if article_value is not UNRESOLVED:
-            article = clean_text(article_value).lower()
-            if not article:
-                return 0
-            # SUMIF interprets wildcards and leading comparison operators; do
-            # not silently substitute literal matching for those criteria.
-            special = (not isinstance(article_value, str) or article != article_value.lower()
-                       or any(c in article for c in "*?~") or article.startswith(("<", ">", "=")))
-            total = 0.0
-            complete = not special
-            for name in sheets:
-                if not complete:
-                    break
-                if name not in wb_fml.sheetnames:
-                    complete = False
-                    break
-                cf = wb_fml[name]
-                cv = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
-                for r in range(3, min(cf.max_row, 100) + 1):
-                    candidate = _eval_cell(cv, cf, wb_val, wb_fml, r, 4, seen)
-                    if candidate is UNRESOLVED:
-                        complete = False
-                        break
-                    if clean_text(candidate).lower() == article:
-                        qty = _eval_cell(cv, cf, wb_val, wb_fml, r, 7, seen)
-                        if qty is UNRESOLVED:
-                            complete = False
-                            break
-                        if isinstance(qty, (int, float)) and not isinstance(qty, bool):
-                            total += float(qty)
-                if not complete:
-                    break
-            if complete:
-                return math.ceil(total / 10) if total > 0 else 0
+        rolled = _sumif_rollup(ws_val, ws_fml, wb_val, wb_fml, row, sheets, seen)
+        if rolled is not UNRESOLVED:
+            return rolled
 
     if ws_val is None or ws_val is ws_fml:
         return UNRESOLVED
@@ -401,15 +504,36 @@ def _collect_sheet_sections(
 def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
     """Read title metadata and Appendix 3 specification sections from Excel."""
     if isinstance(excel_source, Workbook):
+        # The caller owns the workbook it passed in, and keeps it open.
         wb_fml = excel_source
         wb_val = excel_source
-    else:
-        path = Path(excel_source)
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-            wb_val = openpyxl.load_workbook(path, data_only=True)
-            wb_fml = openpyxl.load_workbook(path, data_only=False)
+        with _quiet_target():
+            return _read_tkp_data(wb_val, wb_fml)
+    # Two views of one file: the formulas, and the results Excel saved for
+    # them. Both are opened here, so both are closed here.
+    with _quiet_target():
+        wb_val = openpyxl.load_workbook(excel_source, data_only=True)
+        try:
+            wb_fml = openpyxl.load_workbook(excel_source, data_only=False)
+        except BaseException:
+            wb_val.close()
+            raise
+        try:
+            return _read_tkp_data(wb_val, wb_fml)
+        finally:
+            wb_fml.close()
+            wb_val.close()
 
+
+@contextmanager
+def _quiet_target() -> Iterator[None]:
+    """Silence the openpyxl complaint about a data-validation extension it skips."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+        yield
+
+
+def _read_tkp_data(wb_val: Workbook, wb_fml: Workbook) -> TKPData:
     issues: list[str] = []
     info_fml = _find_sheet(wb_fml, "Наценки-Скидки")
     info_val = _find_sheet(wb_val, "Наценки-Скидки") if wb_val is not None else None
@@ -430,10 +554,17 @@ def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
     for names, cab_no, title in sheets:
         ws = _find_sheet(wb_fml, *names)
         if ws is not None:
-            sections.extend(_collect_sheet_sections(
-                wb_val[ws.title] if ws.title in wb_val.sheetnames else None,
-                ws, wb_val, wb_fml, cab_no=cab_no, fixed_title=title, issues=issues,
-            ))
+            sections.extend(
+                _collect_sheet_sections(
+                    wb_val[ws.title] if ws.title in wb_val.sheetnames else None,
+                    ws,
+                    wb_val,
+                    wb_fml,
+                    cab_no=cab_no,
+                    fixed_title=title,
+                    issues=issues,
+                )
+            )
 
     return TKPData(metadata=metadata, sections=sections, issues=issues)
 
@@ -448,12 +579,8 @@ def build_preview_rows(sections: Iterable[SpecSection]) -> list[tuple[str, str, 
         sec_idx += 1
         rows.append((f"{sec_idx}.", section.title, "", "Компл.", 1, "H"))
         for item_idx, item in enumerate(section.items, start=1):
-            qty_val: float | int = (
-                round(item.qty) if abs(item.qty - round(item.qty)) < 1e-9 else item.qty
-            )
-            rows.append(
-                (f"{item_idx}.", item.description, item.article, item.unit, qty_val, "I")
-            )
+            qty_val: float | int = round(item.qty) if abs(item.qty - round(item.qty)) < 1e-9 else item.qty
+            rows.append((f"{item_idx}.", item.description, item.article, item.unit, qty_val, "I"))
     return rows
 
 
@@ -507,17 +634,13 @@ def open_word_template(template_path: str | Path) -> DocxDocument:
                 continue
             data = zin.read(info.filename)
             if info.filename == "[Content_Types].xml":
-                text = data.decode("utf-8").replace(
-                    TEMPLATE_CONTENT_TYPE, DOCUMENT_CONTENT_TYPE
-                )
+                text = data.decode("utf-8").replace(TEMPLATE_CONTENT_TYPE, DOCUMENT_CONTENT_TYPE)
                 data = text.encode("utf-8")
             elif info.filename == "word/settings.xml":
-                root = etree.fromstring(data)
+                root = etree.fromstring(data, XML_PARSER)
                 for attached in root.findall(f"{W}attachedTemplate"):
                     root.remove(attached)
-                data = etree.tostring(
-                    root, encoding="UTF-8", xml_declaration=True, standalone=True
-                )
+                data = etree.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
             zout.writestr(info, data)
     buf.seek(0)
     return docx.Document(buf)
@@ -525,11 +648,7 @@ def open_word_template(template_path: str | Path) -> DocxDocument:
 
 def set_bookmark_text(root: etree._Element, name: str, text: str) -> bool:
     """Set the text inside a Word bookmark while preserving paragraph/run formatting."""
-    starts = [
-        el
-        for el in root.findall(f".//{W}bookmarkStart")
-        if el.get(f"{W}name") == name
-    ]
+    starts = [el for el in root.findall(f".//{W}bookmarkStart") if el.get(f"{W}name") == name]
     if not starts:
         return False
 
@@ -539,18 +658,14 @@ def set_bookmark_text(root: etree._Element, name: str, text: str) -> bool:
     if parent is None or parent.tag != f"{W}p":
         return False
 
-    ends = [
-        el
-        for el in root.findall(f".//{W}bookmarkEnd")
-        if el.get(f"{W}id") == bm_id
-    ]
+    ends = [el for el in root.findall(f".//{W}bookmarkEnd") if el.get(f"{W}id") == bm_id]
     end = ends[0] if ends else None
 
     rpr_template = None
     children = list(parent)
     first = children.index(start) + 1
     stop = children.index(end) if end is not None and end.getparent() is parent else first
-    for child in children[first:stop] + children[:first - 1][::-1]:
+    for child in children[first:stop] + children[: first - 1][::-1]:
         if child.tag == f"{W}r":
             props = child.find(f"{W}rPr")
             rpr_template = deepcopy(props) if props is not None else None
@@ -657,7 +772,7 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
     for old_borders in tblPr.findall(qn("w:tblBorders")):
         tblPr.remove(old_borders)
     tblBorders = parse_xml(
-        f'<w:tblBorders {nsdecls("w")}>'
+        f"<w:tblBorders {nsdecls('w')}>"
         '<w:top w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>'
         '<w:left w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>'
         '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>'
@@ -731,55 +846,80 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
                     rPr = etree.SubElement(pPr, f"{W}rPr")
                     etree.SubElement(rPr, f"{W}b")
 
-    # Place the table at bookmark Spec_Table
-    doc_el = doc.element
-    body = doc_el.find(f".//{W}body")
-    starts = [
-        el
-        for el in doc_el.findall(f".//{W}bookmarkStart")
-        if el.get(f"{W}name") == "Spec_Table"
-    ]
-    if not starts or body is None:
-        raise TemplateError("В шаблоне нет закладки Spec_Table.")
-    anchor = starts[0]
-    while anchor.getparent() is not None and anchor.getparent() is not body:
-        anchor = anchor.getparent()
-    if anchor.getparent() is not body:
-        raise TemplateError("Закладка Spec_Table находится вне документа.")
-    if starts and body is not None:
-        bm_start = starts[0]
-        ids = [int(v) for el in doc_el.iter(f"{W}bookmarkStart")
-               if (v := el.get(f"{W}id", "")).isdigit()]
-        bm_id = bm_start.get(f"{W}id") or str(max(ids, default=0) + 1)
-        bm_ends = [
-            el
-            for el in doc_el.findall(f".//{W}bookmarkEnd")
-            if el.get(f"{W}id") == bm_id
-        ]
-        for end_el in bm_ends:
-            if end_el.getparent() is not None:
-                end_el.getparent().remove(end_el)
-        if bm_start.getparent() is not None:
-            anchor = bm_start
-            while anchor.getparent() is not None and anchor.getparent() is not body:
-                anchor = anchor.getparent()
-            if anchor.getparent() is body:
-                body.insert(list(body).index(anchor), table._tbl)
-                body.remove(anchor)
-
-        # Keep Spec_Table bookmark after <w:pPr> in cell(0, 0) so the bookmark remains valid
-        first_p = table.rows[0].cells[0].paragraphs[0]._p
-        pPr = first_p.find(f"{W}pPr")
-        insert_idx = (list(first_p).index(pPr) + 1) if pPr is not None else 0
-        new_start = OxmlElement("w:bookmarkStart")
-        new_start.set(qn("w:id"), str(bm_id))
-        new_start.set(qn("w:name"), "Spec_Table")
-        new_end = OxmlElement("w:bookmarkEnd")
-        new_end.set(qn("w:id"), str(bm_id))
-        first_p.insert(insert_idx, new_end)
-        first_p.insert(insert_idx, new_start)
-
+    _place_at_spec_table_bookmark(doc.element, table)
     return table
+
+
+def _body_ancestor(element: etree._Element, body: etree._Element) -> etree._Element | None:
+    """The child of `body` that holds `element`, or None when it holds none of it."""
+    while element.getparent() is not None and element.getparent() is not body:
+        element = element.getparent()
+    return element if element.getparent() is body else None
+
+
+def _place_at_spec_table_bookmark(doc_el: etree._Element, table) -> None:
+    """Put `table` where the Spec_Table bookmark is and re-anchor the bookmark.
+
+    The template marks an empty paragraph between «Спецификация оборудования»
+    and «Примечания к Приложению»: the new table takes that paragraph's place,
+    and the bookmark moves into its first cell so that a second run — or a
+    reader — still finds it.
+    """
+    body = doc_el.find(f".//{W}body")
+    starts = [el for el in doc_el.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
+    if body is None or not starts:
+        raise TemplateError("В шаблоне нет закладки Spec_Table.")
+    if len(starts) > 1:
+        raise TemplateError("В шаблоне несколько закладок Spec_Table.")
+    bookmark = starts[0]
+    anchor = _body_ancestor(bookmark, body)
+    if anchor is None:
+        raise TemplateError("Закладка Spec_Table находится вне документа.")
+    ids = [int(value) for el in doc_el.iter(f"{W}bookmarkStart") if (value := el.get(f"{W}id", "")).isdigit()]
+    bookmark_id = bookmark.get(f"{W}id") or str(max(ids, default=0) + 1)
+
+    # Only the end of this bookmark goes: other bookmarks share the anchor
+    # paragraph or end inside it, and their own ends have to stay where they are.
+    for end in [el for el in doc_el.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == bookmark_id]:
+        end.getparent().remove(end)
+
+    # A paragraph that carries nothing but the bookmark disappears with the
+    # table; a paragraph with text (or another bookmark) stays, so that
+    # unrelated content is not thrown away, and the table follows it.
+    if _paragraph_holds_only(anchor, bookmark):
+        body.insert(list(body).index(anchor), table._tbl)
+        body.remove(anchor)
+    else:
+        anchor.addnext(table._tbl)
+
+    first_p = table.rows[0].cells[0].paragraphs[0]._p
+    start = OxmlElement("w:bookmarkStart")
+    start.set(qn("w:id"), str(bookmark_id))
+    start.set(qn("w:name"), "Spec_Table")
+    end = OxmlElement("w:bookmarkEnd")
+    end.set(qn("w:id"), str(bookmark_id))
+    pPr = first_p.find(f"{W}pPr")
+    insert_at = (list(first_p).index(pPr) + 1) if pPr is not None else 0
+    first_p.insert(insert_at, end)
+    first_p.insert(insert_at, start)
+
+    remaining = [el for el in doc_el.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
+    ends = [el for el in doc_el.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == bookmark_id]
+    if len(remaining) != 1 or len(ends) != 1:
+        raise TemplateError("Закладка Spec_Table не удалась: пара закладок нарушена.")
+
+
+def _paragraph_holds_only(anchor: etree._Element, bookmark: etree._Element) -> bool:
+    """Whether `anchor` is a paragraph with no text and no other bookmark.
+
+    Its own formatting (a page break, a paragraph style) goes with the anchor:
+    the table replaces the paragraph these properties described.
+    """
+    if anchor.tag != f"{W}p":
+        return False
+    return not any(
+        child.tag == f"{W}r" or (child.tag == f"{W}bookmarkStart" and child is not bookmark) for child in anchor
+    )
 
 
 def find_default_template(base_dir: Path = ROOT) -> Path:
@@ -803,14 +943,20 @@ DEMO_METADATA = {
     "C3": "ДЕМОНСТРАЦИОННЫЕ ДАННЫЕ — заказчик не указан",
     "C4": "ДЕМО: АСУ ТП компрессорного цеха",
     "C5": "Поставка оборудования и выполнение работ по созданию АСУ ТП "
-          "на базе программно-технического комплекса АРКС400",
+    "на базе программно-технического комплекса АРКС400",
 }
 
 # sheet, row, description (None keeps the broken lookup), article, unit, quantity
 DEMO_ROWS: tuple[tuple[str, int, str | None, str, str, float], ...] = (
     ("SW(w.o.VAT)", 3, None, "АРКС400-СДА", "шт.", 1),
-    ("SW(w.o.VAT)", 14, "Исполнительная система для программирования контроллеров. 1000 точек",
-     "MasterPLC.N1000", "шт.", 2),
+    (
+        "SW(w.o.VAT)",
+        14,
+        "Исполнительная система для программирования контроллеров. 1000 точек",
+        "MasterPLC.N1000",
+        "шт.",
+        2,
+    ),
     ("SW(w.o.VAT)", 15, "Лицензия на клиент визуализации. 1000 точек", "Визуализация.N1000", "шт.", 2),
     ("SW(w.o.VAT)", 25, "Операционная система Astra Linux Special Edition", "ALSE-1.7", "шт.", 2),
     ("1", 3, None, "АРКС400-ЦП-01", "шт.", 2),
@@ -860,42 +1006,59 @@ def generate_tkp(
     excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
     template_path = template_path if template_path is not None else find_default_template(ROOT)
     output_path = Path(output_path) if output_path is not None else ROOT / "Технико-коммерческое предложение.docx"
+    for source in (excel_source, template_path):
+        if isinstance(source, (str, Path)) and output_path.resolve() == Path(source).resolve():
+            # Writing the proposal over its own input destroys the generator.
+            raise WorkbookError(f"Файл результата совпадает с исходным файлом: {output_path}")
     data = read_tkp_data(excel_source)
     # Check issues first: unresolved quantities are not proof of an empty book.
     if strict and data.issues:
-        raise WorkbookError("Формулы не вычислены; откройте книгу в Excel, пересчитайте и сохраните:\n  "
-                            + "\n  ".join(data.issues))
+        raise WorkbookError(
+            "Формулы не вычислены; откройте книгу в Excel, пересчитайте и сохраните:\n  " + "\n  ".join(data.issues)
+        )
     if data.total_items == 0:
         if data.issues and use_demo_if_empty:
-            raise WorkbookError("Нельзя считать книгу пустой: есть невычисленные формулы. "
-                                "Пересчитайте и сохраните книгу перед запуском --demo.")
+            raise WorkbookError(
+                "Нельзя считать книгу пустой: есть невычисленные формулы. "
+                "Пересчитайте и сохраните книгу перед запуском --demo."
+            )
         if not use_demo_if_empty:
-            raise WorkbookError("Нет позиций с количеством больше нуля. "
-                                "Заполните столбец G на листах оборудования, ЗИП или ПО.")
+            raise WorkbookError(
+                "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО."
+            )
         if isinstance(excel_source, Workbook):
             source = BytesIO()
             excel_source.save(source)
             source.seek(0)
         else:
             source = excel_source
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+        with _quiet_target():
             wb = openpyxl.load_workbook(source, data_only=False)
-        populate_demo_workbook(wb)
-        data = read_tkp_data(wb)
+        try:
+            populate_demo_workbook(wb)
+            data = read_tkp_data(wb)
+        finally:
+            wb.close()
         data.demo = True
         if strict and data.issues:
             raise WorkbookError("Формулы не вычислены:\n  " + "\n  ".join(data.issues))
 
     doc = open_word_template(template_path)
     number = format_number(data.metadata.number)
-    missing = [name for name, value in (("Num", number), ("Customer", data.metadata.customer),
-                                        ("Object", data.metadata.object_name))
-               if not set_bookmark_text(doc.element, name, value)]
+    missing = [
+        name
+        for name, value in (
+            ("Num", number),
+            ("Customer", data.metadata.customer),
+            ("Object", data.metadata.object_name),
+        )
+        if not set_bookmark_text(doc.element, name, value)
+    ]
     if data.metadata.subject:
         set_bookmark_text(doc.element, "Subject", data.metadata.subject)
-    headers = [rel.target_part.element for rel in doc.part.rels.values()
-               if rel.reltype == RT.HEADER and not rel.is_external]
+    headers = [
+        rel.target_part.element for rel in doc.part.rels.values() if rel.reltype == RT.HEADER and not rel.is_external
+    ]
     found = False
     for header in headers:
         found = set_bookmark_text(header, "HeaderNum", number) or found
@@ -921,15 +1084,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-t", "--template", type=Path, default=None)
     parser.add_argument("-o", "--output", type=Path, default=ROOT / "Технико-коммерческое предложение.docx")
     parser.add_argument("--demo", action="store_true", help="Использовать демонстрационные данные для пустой книги")
-    parser.add_argument("--allow-unresolved", action="store_true",
-                        help="Предупреждать вместо остановки на невычисленных формулах")
+    parser.add_argument(
+        "--allow-unresolved", action="store_true", help="Предупреждать вместо остановки на невычисленных формулах"
+    )
     args = parser.parse_args(argv)
     try:
         excel = args.excel or find_default_workbook(ROOT)
         print(f"Книга: {excel}")
-        data = generate_tkp(excel, args.template, args.output, use_demo_if_empty=args.demo,
-                            strict=not args.allow_unresolved)
-    except (WorkbookError, TemplateError, OSError, BadZipFile) as exc:
+        data = generate_tkp(
+            excel, args.template, args.output, use_demo_if_empty=args.demo, strict=not args.allow_unresolved
+        )
+    except (
+        WorkbookError,
+        TemplateError,
+        OSError,
+        BadZipFile,
+        InvalidFileException,
+        etree.XMLSyntaxError,
+        KeyError,
+    ) as exc:
+        # A file that is not a workbook, a template that is not a package, a
+        # zip part a formula points at that is gone: all of them mean the same
+        # to the user, and none of them deserves a traceback.
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 2
     for issue in data.issues:

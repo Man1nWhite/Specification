@@ -23,6 +23,7 @@ from generate_tkp import (
     find_default_workbook,
     generate_tkp,
     main,
+    populate_demo_workbook,
     read_tkp_data,
     update_preview_sheet,
 )
@@ -83,8 +84,10 @@ class FailLoudlyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.docx"
             out.write_bytes(b"previous")
-            with (patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
-                  self.assertRaises(PermissionError)):
+            with (
+                patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
+                self.assertRaises(PermissionError),
+            ):
                 generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
             self.assertEqual(out.read_bytes(), b"previous")
             self.assertEqual(list(Path(tmp).iterdir()), [out])
@@ -167,6 +170,7 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("демонстрационных данных", err.getvalue())
             with ZipFile(TEMPLATE) as src, ZipFile(out) as dst:
+
                 def headers(z):
                     return sorted(n for n in z.namelist() if n.startswith("word/header") and n.endswith(".xml"))
 
@@ -179,6 +183,128 @@ class FailLoudlyTests(unittest.TestCase):
             data = generate_tkp(wb, output_path=Path(tmp) / "out.docx", use_demo_if_empty=True)
         self.assertTrue(data.demo)
         self.assertEqual(wb["1"]["G4"].value, before)
+
+    def test_not_a_workbook_is_reported_without_a_traceback(self):
+        with TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "broken.xlsm"
+            broken.write_bytes(b"this is not a workbook")
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(broken), "-o", str(Path(tmp) / "out.docx")])
+            self.assertEqual(code, 2)
+            self.assertIn("Ошибка:", err.getvalue())
+
+    def test_output_over_an_input_is_refused(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            before = book.read_bytes()
+            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
+                generate_tkp(book, output_path=book, use_demo_if_empty=True)
+            self.assertEqual(book.read_bytes(), before)
+            template = Path(tmp) / "ТКП_шаблон.dotx"
+            shutil.copy(TEMPLATE, template)
+            before = template.read_bytes()
+            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
+                generate_tkp(WORKBOOK, template, template, use_demo_if_empty=True)
+            self.assertEqual(template.read_bytes(), before)
+
+    def test_allow_unresolved_warns_and_succeeds(self):
+        """--allow-unresolved builds the document and names every open formula."""
+        wb = openpyxl.load_workbook(WORKBOOK)
+        populate_demo_workbook(wb)
+        wb["1"]["C4"] = '=D4&" kit"'
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            wb.save(book)
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertTrue(out.exists())
+            self.assertIn("ВНИМАНИЕ: формула не вычислена — 1!C4", err.getvalue())
+
+    def test_sheet_aliases_are_read_when_the_canonical_name_is_missing(self):
+        """A renamed cabinet sheet still reaches the proposal, under «шкаф N»."""
+        for canonical, alias in (("SW(w.o.VAT)", "ПО"), ("Spare parts", "ЗИП"), ("1", "Шкаф 1")):
+            with self.subTest(alias=alias):
+                wb = openpyxl.load_workbook(WORKBOOK)
+                populate_demo_workbook(wb)
+                wb[canonical].title = alias
+                data = read_tkp_data(wb)
+                self.assertEqual(data.issues, [])
+                titles = [section.title for section in data.sections]
+                expected = {
+                    "SW(w.o.VAT)": "Программное обеспечение",
+                    "Spare parts": "ЗИП",
+                    "1": "Оборудование ПТК (шкаф 1)",
+                }[canonical]
+                self.assertIn(expected, titles)
+
+    def test_preview_sheet_missing_bookmark_names_the_bookmark(self):
+        """A template without Spec_Table fails before the document is written."""
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "no_spec_table.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        for el in list(root.iter(f"{W}bookmarkStart")):
+                            if el.get(f"{W}name") == "Spec_Table":
+                                el.getparent().remove(el)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_skipped_rows_never_reach_the_preview(self):
+        """A row without a quantity, a total row and a blank description are dropped."""
+        wb = openpyxl.load_workbook(WORKBOOK)
+        populate_demo_workbook(wb)
+        ws = wb["1"]
+        # Rows 11 and 12 hold no description yet; 13 and 14 are untouched by
+        # the demo and are free for the rows that must never reach the preview.
+        ws["C13"], ws["D13"], ws["G13"] = "Ноль", "ART-0", 0
+        ws["C14"], ws["D14"], ws["G14"] = "Итого по шкафу", "ART-T", 5
+        ws["C15"], ws["D15"], ws["G15"] = None, "", 3
+        data = read_tkp_data(wb)
+        descriptions = [item.description for section in data.sections for item in section.items]
+        self.assertNotIn("Ноль", descriptions)
+        self.assertNotIn("Итого по шкафу", descriptions)
+
+    def test_spec_table_replaces_only_the_bookmark_paragraph(self):
+        """The anchor paragraph holds nothing but the bookmark, and nothing else goes."""
+        from generate_tkp import open_word_template, populate_spec_table
+
+        data = read_tkp_data(WORKBOOK)
+        doc = open_word_template(TEMPLATE)
+        body = doc.element.find(f"{W}body")
+        before_bookmarks = sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart"))
+        before_ends = len(list(doc.element.iter(f"{W}bookmarkEnd")))
+        populate_spec_table(doc, data.sections)
+        starts = [el for el in doc.element.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(
+            len([el for el in doc.element.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == starts[0].get(f"{W}id")]),
+            1,
+        )
+        self.assertEqual(
+            sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart")),
+            before_bookmarks,
+        )
+        self.assertEqual(len(list(doc.element.iter(f"{W}bookmarkEnd"))), before_ends)
+        # The table sits exactly where the anchor paragraph was: right after the
+        # heading and right before the notes, with no empty paragraph between.
+        heading = next(p for p in body.findall(f"{W}p") if "Спецификация оборудования" in "".join(p.itertext()))
+        following = list(body)[list(body).index(heading) + 1 :]
+        following = [el for el in following if el.tag != f"{W}bookmarkEnd"]
+        self.assertEqual(following[0].tag, f"{W}tbl")
+        self.assertIn("Примечания к Приложению", "".join(following[1].itertext()))
 
     def test_default_book_and_empty_section_numbering(self):
         with TemporaryDirectory() as tmp:
