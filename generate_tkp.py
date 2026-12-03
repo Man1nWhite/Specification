@@ -17,6 +17,7 @@ import warnings
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
+from decimal import Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -56,6 +57,10 @@ SPEC_HEADERS = (
 
 # The proposal is set in 12 pt throughout, the specification table included.
 SPEC_FONT_SIZE = Pt(12)
+
+# Excel keeps 15 significant digits, which is what hides the binary
+# representation of a cell such as =0.1+0.2 from its own arithmetic.
+EXCEL_PRECISION = 15
 
 # Excel error literals. These are blanked out wherever they appear; any other
 # value starting with "#" (a legitimate article such as "#A-100") is kept.
@@ -209,6 +214,102 @@ def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
     return [a for a, _, _ in terms]
 
 
+def _looks_numeric(text: str) -> bool:
+    """Whether Excel reads `text` as a number when it is used as a criterion."""
+    candidate = text.strip()
+    if _PLAIN_NUMBER_RE.fullmatch(candidate):
+        return True
+    try:
+        float(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_plain_criterion(value: object) -> bool:
+    """Whether SUMIF compares `value` as plain text, verbatim and case-insensitively.
+
+    Excel reads a criterion as a number when it looks like one, as a pattern
+    when it holds a wildcard, and as a comparison when it opens with an
+    operator. Only plain text is matched literally here; everything else is
+    left to the result Excel itself saved.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value.lower()
+    if any(character in text for character in "*?~"):
+        return False
+    if text.startswith(("<", ">", "=")):
+        return False
+    return not _looks_numeric(text)
+
+
+def _roundup_tenths(total: Decimal) -> int:
+    """Excel's ROUNDUP(total / 10, 0) on an exact decimal sum.
+
+    ROUNDUP rounds away from zero, so a negative total stays negative.
+    """
+    if not total:
+        return 0
+    units = math.ceil(abs(total) / Decimal(10))
+    return units if total > 0 else -units
+
+
+def _sumif_rollup(
+    ws_val: Worksheet | None,
+    ws_fml: Worksheet,
+    wb_val: Workbook | None,
+    wb_fml: Workbook,
+    row: int,
+    sheets: list[str],
+    seen: frozenset[tuple[str, int, int]],
+) -> object:
+    """The Spare parts roll-up of `row`: ROUNDUP((SUMIF(...)+...)/10, 0).
+
+    Returns UNRESOLVED whenever the exact result is out of reach — a criterion
+    Excel would not compare as plain text, or a cell of the referenced sheets
+    that is itself unresolved — so that the caller falls back to the value
+    Excel saved instead of quietly computing something else.
+    """
+    article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
+    if article_value is UNRESOLVED:
+        return UNRESOLVED
+    if article_value is None or article_value == "":
+        # Nothing to roll up: the row carries no article, and its quantity is 0.
+        return 0
+    if not _is_plain_criterion(article_value):
+        return UNRESOLVED
+    criterion = article_value.lower()
+
+    # Excel adds the quantities as decimal numbers of 15 significant digits:
+    # 1.1 + 1.3 + 3.4 + 1.4 + 1.4 + 1.4 is exactly 10 there, while binary
+    # floating point makes 10.000000000000002 of it and would round up to 2.
+    with localcontext() as context:
+        context.prec = EXCEL_PRECISION
+        total = Decimal(0)
+        for name in sheets:
+            if name not in wb_fml.sheetnames:
+                return UNRESOLVED
+            formulas = wb_fml[name]
+            values = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
+            # Excel scans D3:D100; nothing below the last row of the sheet can
+            # hold an article, and a blank cell never matches plain text.
+            for candidate_row in range(3, min(formulas.max_row, 100) + 1):
+                candidate = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 4, seen)
+                if candidate is UNRESOLVED or isinstance(candidate, bool):
+                    return UNRESOLVED
+                # SUMIF compares text verbatim: a trailing space is a difference.
+                if not isinstance(candidate, str) or candidate.lower() != criterion:
+                    continue
+                qty = _eval_cell(values, formulas, wb_val, wb_fml, candidate_row, 7, seen)
+                if qty is UNRESOLVED:
+                    return UNRESOLVED
+                # Text and logical values in the sum range are ignored, as in Excel.
+                if isinstance(qty, (int, float)) and not isinstance(qty, bool) and math.isfinite(qty):
+                    total += +Decimal(str(qty))
+    return _roundup_tenths(total)
+
+
 def _eval_cell(
     ws_val: Worksheet | None,
     ws_fml: Worksheet | None,
@@ -246,41 +347,9 @@ def _eval_cell(
 
     sheets = _zip_rollup_sheets(raw, row) if ws_fml.title in ("Spare parts", "ЗИП") and col == 7 else None
     if sheets is not None and wb_fml is not None:
-        article_value = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
-        if article_value is not UNRESOLVED:
-            article = clean_text(article_value).lower()
-            if not article:
-                return 0
-            # SUMIF interprets wildcards and leading comparison operators; do
-            # not silently substitute literal matching for those criteria.
-            special = (not isinstance(article_value, str) or article != article_value.lower()
-                       or any(c in article for c in "*?~") or article.startswith(("<", ">", "=")))
-            total = 0.0
-            complete = not special
-            for name in sheets:
-                if not complete:
-                    break
-                if name not in wb_fml.sheetnames:
-                    complete = False
-                    break
-                cf = wb_fml[name]
-                cv = wb_val[name] if wb_val is not None and name in wb_val.sheetnames else None
-                for r in range(3, min(cf.max_row, 100) + 1):
-                    candidate = _eval_cell(cv, cf, wb_val, wb_fml, r, 4, seen)
-                    if candidate is UNRESOLVED:
-                        complete = False
-                        break
-                    if clean_text(candidate).lower() == article:
-                        qty = _eval_cell(cv, cf, wb_val, wb_fml, r, 7, seen)
-                        if qty is UNRESOLVED:
-                            complete = False
-                            break
-                        if isinstance(qty, (int, float)) and not isinstance(qty, bool):
-                            total += float(qty)
-                if not complete:
-                    break
-            if complete:
-                return math.ceil(total / 10) if total > 0 else 0
+        rolled = _sumif_rollup(ws_val, ws_fml, wb_val, wb_fml, row, sheets, seen)
+        if rolled is not UNRESOLVED:
+            return rolled
 
     if ws_val is None or ws_val is ws_fml:
         return UNRESOLVED
