@@ -872,8 +872,9 @@ def _place_at_spec_table_bookmark(doc_el: etree._Element, table) -> None:
     if len(starts) > 1:
         raise TemplateError("В шаблоне несколько закладок Spec_Table.")
     bookmark = starts[0]
+    parent = bookmark.getparent()
     anchor = _body_ancestor(bookmark, body)
-    if anchor is None:
+    if anchor is None or parent is None:
         raise TemplateError("Закладка Spec_Table находится вне документа.")
     ids = [int(value) for el in doc_el.iter(f"{W}bookmarkStart") if (value := el.get(f"{W}id", "")).isdigit()]
     bookmark_id = bookmark.get(f"{W}id") or str(max(ids, default=0) + 1)
@@ -883,16 +884,27 @@ def _place_at_spec_table_bookmark(doc_el: etree._Element, table) -> None:
     for end in [el for el in doc_el.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == bookmark_id]:
         end.getparent().remove(end)
 
-    # A paragraph that carries nothing but the bookmark disappears with the
-    # table; a paragraph with text (or another bookmark) stays, so that
-    # unrelated content is not thrown away, and the table follows it.
+    # A paragraph that carries nothing but the bookmark moves into the first
+    # cell of the table: the formatting of that paragraph (a page break, for
+    # one) is what the table is supposed to start with. A paragraph with text
+    # or another bookmark stays, so that unrelated content is not thrown away,
+    # and the table follows it; the bookmark itself goes to the first cell.
     if _paragraph_holds_only(anchor, bookmark):
+        parent.remove(bookmark)
+        first_p = table.rows[0].cells[0].paragraphs[0]._p
+        pPr = anchor.find(f"{W}pPr")
+        if pPr is not None:
+            existing = first_p.find(f"{W}pPr")
+            if existing is not None:
+                first_p.remove(existing)
+            first_p.insert(0, pPr)
         body.insert(list(body).index(anchor), table._tbl)
         body.remove(anchor)
     else:
+        parent.remove(bookmark)
         anchor.addnext(table._tbl)
+        first_p = table.rows[0].cells[0].paragraphs[0]._p
 
-    first_p = table.rows[0].cells[0].paragraphs[0]._p
     start = OxmlElement("w:bookmarkStart")
     start.set(qn("w:id"), str(bookmark_id))
     start.set(qn("w:name"), "Spec_Table")
