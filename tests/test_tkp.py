@@ -141,11 +141,14 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(set(starts), set(ends))
 
     def test_sync_leaves_a_synchronised_template_untouched(self):
-        """The sync step is idempotent on the template it ships.
+        """The committed template is what the sync step makes of the sources.
 
         The reviewed edition of the template is the source of truth: its short
-        blocks are the decision, not a loss to be restored. Running the step
-        again must therefore change nothing — byte for byte, in every part.
+        blocks are the decision, not a loss to be restored. The first run must
+        therefore already change nothing — byte for byte, in every part — and so
+        must the second: a change to `tools/sync_assets.py` that was not
+        synchronised fails here, where the old test, which only compared two runs
+        against each other, stayed green.
         """
         with TemporaryDirectory() as tmp:
             copy = Path(tmp) / TEMPLATE.name
@@ -153,6 +156,8 @@ class TKPTest(unittest.TestCase):
             original = sync_assets.TEMPLATE_DOTX
             sync_assets.TEMPLATE_DOTX = copy
             try:
+                with ZipFile(copy) as archive:
+                    before = {name: archive.read(name) for name in archive.namelist()}
                 sync_assets.patch_template()
                 with ZipFile(copy) as archive:
                     first = {name: archive.read(name) for name in archive.namelist()}
@@ -161,6 +166,10 @@ class TKPTest(unittest.TestCase):
                     second = {name: archive.read(name) for name in archive.namelist()}
             finally:
                 sync_assets.TEMPLATE_DOTX = original
+        self.assertEqual(sorted(before), sorted(first))
+        self.assertEqual(
+            [name for name in sorted(before) if before[name] != first[name]], []
+        )
         self.assertEqual(sorted(first), sorted(second))
         self.assertEqual(
             [name for name in sorted(first) if first[name] != second[name]], []
@@ -711,8 +720,10 @@ class TKPTest(unittest.TestCase):
             self.assertEqual(
                 defaults.find(f".//{{{W}}}{tag}").get(f"{{{W}}}val"), "24", tag
             )
-        used = {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}pStyle")}
-        used |= {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}rStyle")}
+        # Every style the text reaches — directly, or through basedOn and link —
+        # carries the house size; 10 pt and 11 pt are retired in styles too.
+        used = sync_assets.used_style_ids(document, styles)
+        self.assertTrue(used)
         for style in styles.findall(f"{{{W}}}style"):
             if style.get(f"{{{W}}}styleId") not in used:
                 continue
@@ -721,7 +732,7 @@ class TKPTest(unittest.TestCase):
                 for tag in ("sz", "szCs")
                 for size in style.iter(f"{{{W}}}{tag}")
             }
-            self.assertEqual(own & {"20"}, set(), style.get(f"{{{W}}}styleId"))
+            self.assertEqual(own & {"20", "22"}, set(), style.get(f"{{{W}}}styleId"))
 
     def test_running_header_takes_the_number_from_the_first_page(self):
         """The running head repeats the «Номер» row of the first page."""

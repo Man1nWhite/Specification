@@ -13,11 +13,15 @@ Excel and Word are not required for this packaging step.
 
 from __future__ import annotations
 
+import argparse
 import os
 import posixpath
+import re
+import shutil
+import sys
 from copy import deepcopy
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
@@ -26,6 +30,7 @@ from pyopenvba import ExcelFile
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE_DOTX = ROOT / "ТКП_шаблон.dotx"
+VBA_MODULE = ROOT / "Module1.bas"
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 X_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -39,7 +44,35 @@ W = f"{{{W_NS}}}"
 X = f"{{{X_NS}}}"
 NS = {"w": W_NS}
 
+# Every part of an untrusted archive is parsed with this parser: no entity is
+# resolved and no network access is attempted.
+XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
+
+# The running head lives in one of the header parts of the template.
+RUNNING_HEAD_TEXT = "Технико-коммерческое предложение"
+HEADER_PART_RE = re.compile(r"word/header[^/]*\.xml")
+
 PREVIEW_SHEET = "Спец_ТКП"
+# The preview sheet is generated: A:E are the five columns of the specification,
+# F is the hidden group marker and G holds the usage hints in rows 1-3.
+PREVIEW_HEADERS = (
+    "№ п/п",
+    "Наименование и техническая характеристика",
+    "Артикул",
+    "Ед. изм.",
+    "Кол-во",
+)
+PREVIEW_HINTS = (
+    "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
+    "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
+    "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
+)
+PREVIEW_COLUMNS = ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78))
+PREVIEW_MARKER_COLUMN = 6
+# The data cells the generator owns: columns A-F from the second row down. A
+# column letter is exactly one character, so a plain regex keeps columns such as
+# «AA2» of a wider sheet out of the check.
+PREVIEW_DATA_CELL_RE = re.compile(r"[A-F][0-9]+")
 
 # Word shows this property as the document name when a document is created from
 # the template. The visible title on the first page stays untouched.
@@ -283,6 +316,11 @@ MOUNTING_NOTE = (
 # the contractor's crew are covered. The allocation is negotiated per project, so
 # it is a template parameter like the bracketed values above, not a fixed claim:
 # the sender keeps one of the two wordings and deletes the other.
+#
+# The notes are located by these stable openings rather than by their full
+# wording, so that editing a constant above re-words the paragraph in place
+# instead of adding a second copy of it next to the old one.
+TRAVEL_NOTE_PREFIX = "Командировочные расходы:"
 TRAVEL_NOTE_MOUNTING = (
     "Командировочные расходы: [оплату командировочных расходов специалистов "
     "Исполнителя к месту выполнения монтажных работ и обратно (проезд, проживание, "
@@ -300,6 +338,7 @@ PNR_TABLE_ANCHOR = "Настройка контроллеров ПТК"
 # stands after the mounting note, so the whole appendix reads top to bottom:
 # the works, what the customer prepares, what stays out, and how to fill the
 # template.
+PARAMS_LEGEND_ANCHOR = "Параметры шаблона:"
 PARAMS_LEGEND = (
     "Параметры шаблона: текст в квадратных скобках, выделенный жёлтым цветом, "
     "подставляется по проекту; неприменимые фрагменты удаляются перед направлением "
@@ -489,6 +528,9 @@ GANTT_SCALE_SIZE = "16"
 # is the only content of that section, and the appendix continues on a portrait
 # page after it, so the document keeps two breaks and three sections.
 GANTT_SECTION_TYPE = "nextPage"
+# A4 in twips, for a section that is created without a paper size of its own.
+A4_WIDTH_TWIPS = "11906"
+A4_HEIGHT_TWIPS = "16838"
 
 
 def replace_zip_part(
@@ -497,13 +539,22 @@ def replace_zip_part(
     *,
     remove_members: set[str] | None = None,
 ) -> None:
-    """Replace just the requested members; preserve the other ZIP entries."""
+    """Replace just the requested members; preserve the other ZIP entries.
+
+    A key of `parts` that names no member of the archive is a mistake, not a new
+    part: an added member needs a content-type override and a relationship of its
+    own to be reachable, so the call fails with a `KeyError` instead of leaving
+    an orphan behind.
+    """
     remove_members = remove_members or set()
     mode = path.stat().st_mode & 0o777
     with NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as temp:
         temp_path = Path(temp.name)
     try:
         with ZipFile(path) as old, ZipFile(temp_path, "w", ZIP_DEFLATED) as new:
+            unexpected = sorted(set(parts) - {info.filename for info in old.infolist()})
+            if unexpected:
+                raise KeyError(f"{path.name} has no member(s): {', '.join(unexpected)}")
             for info in old.infolist():
                 if info.filename in remove_members:
                     continue
@@ -1119,7 +1170,7 @@ def _apply_title_and_header_bookmarks(
         (
             p
             for p in header.findall(".//w:p", NS)
-            if "Технико-коммерческое предложение" in word_text(p)
+            if RUNNING_HEAD_TEXT in word_text(p)
         ),
         None,
     )
@@ -1135,7 +1186,7 @@ def _apply_title_and_header_bookmarks(
     # and the generators replace the whole bookmark with the sheet value.
     running_header.extend(
         (
-            run("Технико-коммерческое предложение ", example),
+            run(RUNNING_HEAD_TEXT + " ", example),
             header_start,
             *field_runs(" REF Num \\* MERGEFORMAT ", NUMBER_PLACEHOLDER, example),
             header_end,
@@ -1214,15 +1265,41 @@ def add_project_duration(body: etree._Element) -> None:
 
 
 def reword_opening(body: etree._Element, old: str, new: str) -> None:
-    """Replace the opening words of a paragraph, keeping its remaining runs."""
+    """Replace the opening words of a paragraph, keeping its remaining runs.
+
+    Word splits a sentence into several ``w:r``/``w:t`` nodes whenever the text
+    is edited by hand, so the opening words may span runs. The replacement
+    consumes characters across the leading ``w:t`` elements until ``old`` is
+    matched: the first node takes ``new``, the nodes after it lose the consumed
+    prefix, and everything behind them keeps its formatting and its
+    non-breaking spaces.
+    """
     if has_paragraph(body, new):
         return
     paragraph = find_paragraph(body, old)
+    remaining = old
+    replaced = False
     for value in paragraph.iter(W + "t"):
-        if value.text and value.text.startswith(old):
-            value.text = new + value.text[len(old) :]
-            return
-    raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+        if not remaining:
+            break
+        text = value.text or ""
+        # `find_paragraph` looks past the leading whitespace of the paragraph,
+        # so the walk does too: an indent or a non-breaking space in front of
+        # the opening words stays where it is.
+        indent = "" if replaced else text[: len(text) - len(text.lstrip())]
+        text = text[len(indent) :]
+        take = min(len(text), len(remaining))
+        if text[:take] != remaining[:take]:
+            raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+        remaining = remaining[take:]
+        # The rest of this node survives only where the opening words end.
+        tail = text[take:] if not remaining else ""
+        value.text = indent + (new if not replaced else "") + tail
+        replaced = True
+        if value.text[:1] == " " or value.text[-1:] == " ":
+            value.set(XML_SPACE, "preserve")
+    if remaining:
+        raise ValueError(f"Could not reword the paragraph starting with {old!r}")
 
 
 def rename_stages(body: etree._Element) -> None:
@@ -1353,29 +1430,82 @@ def add_document_blocks(body: etree._Element) -> None:
             anchor = row
 
 
+def note_block(anchor: etree._Element) -> list[etree._Element]:
+    """The parameter notes that directly follow `anchor`.
+
+    A block is the run of travel notes and legends right behind the element they
+    belong to; any other content ends it. That is what tells the mounting note
+    of Appendix 5 from the commissioning note of Appendix 6, although both open
+    with the same words.
+    """
+    block: list[etree._Element] = []
+    node = anchor.getnext()
+    while node is not None and node.tag == W + "p":
+        text = word_text(node).strip()
+        if not text:
+            node = node.getnext()
+            continue
+        if not text.startswith((TRAVEL_NOTE_PREFIX, PARAMS_LEGEND_ANCHOR)):
+            break
+        block.append(node)
+        node = node.getnext()
+    return block
+
+
+def keep_one(paragraphs: list[etree._Element]) -> etree._Element | None:
+    """Keep the first of `paragraphs` and remove the copies that follow it."""
+    for duplicate in paragraphs[1:]:
+        duplicate.getparent().remove(duplicate)
+    return paragraphs[0] if paragraphs else None
+
+
+def sync_note(
+    block: list[etree._Element],
+    prefix: str,
+    text: str,
+    anchor: etree._Element,
+) -> etree._Element:
+    """Keep exactly one note opening with `prefix` in `block`, worded as `text`.
+
+    An existing note is re-worded in place, which keeps its paragraph formatting
+    and its yellow parameter runs; a missing one is created after `anchor`.
+    """
+    note = keep_one(
+        [paragraph for paragraph in block if word_text(paragraph).strip().startswith(prefix)]
+    )
+    if note is None:
+        note = note_paragraph(text)
+        anchor.addnext(note)
+    elif word_text(note).strip() != text:
+        set_paragraph_text(note, text)
+    return note
+
+
 def add_parameter_notes(body: etree._Element) -> None:
     """The travel expenses of the mounting and the commissioning, and the legend.
 
     Both appendices state how the crew's travel expenses are covered; the
     allocation is a template parameter with two wordings the sender chooses
     between, like the bracketed readiness values of Appendix 5. The legend after
-    the mounting note explains what the bracketed yellow segments mean. The
-    steps are idempotent: a note already in the document is not added twice.
+    the mounting note explains what the bracketed yellow segments mean.
+
+    The notes are found by their stable openings, so a run after a change to a
+    constant re-words the paragraph that is already there instead of adding a
+    second copy beside it; copies a hand edit left behind are removed.
     """
     mounting_note = find_paragraph(body, MOUNTING_NOTE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_MOUNTING):
-        mounting_note.addnext(note_paragraph(TRAVEL_NOTE_MOUNTING))
-    travel = next(
-        paragraph
-        for paragraph in body.findall(W + "p")
-        if word_text(paragraph).strip() == TRAVEL_NOTE_MOUNTING
+    block = note_block(mounting_note)
+    travel = sync_note(block, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_MOUNTING, mounting_note)
+    sync_note(
+        [paragraph for paragraph in block
+         if word_text(paragraph).strip().startswith(PARAMS_LEGEND_ANCHOR)],
+        PARAMS_LEGEND_ANCHOR,
+        PARAMS_LEGEND,
+        travel,
     )
-    if not has_paragraph(body, PARAMS_LEGEND):
-        travel.addnext(note_paragraph(PARAMS_LEGEND))
 
     table = find_table(body, PNR_TABLE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_PNR):
-        table.addnext(note_paragraph(TRAVEL_NOTE_PNR))
+    sync_note(note_block(table), TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_PNR, table)
 
 
 def add_mounting_scope(body: etree._Element) -> None:
@@ -1396,10 +1526,14 @@ def add_mounting_scope(body: etree._Element) -> None:
             continue
         row = item_row(example, text)
         if anchor is not None and anchor in labels:
-            table.insert(list(table).index(rows[labels.index(anchor)]), row)
+            index = labels.index(anchor)
+            rows[index].addprevious(row)
+            labels.insert(index, text)
         else:
             table.append(row)
-        labels.append(text)
+            labels.append(text)
+        # `rows` is positional: refresh it so the next anchored insert is exact.
+        rows = table.findall(W + "tr")
 
     note = find_paragraph(body, MOUNTING_NOTE_ANCHOR)
     if word_text(note).strip() != MOUNTING_NOTE:
@@ -1624,7 +1758,7 @@ def gantt_table() -> etree._Element:
         line.set(W + "sz", "4")
         line.set(W + "space", "0")
         line.set(W + "color", BAR_FILL)
-    # A fixed layout keeps the 190-twip week columns exactly as wide as the grid
+    # A fixed layout keeps the 275-twip week columns exactly as wide as the grid
     # says, whatever the stage names in the first column wrap to.
     layout = etree.SubElement(properties, W + "tblLayout")
     layout.set(W + "type", "fixed")
@@ -1754,13 +1888,14 @@ def set_page_orientation(sectPr: etree._Element, *, landscape: bool) -> None:
     """Turn the section, keeping its paper size, margins and everything else."""
     page = sectPr.find(W + "pgSz")
     if page is None:
-        page = etree.Element(W + "pgSz")
-        _insert_in_order(sectPr, page, SECTPR_ORDER)
-    width = int(page.get(W + "w"))
-    height = int(page.get(W + "h"))
+        page = insert_in_order(sectPr, etree.Element(W + "pgSz"), SECTPR_ORDER)
+    # A section created from scratch has no size at all: it starts as A4.
+    width = int(page.get(W + "w") or A4_WIDTH_TWIPS)
+    height = int(page.get(W + "h") or A4_HEIGHT_TWIPS)
     if landscape != (width > height):
-        page.set(W + "w", str(height))
-        page.set(W + "h", str(width))
+        width, height = height, width
+    page.set(W + "w", str(width))
+    page.set(W + "h", str(height))
     if landscape:
         page.set(W + "orient", "landscape")
     else:
@@ -1773,18 +1908,7 @@ def set_section_type(sectPr: etree._Element, value: str) -> None:
         sectPr.remove(old)
     node = etree.Element(W + "type")
     node.set(W + "val", value)
-    _insert_in_order(sectPr, node, SECTPR_ORDER)
-
-
-def _insert_in_order(parent: etree._Element, child: etree._Element, order: tuple[str, ...]) -> None:
-    """Put `child` before the first sibling the schema wants after it."""
-    rank = order.index(etree.QName(child).localname)
-    for index, sibling in enumerate(parent):
-        name = etree.QName(sibling).localname
-        if name in order and order.index(name) > rank:
-            parent.insert(index, child)
-            return
-    parent.append(child)
+    insert_in_order(sectPr, node, SECTPR_ORDER)
 
 
 def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._Element:
@@ -1793,6 +1917,10 @@ def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._
     Word stores the properties of a section on the last paragraph of that
     section (and the last section of the document in `w:body`), so a break is a
     paragraph mark carrying `w:sectPr`, not an element of its own.
+
+    The clone of the final section carries nothing that would leak into the
+    page of the chart: `w:titlePg` would hide its running head and `w:pgNumType`
+    would restart its page numbers.
     """
     source = body.find(W + "sectPr")
     if source is None:
@@ -1806,6 +1934,9 @@ def section_break_paragraph(body: etree._Element, *, landscape: bool) -> etree._
     for old in properties.findall(W + "sectPr"):
         properties.remove(old)
     sectPr = deepcopy(source)
+    for tag in ("titlePg", "pgNumType"):
+        for leaked in sectPr.findall(W + tag):
+            sectPr.remove(leaked)
     set_page_orientation(sectPr, landscape=landscape)
     set_section_type(sectPr, GANTT_SECTION_TYPE)
     properties.append(sectPr)
@@ -1828,10 +1959,13 @@ def add_gantt(body: etree._Element) -> None:
     gets a landscape page, and Appendix 9 starts on a portrait page again.
     """
     plan = find_table(body, GANTT_ANCHOR)
+    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
 
     # Everything between the table of stages and the next block of the document
-    # belongs to the chart: the chart itself, the breaks around it, the spacers.
-    # All of it is rebuilt below.
+    # belongs to the chart: the chart itself, the breaks around it, the spacers,
+    # and the heading and the caption an earlier revision put in front of the
+    # bars. All of it is rebuilt below; the stale paragraphs have to go before
+    # the scan, or it would stop at them and leave the old chart behind.
     position = body.index(plan) + 1
     while position < len(body):
         element = body[position]
@@ -1842,6 +1976,7 @@ def add_gantt(body: etree._Element) -> None:
         if kind == "p" and (
             element.find(W + "pPr/" + W + "sectPr") is not None
             or is_blank_paragraph(element)
+            or word_text(element).strip() in stale
         ):
             body.remove(element)
             continue
@@ -1853,10 +1988,15 @@ def add_gantt(body: etree._Element) -> None:
     position += 1
     body.insert(position, section_break_paragraph(body, landscape=True))
 
-    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
     for paragraph in body.findall(W + "p"):
         if word_text(paragraph).strip() in stale:
             body.remove(paragraph)
+
+    charts = [table for table in body.findall(W + "tbl") if is_gantt_table(table)]
+    if len(charts) != 1:
+        raise ValueError(
+            f"Expected one Gantt chart after the rebuild, found {len(charts)}"
+        )
 
 
 def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
@@ -1897,6 +2037,37 @@ def calendar_plan_tables(document: etree._Element) -> tuple[etree._Element, ...]
     )
 
 
+def used_style_ids(document: etree._Element, styles: etree._Element) -> set[str]:
+    """Every style the document uses, directly or through basedOn and link.
+
+    A style the document never names still decides the size of its text when it
+    is the base or the linked character style of one that it does name, so the
+    closure has to follow both references all the way down.
+    """
+    definitions = {
+        style.get(W + "styleId"): style for style in styles.findall(W + "style")
+    }
+    pending = [
+        style.get(W + "val")
+        for tag in ("pStyle", "rStyle", "tblStyle")
+        for style in document.iter(W + tag)
+    ]
+    used: set[str] = set()
+    while pending:
+        style_id = pending.pop()
+        if style_id is None or style_id in used:
+            continue
+        used.add(style_id)
+        definition = definitions.get(style_id)
+        if definition is None:
+            continue
+        for tag in ("basedOn", "link"):
+            reference = definition.find(W + tag)
+            if reference is not None:
+                pending.append(reference.get(W + "val"))
+    return used
+
+
 def apply_font_policy(
     document: etree._Element, styles: etree._Element, numbering: etree._Element
 ) -> None:
@@ -1918,14 +2089,7 @@ def apply_font_policy(
         if abstract.get(W + "abstractNumId") in used_abstract:
             raise_text_sizes(abstract)
 
-    used_styles = set()
-    for tag in ("pStyle", "rStyle", "tblStyle"):
-        used_styles.update(style.get(W + "val") for style in document.iter(W + tag))
-    for style in styles.findall(W + "style"):
-        if style.get(W + "styleId") in used_styles:
-            link = style.find(W + "link")
-            if link is not None:
-                used_styles.add(link.get(W + "val"))
+    used_styles = used_style_ids(document, styles)
     for style in styles.findall(W + "style"):
         if style.get(W + "styleId") in used_styles:
             raise_text_sizes(style)
@@ -1936,7 +2100,7 @@ def apply_font_policy(
 
 def _clear_author_metadata(core_xml: bytes) -> bytes:
     """Remove personal author fields without changing unrelated properties."""
-    core = etree.fromstring(core_xml)
+    core = etree.fromstring(core_xml, XML_PARSER)
     changed = False
     for tag in (f"{{{DC_NS}}}creator", f"{{{CP_NS}}}lastModifiedBy"):
         for element in core.findall(tag):
@@ -1962,14 +2126,14 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
     from the template, so the new document is called «ТКП» while the visible
     title on the first page keeps its own wording.
     """
-    core = etree.fromstring(parts["docProps/core.xml"])
+    core = etree.fromstring(parts["docProps/core.xml"], XML_PARSER)
     title = core.find(f"{{{DC_NS}}}title")
     if title is None:
         title = etree.SubElement(core, f"{{{DC_NS}}}title")
     title.text = DOCUMENT_TITLE
     parts["docProps/core.xml"] = write_xml(core)
 
-    app = etree.fromstring(parts["docProps/app.xml"])
+    app = etree.fromstring(parts["docProps/app.xml"], XML_PARSER)
     vector = app.find(f"{{{EP_NS}}}TitlesOfParts/{{{VT_NS}}}vector")
     if vector is not None:
         first = vector.find(f"{{{VT_NS}}}lpstr")
@@ -1978,16 +2142,32 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
             parts["docProps/app.xml"] = write_xml(app)
 
 
+def running_header_part(headers: dict[str, etree._Element]) -> str:
+    """The one header part that carries the running head of the proposal."""
+    candidates = [name for name, root in headers.items() if RUNNING_HEAD_TEXT in word_text(root)]
+    if len(candidates) != 1:
+        raise ValueError(
+            f"Expected the running head in exactly one header part, found {len(candidates)}"
+        )
+    return candidates[0]
+
+
 def patch_template() -> None:
     """Update the single ТКП_шаблон.dotx file in place."""
     with ZipFile(TEMPLATE_DOTX) as archive:
-        document = etree.fromstring(archive.read("word/document.xml"))
-        header = etree.fromstring(archive.read("word/header1.xml"))
-        settings = etree.fromstring(archive.read("word/settings.xml"))
-        styles = etree.fromstring(archive.read("word/styles.xml"))
-        numbering = etree.fromstring(archive.read("word/numbering.xml"))
+        document = etree.fromstring(archive.read("word/document.xml"), XML_PARSER)
+        headers = {
+            name: etree.fromstring(archive.read(name), XML_PARSER)
+            for name in archive.namelist()
+            if HEADER_PART_RE.fullmatch(name)
+        }
+        settings = etree.fromstring(archive.read("word/settings.xml"), XML_PARSER)
+        styles = etree.fromstring(archive.read("word/styles.xml"), XML_PARSER)
+        numbering = etree.fromstring(archive.read("word/numbering.xml"), XML_PARSER)
         core = archive.read("docProps/core.xml")
         app = archive.read("docProps/app.xml")
+    header_name = running_header_part(headers)
+    header = headers[header_name]
 
     for attached in settings.findall(W + "attachedTemplate"):
         settings.remove(attached)
@@ -2002,8 +2182,10 @@ def patch_template() -> None:
     notes = note_paragraphs[0]
     _fix_notes_paragraph(notes)
 
-    spec_start = document.xpath(".//w:bookmarkStart[@w:name='Spec_Table']", namespaces=NS)[0]
-    old_spec_paragraph = spec_start.getparent()
+    spec_starts = document.xpath(".//w:bookmarkStart[@w:name='Spec_Table']", namespaces=NS)
+    if len(spec_starts) != 1:
+        raise ValueError("Could not locate bookmark 'Spec_Table'")
+    old_spec_paragraph = spec_starts[0].getparent()
     for name in ("Num", "Customer", "Object", "Spec_Table"):
         remove_bookmark(document, name)
     if document.xpath(".//w:bookmarkStart[@w:name='Subject']", namespaces=NS):
@@ -2038,7 +2220,7 @@ def patch_template() -> None:
 
     parts = {
         "word/document.xml": write_xml(document),
-        "word/header1.xml": write_xml(header),
+        header_name: write_xml(header),
         "word/settings.xml": write_xml(settings),
         "word/styles.xml": write_xml(styles),
         "word/numbering.xml": write_xml(numbering),
@@ -2047,7 +2229,7 @@ def patch_template() -> None:
     }
     _set_document_title(parts)
     parts["docProps/core.xml"] = _clear_author_metadata(parts["docProps/core.xml"])
-    app_root = etree.fromstring(parts["docProps/app.xml"])
+    app_root = etree.fromstring(parts["docProps/app.xml"], XML_PARSER)
     template_property = app_root.find(f"{{{EP_NS}}}Template")
     if template_property is not None and template_property.text != TEMPLATE_DOTX.name:
         template_property.text = TEMPLATE_DOTX.name
@@ -2073,8 +2255,8 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
     unrelated worksheet as soon as a sheet is inserted, removed or reordered.
     """
     with ZipFile(WORKBOOK) as archive:
-        book = etree.fromstring(archive.read("xl/workbook.xml"))
-        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
+        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
     sheets = book.xpath(
         ".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name
@@ -2093,96 +2275,193 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
     )
 
 
+def cell_has_content(cell: etree._Element) -> bool:
+    """Whether an Excel cell holds a formula, a value or an inline string."""
+    if cell.find(X + "f") is not None:
+        return True
+    value = cell.find(X + "v")
+    if value is not None and value.text is not None:
+        return True
+    inline = cell.find(X + "is")
+    return inline is not None and "".join(inline.itertext()) != ""
+
+
 def patch_preview_sheet() -> None:
-    """Initialize the preview and keep its helper marker column hidden."""
+    """Initialize the preview and keep its helper marker column hidden.
+
+    The preview is a generated sheet, so the step owns its layout: the header
+    row, the three usage hints, the column widths with the hidden marker column
+    and the `A1:G3` dimension. It refuses to touch the sheet while anything
+    stands in `A2:F`, whatever the dimension says — and once that range is
+    verified empty it normalises the sheet whatever the dimension says, because
+    Excel keeps the old dimension and the cleared rows after the macro has run
+    and the user has cleared the preview by hand.
+    """
     part = preview_sheet_part()
     with ZipFile(WORKBOOK) as archive:
-        root = etree.fromstring(archive.read(part))
+        root = etree.fromstring(archive.read(part), XML_PARSER)
     data = root.find(X + "sheetData")
+    if data is None:
+        raise ValueError(f"The preview sheet {part} has no data")
     dimension = root.find(X + "dimension")
-    assert data is not None and dimension is not None
+    if dimension is None:
+        dimension = etree.Element(X + "dimension")
+        sheet_properties = root.find(X + "sheetPr")
+        root.insert(root.index(sheet_properties) + 1 if sheet_properties is not None else 0,
+                    dimension)
 
-    # The normal A1:G3 dimension also covers two possible preview rows. Refuse
-    # to package real data even if the worksheet dimension has not grown.
     for row in data.findall(X + "row"):
         if int(row.get("r", "0")) < 2:
             continue
         for cell in row.findall(X + "c"):
-            address = cell.get("r", "")
-            if address and address[0] in "ABCDEF" and not address[1:2].isalpha():
-                value = cell.find(X + "v")
-                inline = cell.find(X + "is")
-                if (cell.find(X + "f") is not None or (value is not None and value.text is not None)
-                        or (inline is not None and "".join(inline.itertext()))):
-                    raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
+            if PREVIEW_DATA_CELL_RE.fullmatch(cell.get("r", "")) and cell_has_content(cell):
+                raise ValueError(
+                    "The preview sheet is not empty; clear A2:F before synchronizing"
+                )
 
-    if dimension.get("ref") == "A1:G3":
-        header = root.xpath(".//x:c[@r='A1']", namespaces={"x": X_NS})
-        if header:
-            header[0].clear()
-            header[0].set("r", "A1")
-            header[0].set("t", "inlineStr")
-            header[0].append(etree.Element(X + "is"))
-            etree.SubElement(header[0][0], X + "t").text = "№ п/п"
-        columns = root.find(X + "cols")
-        if columns is not None:
-            for col in columns.findall(X + "col"):
-                if col.get("min") == "6" and col.get("max") == "6":
-                    col.set("hidden", "1")
-        replace_zip_part(WORKBOOK, {part: write_xml(root)})
-        return
+    # Rows 2 and 3 hold the hints, so they stay; every cell of the data columns
+    # below the header is gone with the check above, and a row behind them that
+    # has nothing left in it goes as well.
+    for row in list(data.findall(X + "row")):
+        number = int(row.get("r", "0"))
+        if number < 2:
+            continue
+        for cell in row.findall(X + "c"):
+            if PREVIEW_DATA_CELL_RE.fullmatch(cell.get("r", "")):
+                row.remove(cell)
+        if number >= 4 and not any(cell_has_content(cell) for cell in row.findall(X + "c")):
+            data.remove(row)
 
-    if len(data) != 1 or data[0].get("r") != "1":
-        raise ValueError("The preview sheet is not empty; refusing to erase it")
-    data.remove(data[0])
-    hints = (
-        "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
-        "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
-        "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
-    )
-    first = etree.SubElement(data, X + "row", r="1", spans="1:7")
-    for letter, value in zip(
-        "ABCDE",
-        ("№ п/п", "Наименование и техническая характеристика", "Артикул", "Ед. изм.", "Кол-во"),
-        strict=True,
-    ):
-        first.append(inline_cell(letter + "1", value))
-    first.append(inline_cell("G1", hints[0]))
-    for row_num in (2, 3):
-        row = etree.SubElement(data, X + "row", r=str(row_num), spans="7:7")
-        row.append(inline_cell(f"G{row_num}", hints[row_num - 1]))
+    header = etree.Element(X + "row", r="1", spans="1:7")
+    for letter, value in zip("ABCDE", PREVIEW_HEADERS, strict=True):
+        header.append(inline_cell(letter + "1", value))
+    header.append(inline_cell("G1", PREVIEW_HINTS[0]))
+    hints = []
+    for number, hint in zip((2, 3), PREVIEW_HINTS[1:], strict=True):
+        row = etree.Element(X + "row", r=str(number), spans="7:7")
+        row.append(inline_cell(f"G{number}", hint))
+        hints.append(row)
+    for row in (header, *hints):
+        existing = next(
+            (old for old in data.findall(X + "row") if old.get("r") == row.get("r")), None
+        )
+        if existing is None:
+            data.append(row)
+        else:
+            data.replace(existing, row)
+    data[:] = sorted(data, key=lambda row: int(row.get("r", "0")))
     dimension.set("ref", "A1:G3")
-    sheet_format = root.find(X + "sheetFormatPr")
-    assert sheet_format is not None
-    columns = etree.Element(X + "cols")
-    for col_no, width in ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78)):
-        attributes = {
-            "min": str(col_no),
-            "max": str(col_no),
-            "width": str(width),
-            "customWidth": "1",
-        }
-        if col_no == 6:
-            attributes["hidden"] = "1"
-        etree.SubElement(columns, X + "col", **attributes)
-    root.insert(root.index(sheet_format) + 1, columns)
+
+    columns = root.find(X + "cols")
+    if columns is None:
+        columns = etree.Element(X + "cols")
+        sheet_format = root.find(X + "sheetFormatPr")
+        anchor = sheet_format if sheet_format is not None else data
+        root.insert(root.index(anchor) + 1, columns)
+    for number, width in PREVIEW_COLUMNS:
+        column = next(
+            (
+                node
+                for node in columns.findall(X + "col")
+                if int(node.get("min", "0")) <= number <= int(node.get("max", "0"))
+            ),
+            None,
+        )
+        if column is None:
+            column = etree.SubElement(columns, X + "col")
+        column.set("min", str(number))
+        column.set("max", str(number))
+        column.set("width", str(width))
+        column.set("customWidth", "1")
+        if number == PREVIEW_MARKER_COLUMN:
+            column.set("hidden", "1")
+        else:
+            column.attrib.pop("hidden", None)
+    columns[:] = sorted(columns, key=lambda node: int(node.get("min", "0")))
+
     replace_zip_part(WORKBOOK, {part: write_xml(root)})
 
 
 def embed_macro() -> None:
-    source = (ROOT / "Module1.bas").read_text(encoding="utf-8").replace("\r\n", "\n")
+    """Keep the VBA project of the workbook identical to Module1.bas."""
+    source = VBA_MODULE.read_text(encoding="utf-8").replace("\r\n", "\n")
     source = source.replace("\n", "\r\n")
     with ExcelFile(WORKBOOK) as book:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
             book.set_module("Module1", source)
             book.save(allow_protected=True)
+    # Read the saved book back from disk: the in-memory state of the writer
+    # cannot vouch for what ended up in the file.
+    with ExcelFile(WORKBOOK) as book:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
             raise ValueError("Embedded VBA source does not match Module1.bas")
 
 
-if __name__ == "__main__":
+def archive_parts(path: Path) -> dict[str, bytes]:
+    """Every member of an OOXML package, by name."""
+    with ZipFile(path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def check_asset(name: str, steps: tuple) -> list[str]:
+    """Run `steps` against a temporary copy of the asset `name` names.
+
+    Returns the parts that differ from what is on disk; an empty list means the
+    asset is in sync with the sources. The real file is never written to.
+    """
+    original: Path = globals()[name]
+    with TemporaryDirectory() as tmp:
+        copy = Path(tmp) / original.name
+        shutil.copy2(original, copy)
+        globals()[name] = copy
+        try:
+            for step in steps:
+                step()
+            synced = archive_parts(copy)
+        finally:
+            globals()[name] = original
+    before = archive_parts(original)
+    return sorted(
+        part for part in set(before) | set(synced) if before.get(part) != synced.get(part)
+    )
+
+
+def check() -> dict[str, list[str]]:
+    """The assets whose content is not what the sources make of them."""
+    return {
+        asset.name: check_asset(name, steps)
+        for asset, name, steps in (
+            (TEMPLATE_DOTX, "TEMPLATE_DOTX", (patch_template,)),
+            (WORKBOOK, "WORKBOOK", (patch_preview_sheet, embed_macro, sanitize_workbook_metadata)),
+        )
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Synchronize the .dotx template, the Excel preview sheet and the embedded VBA macro."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; exit 1 when an asset on disk differs from the sources",
+    )
+    args = parser.parse_args(argv)
+    if args.check:
+        drifted = {asset: parts for asset, parts in check().items() if parts}
+        for asset, parts in drifted.items():
+            print(f"{asset} is out of sync: {', '.join(parts)}", file=sys.stderr)
+        if drifted:
+            return 1
+        print("The template and the workbook are in sync with the sources.")
+        return 0
     patch_template()
     patch_preview_sheet()
     embed_macro()
     sanitize_workbook_metadata()
     print("Updated the .dotx template, Excel preview sheet, and embedded VBA macro.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
