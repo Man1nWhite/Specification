@@ -153,6 +153,11 @@ class TKPTest(unittest.TestCase):
             original = sync_assets.TEMPLATE_DOTX
             sync_assets.TEMPLATE_DOTX = copy
             try:
+                # Snapshot the committed asset BEFORE the first run: a constant
+                # edited without re-syncing must fail here, not only on the
+                # second run (which would compare two equally stale copies).
+                with ZipFile(copy) as archive:
+                    before = {name: archive.read(name) for name in archive.namelist()}
                 sync_assets.patch_template()
                 with ZipFile(copy) as archive:
                     first = {name: archive.read(name) for name in archive.namelist()}
@@ -161,6 +166,10 @@ class TKPTest(unittest.TestCase):
                     second = {name: archive.read(name) for name in archive.namelist()}
             finally:
                 sync_assets.TEMPLATE_DOTX = original
+        self.assertEqual(sorted(before), sorted(first))
+        self.assertEqual(
+            [name for name in sorted(before) if before[name] != first[name]], []
+        )
         self.assertEqual(sorted(first), sorted(second))
         self.assertEqual(
             [name for name in sorted(first) if first[name] != second[name]], []

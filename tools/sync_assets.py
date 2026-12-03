@@ -13,11 +13,15 @@ Excel and Word are not required for this packaging step.
 
 from __future__ import annotations
 
+import argparse
 import os
 import posixpath
+import re
+import shutil
+import sys
 from copy import deepcopy
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
@@ -26,6 +30,7 @@ from pyopenvba import ExcelFile
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE_DOTX = ROOT / "ТКП_шаблон.dotx"
+MODULE_BAS = ROOT / "Module1.bas"
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 X_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -283,6 +288,11 @@ MOUNTING_NOTE = (
 # the contractor's crew are covered. The allocation is negotiated per project, so
 # it is a template parameter like the bracketed values above, not a fixed claim:
 # the sender keeps one of the two wordings and deletes the other.
+# Stable anchors of the parameter notes. The notes are located by these prefixes
+# rather than by their full text, so editing a constant rewrites the existing
+# paragraph in place instead of appending a second copy next to the old one.
+TRAVEL_NOTE_PREFIX = "Командировочные расходы:"
+PARAMS_LEGEND_ANCHOR = "Параметры шаблона:"
 TRAVEL_NOTE_MOUNTING = (
     "Командировочные расходы: [оплату командировочных расходов специалистов "
     "Исполнителя к месту выполнения монтажных работ и обратно (проезд, проживание, "
@@ -1353,6 +1363,45 @@ def add_document_blocks(body: etree._Element) -> None:
             anchor = row
 
 
+def notes_after(anchor: etree._Element, prefix: str) -> list[etree._Element]:
+    """The paragraphs starting with `prefix` in the block right after `anchor`.
+
+    The scan walks the following siblings, skips blank spacers and stops at the
+    first paragraph of other prose or at the next table, so it collects the note
+    (and any accidental duplicate of it) without reaching into the next block.
+    """
+    found: list[etree._Element] = []
+    sibling = anchor.getnext()
+    while sibling is not None and sibling.tag == W + "p":
+        text = word_text(sibling).strip()
+        if text.startswith(prefix):
+            found.append(sibling)
+        elif text:
+            break
+        sibling = sibling.getnext()
+    return found
+
+
+def sync_note_after(anchor: etree._Element, prefix: str, text: str) -> etree._Element:
+    """Keep exactly one note starting with `prefix` after `anchor`, worded `text`.
+
+    An existing note is rewritten in place when its wording drifted from the
+    constant (keeping its formatting and the yellow parameter runs); duplicate
+    copies in the same block are removed; a missing note is inserted.
+    """
+    notes = notes_after(anchor, prefix)
+    if notes:
+        note = notes[0]
+        if word_text(note).strip() != text:
+            set_paragraph_text(note, text)
+        for extra in notes[1:]:
+            extra.getparent().remove(extra)
+        return note
+    note = note_paragraph(text)
+    anchor.addnext(note)
+    return note
+
+
 def add_parameter_notes(body: etree._Element) -> None:
     """The travel expenses of the mounting and the commissioning, and the legend.
 
@@ -1360,22 +1409,16 @@ def add_parameter_notes(body: etree._Element) -> None:
     allocation is a template parameter with two wordings the sender chooses
     between, like the bracketed readiness values of Appendix 5. The legend after
     the mounting note explains what the bracketed yellow segments mean. The
-    steps are idempotent: a note already in the document is not added twice.
+    notes are located by their stable anchors, so a changed constant rewrites the
+    existing paragraph instead of appending a duplicate, and the step is
+    idempotent.
     """
     mounting_note = find_paragraph(body, MOUNTING_NOTE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_MOUNTING):
-        mounting_note.addnext(note_paragraph(TRAVEL_NOTE_MOUNTING))
-    travel = next(
-        paragraph
-        for paragraph in body.findall(W + "p")
-        if word_text(paragraph).strip() == TRAVEL_NOTE_MOUNTING
-    )
-    if not has_paragraph(body, PARAMS_LEGEND):
-        travel.addnext(note_paragraph(PARAMS_LEGEND))
+    travel = sync_note_after(mounting_note, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_MOUNTING)
+    sync_note_after(travel, PARAMS_LEGEND_ANCHOR, PARAMS_LEGEND)
 
     table = find_table(body, PNR_TABLE_ANCHOR)
-    if not has_paragraph(body, TRAVEL_NOTE_PNR):
-        table.addnext(note_paragraph(TRAVEL_NOTE_PNR))
+    sync_note_after(table, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_PNR)
 
 
 def add_mounting_scope(body: etree._Element) -> None:
@@ -1829,6 +1872,15 @@ def add_gantt(body: etree._Element) -> None:
     """
     plan = find_table(body, GANTT_ANCHOR)
 
+    # The heading and the caption of an earlier revision stand between the table
+    # of stages and the old chart. They go before the sweep below: otherwise the
+    # sweep stops at the first prose paragraph, inserts the new chart in front of
+    # the old one and leaves two charts in the document.
+    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
+    for paragraph in body.findall(W + "p"):
+        if word_text(paragraph).strip() in stale:
+            body.remove(paragraph)
+
     # Everything between the table of stages and the next block of the document
     # belongs to the chart: the chart itself, the breaks around it, the spacers.
     # All of it is rebuilt below.
@@ -1853,10 +1905,9 @@ def add_gantt(body: etree._Element) -> None:
     position += 1
     body.insert(position, section_break_paragraph(body, landscape=True))
 
-    stale = {LEGACY_GANTT_HEADING, LEGACY_GANTT_CAPTION}
-    for paragraph in body.findall(W + "p"):
-        if word_text(paragraph).strip() in stale:
-            body.remove(paragraph)
+    charts = sum(1 for table in body.findall(W + "tbl") if is_gantt_table(table))
+    if charts != 1:
+        raise ValueError(f"Expected exactly one Gantt chart after rebuild, found {charts}")
 
 
 def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
@@ -2093,69 +2144,48 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
     )
 
 
-def patch_preview_sheet() -> None:
-    """Initialize the preview and keep its helper marker column hidden."""
-    part = preview_sheet_part()
-    with ZipFile(WORKBOOK) as archive:
-        root = etree.fromstring(archive.read(part))
-    data = root.find(X + "sheetData")
-    dimension = root.find(X + "dimension")
-    assert data is not None and dimension is not None
+PREVIEW_HINTS = (
+    "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
+    "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
+    "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
+)
+PREVIEW_HEADERS = (
+    "№ п/п", "Наименование и техническая характеристика", "Артикул", "Ед. изм.", "Кол-во",
+)
+PREVIEW_COLUMN_WIDTHS = ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78))
+# A preview data cell: one of the columns A..F on a row below the header. The
+# address is matched as a whole so «AA2» or «AB12» are never mistaken for column A.
+_PREVIEW_CELL_RE = re.compile(r"^([A-F])(\d+)$")
 
-    # The normal A1:G3 dimension also covers two possible preview rows. Refuse
-    # to package real data even if the worksheet dimension has not grown.
-    for row in data.findall(X + "row"):
-        if int(row.get("r", "0")) < 2:
-            continue
-        for cell in row.findall(X + "c"):
-            address = cell.get("r", "")
-            if address and address[0] in "ABCDEF" and not address[1:2].isalpha():
-                value = cell.find(X + "v")
-                inline = cell.find(X + "is")
-                if (cell.find(X + "f") is not None or (value is not None and value.text is not None)
-                        or (inline is not None and "".join(inline.itertext()))):
-                    raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
 
-    if dimension.get("ref") == "A1:G3":
-        header = root.xpath(".//x:c[@r='A1']", namespaces={"x": X_NS})
-        if header:
-            header[0].clear()
-            header[0].set("r", "A1")
-            header[0].set("t", "inlineStr")
-            header[0].append(etree.Element(X + "is"))
-            etree.SubElement(header[0][0], X + "t").text = "№ п/п"
-        columns = root.find(X + "cols")
-        if columns is not None:
-            for col in columns.findall(X + "col"):
-                if col.get("min") == "6" and col.get("max") == "6":
-                    col.set("hidden", "1")
-        replace_zip_part(WORKBOOK, {part: write_xml(root)})
-        return
-
-    if len(data) != 1 or data[0].get("r") != "1":
-        raise ValueError("The preview sheet is not empty; refusing to erase it")
-    data.remove(data[0])
-    hints = (
-        "Alt+F8: СформироватьТКП (Word) или ОбновитьСпецификациюТКП (предпросмотр)",
-        "Сначала заполните позиции и количество на листах 1-17, Spare parts и SW(w.o.VAT).",
-        "Берутся C/D/F/G и только количество > 0; цены, итоги и работы не переносятся.",
+def _preview_cell_is_empty(cell: etree._Element) -> bool:
+    value = cell.find(X + "v")
+    inline = cell.find(X + "is")
+    return not (
+        cell.find(X + "f") is not None
+        or (value is not None and value.text is not None)
+        or (inline is not None and "".join(inline.itertext()))
     )
-    first = etree.SubElement(data, X + "row", r="1", spans="1:7")
-    for letter, value in zip(
-        "ABCDE",
-        ("№ п/п", "Наименование и техническая характеристика", "Артикул", "Ед. изм.", "Кол-во"),
-        strict=True,
-    ):
+
+
+def preview_rows() -> list[etree._Element]:
+    """The canonical header row and the two hint rows of the preview sheet."""
+    first = etree.Element(X + "row", r="1", spans="1:7")
+    for letter, value in zip("ABCDE", PREVIEW_HEADERS, strict=True):
         first.append(inline_cell(letter + "1", value))
-    first.append(inline_cell("G1", hints[0]))
+    first.append(inline_cell("G1", PREVIEW_HINTS[0]))
+    rows = [first]
     for row_num in (2, 3):
-        row = etree.SubElement(data, X + "row", r=str(row_num), spans="7:7")
-        row.append(inline_cell(f"G{row_num}", hints[row_num - 1]))
-    dimension.set("ref", "A1:G3")
-    sheet_format = root.find(X + "sheetFormatPr")
-    assert sheet_format is not None
+        row = etree.Element(X + "row", r=str(row_num), spans="7:7")
+        row.append(inline_cell(f"G{row_num}", PREVIEW_HINTS[row_num - 1]))
+        rows.append(row)
+    return rows
+
+
+def preview_columns() -> etree._Element:
+    """The canonical column widths, with the helper marker column F hidden."""
     columns = etree.Element(X + "cols")
-    for col_no, width in ((1, 7), (2, 65), (3, 27), (4, 13), (5, 12), (6, 3), (7, 78)):
+    for col_no, width in PREVIEW_COLUMN_WIDTHS:
         attributes = {
             "min": str(col_no),
             "max": str(col_no),
@@ -2165,24 +2195,145 @@ def patch_preview_sheet() -> None:
         if col_no == 6:
             attributes["hidden"] = "1"
         etree.SubElement(columns, X + "col", **attributes)
-    root.insert(root.index(sheet_format) + 1, columns)
+    return columns
+
+
+def patch_preview_sheet() -> None:
+    """Initialize the preview and keep its helper marker column hidden.
+
+    The documented workflow clears A2:F before synchronizing. Excel often keeps
+    the worksheet dimension larger than A1:G3 after that and preserves the empty
+    rows and the hint cells in G2:G3, so the sheet is normalized regardless of its
+    current dimension: once A2:F is verified empty, its stale cells and the empty
+    rows below the hints are removed and the header, hints, widths and dimension
+    are rebuilt. Real data in A2:F still refuses the build.
+    """
+    part = preview_sheet_part()
+    with ZipFile(WORKBOOK) as archive:
+        root = etree.fromstring(archive.read(part))
+    data = root.find(X + "sheetData")
+    dimension = root.find(X + "dimension")
+    assert data is not None and dimension is not None
+
+    # Refuse to package real data: no cell in A2:F* may hold a formula, a value
+    # or a non-empty inline string, whatever the worksheet dimension says.
+    for row in data.findall(X + "row"):
+        for cell in row.findall(X + "c"):
+            match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
+            if match and int(match.group(2)) >= 2 and not _preview_cell_is_empty(cell):
+                raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
+
+    # A2:F is empty. Drop its stale cells and the empty rows below the hints,
+    # keeping any non-empty row (the G hints, or anything outside the preview).
+    for row in list(data.findall(X + "row")):
+        number = int(row.get("r", "0"))
+        if number >= 2:
+            for cell in list(row.findall(X + "c")):
+                match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
+                if match and int(match.group(2)) >= 2:
+                    row.remove(cell)
+        if number >= 4 and len(row) == 0:
+            data.remove(row)
+
+    # Rebuild the header and hint rows canonically, ahead of any surviving row.
+    for row in list(data.findall(X + "row")):
+        if int(row.get("r", "0")) in (1, 2, 3):
+            data.remove(row)
+    for offset, row in enumerate(preview_rows()):
+        data.insert(offset, row)
+    dimension.set("ref", "A1:G3")
+
+    sheet_format = root.find(X + "sheetFormatPr")
+    assert sheet_format is not None
+    for old in root.findall(X + "cols"):
+        root.remove(old)
+    root.insert(root.index(sheet_format) + 1, preview_columns())
     replace_zip_part(WORKBOOK, {part: write_xml(root)})
 
 
 def embed_macro() -> None:
-    source = (ROOT / "Module1.bas").read_text(encoding="utf-8").replace("\r\n", "\n")
+    source = MODULE_BAS.read_text(encoding="utf-8").replace("\r\n", "\n")
     source = source.replace("\n", "\r\n")
+    wanted = source.replace("\r\n", "\n").rstrip()
     with ExcelFile(WORKBOOK) as book:
-        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
+        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             book.set_module("Module1", source)
             book.save(allow_protected=True)
-        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != source.replace("\r\n", "\n").rstrip():
+    # Verify against the file on disk, not the in-memory state of the writer.
+    with ExcelFile(WORKBOOK) as book:
+        if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             raise ValueError("Embedded VBA source does not match Module1.bas")
 
 
-if __name__ == "__main__":
+def _zip_snapshot(path: Path) -> dict[str, bytes]:
+    with ZipFile(path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def check_assets() -> int:
+    """Run every sync step against temporary copies and report any drift.
+
+    This is the CI guard for the committed assets: it exits 1 when the template
+    or the workbook on disk differs from what the constants and Module1.bas
+    produce, i.e. when a source was edited but `python tools/sync_assets.py` was
+    not run before committing. Nothing on disk is modified.
+    """
+    global TEMPLATE_DOTX, WORKBOOK
+    with TemporaryDirectory() as tmp:
+        template_copy = Path(tmp) / TEMPLATE_DOTX.name
+        workbook_copy = Path(tmp) / WORKBOOK.name
+        shutil.copy(TEMPLATE_DOTX, template_copy)
+        shutil.copy(WORKBOOK, workbook_copy)
+        template_before = _zip_snapshot(template_copy)
+        workbook_before = _zip_snapshot(workbook_copy)
+
+        original_template, original_workbook = TEMPLATE_DOTX, WORKBOOK
+        TEMPLATE_DOTX, WORKBOOK = template_copy, workbook_copy
+        try:
+            patch_template()
+            patch_preview_sheet()
+            embed_macro()
+            sanitize_workbook_metadata()
+        except (ValueError, OSError) as exc:
+            print(f"Sync failed on a clean copy: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            TEMPLATE_DOTX, WORKBOOK = original_template, original_workbook
+
+        template_after = _zip_snapshot(template_copy)
+        workbook_after = _zip_snapshot(workbook_copy)
+
+    drifted = False
+    for label, before, after in (
+        (TEMPLATE_DOTX.name, template_before, template_after),
+        (WORKBOOK.name, workbook_before, workbook_after),
+    ):
+        changed = [n for n in sorted(set(before) | set(after)) if before.get(n) != after.get(n)]
+        if changed:
+            drifted = True
+            print(f"{label} is out of sync; run `python tools/sync_assets.py`.", file=sys.stderr)
+            for name in changed:
+                print(f"  changed part: {name}", file=sys.stderr)
+    if drifted:
+        return 1
+    print("Assets are in sync.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Synchronize the ТКП template, workbook and VBA.")
+    parser.add_argument("--check", action="store_true",
+                        help="Verify the committed assets are in sync; exit 1 on drift (no writes).")
+    args = parser.parse_args(argv)
+    if args.check:
+        return check_assets()
     patch_template()
     patch_preview_sheet()
     embed_macro()
     sanitize_workbook_metadata()
     print("Updated the .dotx template, Excel preview sheet, and embedded VBA macro.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
