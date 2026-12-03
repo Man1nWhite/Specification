@@ -180,6 +180,65 @@ class FailLoudlyTests(unittest.TestCase):
         self.assertTrue(data.demo)
         self.assertEqual(wb["1"]["G4"].value, before)
 
+    def test_not_a_workbook_is_reported_without_a_traceback(self):
+        with TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "broken.xlsm"
+            broken.write_bytes(b"this is not a workbook")
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(broken), "-o", str(Path(tmp) / "out.docx")])
+            self.assertEqual(code, 2)
+            self.assertIn("Ошибка:", err.getvalue())
+
+    def test_output_over_an_input_is_refused(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            before = book.read_bytes()
+            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
+                generate_tkp(book, output_path=book, use_demo_if_empty=True)
+            self.assertEqual(book.read_bytes(), before)
+            template = Path(tmp) / "ТКП_шаблон.dotx"
+            shutil.copy(TEMPLATE, template)
+            before = template.read_bytes()
+            with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
+                generate_tkp(WORKBOOK, template, template, use_demo_if_empty=True)
+            self.assertEqual(template.read_bytes(), before)
+
+    def test_spec_table_replaces_only_the_bookmark_paragraph(self):
+        """The anchor paragraph holds nothing but the bookmark, and nothing else goes."""
+        from generate_tkp import open_word_template, populate_spec_table
+
+        data = read_tkp_data(WORKBOOK)
+        doc = open_word_template(TEMPLATE)
+        body = doc.element.find(f"{W}body")
+        before_bookmarks = sorted(
+            el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart")
+        )
+        before_ends = len(list(doc.element.iter(f"{W}bookmarkEnd")))
+        populate_spec_table(doc, data.sections)
+        starts = [el for el in doc.element.iter(f"{W}bookmarkStart")
+                  if el.get(f"{W}name") == "Spec_Table"]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(
+            len([el for el in doc.element.iter(f"{W}bookmarkEnd")
+                 if el.get(f"{W}id") == starts[0].get(f"{W}id")]),
+            1,
+        )
+        self.assertEqual(
+            sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart")),
+            before_bookmarks,
+        )
+        self.assertEqual(len(list(doc.element.iter(f"{W}bookmarkEnd"))), before_ends)
+        # The table sits exactly where the anchor paragraph was: right after the
+        # heading and right before the notes, with no empty paragraph between.
+        heading = next(p for p in body.findall(f"{W}p")
+                       if "Спецификация оборудования" in "".join(p.itertext()))
+        following = list(body)[list(body).index(heading) + 1:]
+        following = [el for el in following if el.tag != f"{W}bookmarkEnd"]
+        self.assertEqual(following[0].tag, f"{W}tbl")
+        self.assertIn("Примечания к Приложению", "".join(following[1].itertext()))
+
     def test_default_book_and_empty_section_numbering(self):
         with TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -29,12 +29,18 @@ Public Sub СформироватьТКП()
     Dim widths As Variant
     Dim isGroup As Boolean
     Dim number As String, subjectText As String, headers As Variant, errorText As String
+    Dim createdWord As Boolean, specReady As Boolean
 
     On Error GoTo Failed
 
+    Application.ScreenUpdating = False
     Application.Calculate
     itemCount = СобратьСпецификацию()
+    ' From here on the preview holds a complete specification: a failure further
+    ' down must not throw it away, or the user loses the data they were shown.
+    specReady = True
     If itemCount = 0 Then
+        Application.ScreenUpdating = True
         MsgBox "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО.", vbExclamation
         Exit Sub
     End If
@@ -52,11 +58,19 @@ Public Sub СформироватьТКП()
     On Error Resume Next
     Set wd = GetObject(, "Word.Application")
     On Error GoTo Failed
-    If wd Is Nothing Then Set wd = CreateObject("Word.Application")
+    If wd Is Nothing Then
+        ' Only a Word instance this macro started is the macro's to shut down.
+        Set wd = CreateObject("Word.Application")
+        createdWord = True
+    End If
     wd.Visible = True
     Set doc = wd.Documents.Add(templatePath)
+    ПроверитьЗакладки doc
 
     Set info = НайтиЛист("Наценки-Скидки")
+    If info Is Nothing Then
+        Err.Raise vbObjectError + 1005, "СформироватьТКП", "Не найден лист 'Наценки-Скидки'."
+    End If
     number = НомерПредложения(ЧистыйТекст(info.Range("C2").Value2))
     doc.Bookmarks("Num").Range.Text = number
     doc.Bookmarks("Customer").Range.Text = ЧистыйТекст(info.Range("C3").Value2)
@@ -68,6 +82,9 @@ Public Sub СформироватьТКП()
     doc.Bookmarks("HeaderNum").Range.Text = number
 
     Set spec = НайтиЛист("Спец_ТКП")
+    If spec Is Nothing Then
+        Err.Raise vbObjectError + 1006, "СформироватьТКП", "Не найден лист 'Спец_ТКП'."
+    End If
     lastRow = spec.Cells(spec.Rows.Count, "A").End(xlUp).Row
     Set specRange = doc.Bookmarks("Spec_Table").Range
     If specRange.Tables.Count > 0 Then
@@ -106,6 +123,13 @@ Public Sub СформироватьТКП()
     tbl.Range.Font.Name = "Arial"
     tbl.Range.Font.Size = 12
     tbl.Range.Cells.VerticalAlignment = 1 ' wdCellAlignVerticalCenter
+    ' Even spacing inside every cell and centred rows, as the Python engine
+    ' writes them, so a document built by either engine looks the same.
+    tbl.Rows.Alignment = 1 ' wdAlignRowCenter
+    For r = 1 To tbl.Rows.Count
+        tbl.Rows(r).Range.ParagraphFormat.SpaceBefore = 1
+        tbl.Rows(r).Range.ParagraphFormat.SpaceAfter = 1
+    Next r
 
     tbl.Rows(1).HeadingFormat = True
     tbl.Rows(2).HeadingFormat = True
@@ -131,10 +155,47 @@ Failed:
     errorText = Err.Description
     On Error Resume Next
     If Not doc Is Nothing Then doc.Close False
-    ОчиститьПредпросмотр
+    If createdWord And Not wd Is Nothing Then wd.Quit
+    ' Only a preview whose rebuild failed is cleared: a complete specification
+    ' stays where the user can see it.
+    If Not specReady Then ОчиститьПредпросмотр
+    Application.ScreenUpdating = True
     On Error GoTo 0
     MsgBox "Не удалось сформировать ТКП: " & errorText, vbExclamation
 End Sub
+
+Private Sub ПроверитьЗакладки(ByVal doc As Object)
+    ' The template is the only source of the bookmarks the macro writes into,
+    ' so every one of them is checked before anything is written. HeaderNum
+    ' lives in a running header, which doc.Bookmarks does not list: it is
+    ' searched for in every story of the document instead.
+    Dim required As Variant, name As Variant, missing As String
+    required = Array("Num", "Customer", "Object", "Spec_Table")
+    For Each name In required
+        If Not doc.Bookmarks.Exists(CStr(name)) Then
+            missing = missing & IIf(Len(missing) > 0, ", ", "") & CStr(name)
+        End If
+    Next name
+    If Not ЕстьЗакладкаВКолонтитуле(doc, "HeaderNum") Then
+        missing = missing & IIf(Len(missing) > 0, ", ", "") & "HeaderNum"
+    End If
+    If Len(missing) > 0 Then
+        Err.Raise vbObjectError + 1007, "СформироватьТКП", _
+                  "В шаблоне нет закладок: " & missing & "."
+    End If
+End Sub
+
+Private Function ЕстьЗакладкаВКолонтитуле(ByVal doc As Object, ByVal name As String) As Boolean
+    Dim section As Object, header As Object
+    For Each section In doc.Sections
+        For Each header In section.Headers
+            If header.Exists And header.Range.Bookmarks.Exists(name) Then
+                ЕстьЗакладкаВКолонтитуле = True
+                Exit Function
+            End If
+        Next header
+    Next section
+End Function
 
 Private Sub ОчиститьПредпросмотр()
     Dim dst As Worksheet, lastRow As Long
@@ -432,11 +493,60 @@ Private Function НомерПредложения(ByVal value As String) As Stri
 End Function
 
 Private Function ЧистыйТекст(ByVal value As Variant) As String
+    ' The same normalisation as clean_text() in generate_tkp.py: line breaks and
+    ' tabs become spaces, and both ends lose ordinary and non-breaking spaces.
     If IsError(value) Or IsNull(value) Or IsEmpty(value) Then Exit Function
     If VarType(value) = vbBoolean Then Exit Function ' A boolean carries no specification text.
-    ЧистыйТекст = Trim$(Replace(Replace(Replace(Replace(CStr(value), _
-                   vbCrLf, " "), vbCr, " "), vbLf, " "), vbTab, " "))
+    ЧистыйТекст = ОбрезатьПробелы(ЗаменитьПереводы(ТекстЗначения(value)))
     If ЭтоОшибкаExcel(ЧистыйТекст) Then ЧистыйТекст = ""
+End Function
+
+Private Function ТекстЗначения(ByVal value As Variant) As String
+    ' CStr() would follow the Windows locale for the decimal sign and switch to
+    ' scientific notation for tiny numbers, so numbers are formatted here
+    ' instead: 15 significant digits without an exponent, as the Python engine.
+    Dim text As String, point As String
+    If VarType(value) = vbDouble Or VarType(value) = vbSingle Or _
+       VarType(value) = vbCurrency Or VarType(value) = vbDecimal Then
+        If CDbl(value) = 0 Then
+            text = "0"
+        Else
+            point = Mid$(Format$(0.5, "0.0"), 2, 1)
+            text = Replace$(Format$(CDbl(value), "0." & String$(14, "#")), point, ".")
+            Do While Right$(text, 1) = "0"
+                text = Left$(text, Len(text) - 1)
+            Loop
+            If Right$(text, 1) = "." Then text = Left$(text, Len(text) - 1)
+        End If
+    Else
+        text = CStr(value)
+    End If
+    ТекстЗначения = text
+End Function
+
+Private Function ЗаменитьПереводы(ByVal text As String) As String
+    ЗаменитьПереводы = Replace(Replace(Replace(Replace(text, _
+                       vbCrLf, " "), vbCr, " "), vbLf, " "), vbTab, " ")
+End Function
+
+Private Function ОбрезатьПробелы(ByVal text As String) As String
+    ' Trim() leaves a non-breaking space alone, and a pasted description can
+    ' begin or end with one: both kinds of space are stripped here.
+    Do While Len(text) > 0
+        If Left$(text, 1) = " " Or Left$(text, 1) = Chr$(160) Then
+            text = Mid$(text, 2)
+        Else
+            Exit Do
+        End If
+    Loop
+    Do While Len(text) > 0
+        If Right$(text, 1) = " " Or Right$(text, 1) = Chr$(160) Then
+            text = Left$(text, Len(text) - 1)
+        Else
+            Exit Do
+        End If
+    Loop
+    ОбрезатьПробелы = text
 End Function
 
 Private Function ЭтоОшибкаExcel(ByVal value As String) As Boolean

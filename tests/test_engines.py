@@ -14,7 +14,9 @@ from generate_tkp import (
     WorkbookError,
     _eval_cell,
     build_preview_rows,
+    clean_text,
     demo_cells,
+    format_number,
     format_qty,
     generate_tkp,
     populate_demo_workbook,
@@ -118,6 +120,31 @@ class EngineTests(unittest.TestCase):
         app = ExcelApplication.open(WORKBOOK)
         for value in (1, 2.5, 0.3, 1 / 3, 1.0000005, 1.0000015, 1234567.5, 10000000.5):
             self.assertEqual(app.run("ТекстКоличества", value), format_qty(value))
+
+    def test_clean_text_in_both_engines(self):
+        """Both engines normalise a cell the same way, whatever the locale."""
+        app = ExcelApplication.open(WORKBOOK)
+        for value in (
+            2.5, 3, 1e-07, 4e-07, 1.2345678901234567, -0.5,
+            "  Модуль  ", "\u00a0Модуль\u00a0", "Мод\u00a0уль", "a\tb", "a\nb", "", "\u00a0",
+            1234567.5, 100, 0.000123, "-0",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value))
+
+    def test_proposal_number_in_both_engines(self):
+        app = ExcelApplication.open(WORKBOOK)
+        for value in ("104/1 от 16.10.2026", "№ 5", "", "  7 ", "№", "№  8"):
+            with self.subTest(value=value):
+                self.assertEqual(app.run("НомерПредложения", value), format_number(value))
+
+    def test_nbsp_edges_of_a_description_do_not_reach_the_preview(self):
+        vba, python, data = rows_in_both(
+            [("1", "C4", "\u00a0Модуль\u00a0"), ("1", "D4", "art"), ("1", "G4", 1)]
+        )
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        self.assertEqual(python[-1][1], "Модуль")
 
     def test_word_quantity_uses_decimal_comma(self):
         wb = openpyxl.load_workbook(WORKBOOK)
