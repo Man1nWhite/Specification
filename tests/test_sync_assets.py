@@ -628,11 +628,21 @@ class FontPolicyTests(unittest.TestCase):
 
 
 class CheckModeTests(unittest.TestCase):
-    def _run(self) -> tuple[int, str]:
+    def _run(self, *argv: str) -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = sync_assets.main(["--check"])
+            code = sync_assets.main(["--check", *argv])
         return code, err.getvalue()
+
+    def test_each_asset_can_be_checked_on_its_own(self):
+        for flag in ("--only-template", "--only-workbook"):
+            code, err = self._run(flag)
+            self.assertEqual(code, 0, err)
+
+    def test_the_two_only_flags_exclude_each_other(self):
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+            sync_assets.main(["--check", "--only-template", "--only-workbook"])
+        self.assertEqual(caught.exception.code, 2)
 
     def test_synchronised_repository_passes(self):
         code, err = self._run()

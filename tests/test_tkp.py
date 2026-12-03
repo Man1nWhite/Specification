@@ -24,6 +24,13 @@ from generate_tkp import (
     generate_tkp,
     read_tkp_data,
 )
+from tests._helpers import (
+    element_text,
+    find_table,
+    normalise_preview_rows,
+    rows_of,
+    run_both_engines,
+)
 from tools import sync_assets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,55 +40,16 @@ W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W}
 
 
-def normalise_preview_rows(rows):
-    """Normalise preview rows from either engine so they can be compared.
-
-    Excel returns every number as a float, so an integral quantity comes back as
-    2.0 where the Python generator builds 2. Collapsing integral floats keeps the
-    comparison faithful, unlike an int() cast, which would silently turn 2.9 into
-    2 and hide a real difference between the engines.
-    """
-    normalised = []
-    for num, description, article, unit, qty, marker in rows:
-        if isinstance(qty, float) and qty.is_integer():
-            qty = int(qty)
-        normalised.append((num, description, article or "", unit, qty, marker))
-    return normalised
-
-
 def read_part(name: str):
     """Parse one part of the shipped template."""
     with ZipFile(TEMPLATE) as archive:
         return etree.fromstring(archive.read(name))
 
 
-def element_text(element) -> str:
-    return "".join(t.text or "" for t in element.iter(f"{{{W}}}t"))
-
-
 def template_body():
     body = read_part("word/document.xml").find(f"{{{W}}}body")
     assert body is not None
     return body
-
-
-def rows_of(table) -> list[list[str]]:
-    """The cell texts of every row; a merged row yields a single cell."""
-    return [
-        [
-            " ".join("".join(p.itertext()) for p in cell.findall(f"{{{W}}}p")).strip()
-            for cell in row.findall(f"{{{W}}}tc")
-        ]
-        for row in table.findall(f"{{{W}}}tr")
-    ]
-
-
-def find_table(body, needle: str):
-    """The table under `body` whose text mentions `needle`."""
-    for table in body.findall(f"{{{W}}}tbl"):
-        if needle in element_text(table):
-            return table
-    raise AssertionError(f"No table contains {needle!r}")
 
 
 class TKPTest(unittest.TestCase):
@@ -830,8 +798,14 @@ class TKPTest(unittest.TestCase):
         assert body is not None
         tables = body.findall(f"{{{W}}}tbl")
 
-        def table_rows(index: int) -> list[list[str]]:
-            return rows_of(tables[index])
+        def table_rows(table) -> list[list[str]]:
+            return rows_of(table)
+
+        documents_table = find_table(body, "Акты скрытых работ")
+        mount_table = find_table(body, "Монтаж ЛВС и АРМ")
+        commissioning_table = find_table(body, "Интеграция с верхним уровнем")
+        appendices_table = find_table(body, "Перечень сигналов АСУ ТП")
+        self.assertEqual(len(tables), 9)
 
         # Приложение 4 hands the documentation over in four blocks: РКД, ЭД,
         # executive documentation and protocols, and acts. Each shaded group row
@@ -839,7 +813,7 @@ class TKPTest(unittest.TestCase):
         # documents run 1..21 through the blocks. The act of the commissioning
         # stage used to close the list: it is not documentation, and Appendix 8
         # tracks it with the stage «Пусконаладочные работы» instead.
-        documents = table_rows(2)
+        documents = table_rows(documents_table)
         self.assertEqual(
             [row[-1] if len(row) > 1 else row[0] for row in documents],
             [
@@ -883,23 +857,23 @@ class TKPTest(unittest.TestCase):
         group_rows = [row for row in documents if len(row) == 1]
         self.assertEqual(len(group_rows), 4)
         self.assertEqual(
-            len([row for row in tables[2].findall(f"{{{W}}}tr")][1:]), 25
+            len(documents_table.findall(f"{{{W}}}tr")[1:]), 25
         )
         numbers = [
             row.find(f".//{{{W}}}numPr/{{{W}}}numId")
-            for row in tables[2].findall(f"{{{W}}}tr")[1:]
+            for row in documents_table.findall(f"{{{W}}}tr")[1:]
         ]
         numbered = [node for node in numbers if node is not None]
         self.assertEqual(len(numbered), 21)
         self.assertNotIn(
-            "Акт выполненных пусконаладочных работ", element_text(tables[2])
+            "Акт выполненных пусконаладочных работ", element_text(documents_table)
         )
         self.assertNotIn(
-            "Оформляется на этапе выполнения монтажных работ", element_text(tables[2])
+            "Оформляется на этапе выполнения монтажных работ", element_text(documents_table)
         )
         # Приложение 5: unloading, mounting, marking, power, earthing, cabling.
         self.assertEqual(
-            [row[-1] for row in table_rows(3)],
+            [row[-1] for row in table_rows(mount_table)],
             [
                 "Наименование работ",
                 "Разгрузка оборудования и перемещение к месту установки",
@@ -915,14 +889,14 @@ class TKPTest(unittest.TestCase):
         )
         # Приложение 6: integration with the upper level comes before the
         # comprehensive test.
-        works = [r[1] for r in table_rows(4)]
+        works = [r[1] for r in table_rows(commissioning_table)]
         self.assertLess(
             works.index("Интеграция с верхним уровнем"), works.index("Комплексное опробование")
         )
         self.assertIn("Настройка контроллеров ПТК", works)
         # Приложение 4 is listed under the new name, and the reference pages at
         # the end are listed as the appendices 9 and 10 they now are.
-        appendix_list = table_rows(1)
+        appendix_list = table_rows(appendices_table)
         listed = [" ".join(row).strip() for row in appendix_list]
         self.assertEqual(
             listed[1:],
@@ -942,7 +916,7 @@ class TKPTest(unittest.TestCase):
         # Every entry keeps the automatic number of the appendix it names.
         numbers = [
             row.find(f".//{{{W}}}numPr/{{{W}}}numId").get(f"{{{W}}}val")
-            for row in tables[1].findall(f"{{{W}}}tr")[1:]
+            for row in appendices_table.findall(f"{{{W}}}tr")[1:]
         ]
         self.assertEqual(numbers, ["25"] * 10)
         # The document is a technical and commercial proposal, in the title and
@@ -1222,27 +1196,12 @@ class TKPTest(unittest.TestCase):
         C/D/G columns. Neither engine writes to disk: pyopenvba interprets the VBA
         in memory and openpyxl only mutates the loaded workbook.
         """
-        app = ExcelApplication.open(WORKBOOK)
+        cells = []
         for sheet, row, description, article, qty in edits:
-            source = app.sheet(sheet)
-            source.set_value(f"C{row}", description)
-            source.set_value(f"D{row}", article)
-            source.set_value(f"G{row}", qty)
-        app.run("ОбновитьСпецификациюТКП")
-        preview = app.sheet("Спец_ТКП")
-        values = [
-            tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-            for row in range(2, last_row)
-        ]
-        vba_rows = normalise_preview_rows([v for v in values if v[1] is not None])
-
-        wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
-        for sheet, row, description, article, qty in edits:
-            ws = wb[sheet]
-            ws[f"C{row}"] = description
-            ws[f"D{row}"] = article
-            ws[f"G{row}"] = qty
-        py_rows = normalise_preview_rows(build_preview_rows(read_tkp_data(wb).sections))
+            cells.extend(
+                ((sheet, f"C{row}", description), (sheet, f"D{row}", article), (sheet, f"G{row}", qty))
+            )
+        vba_rows, py_rows, _ = run_both_engines(cells)
         return vba_rows, py_rows
 
     def test_total_and_margin_rows_are_skipped_in_both_engines(self):
@@ -1340,7 +1299,11 @@ class TKPTest(unittest.TestCase):
 
             doc = docx.Document(str(out_path))
             self.assertGreaterEqual(len(doc.tables), 3)
-            spec_tbl = doc.tables[2]
+            spec_tbl = next(
+                table
+                for table in doc.tables
+                if table.rows[0].cells[0].text.strip() == "№ п/п"
+            )
             self.assertEqual(
                 [c.text.strip() for c in spec_tbl.rows[0].cells],
                 [

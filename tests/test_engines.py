@@ -1,19 +1,16 @@
 """Differential coverage for the VBA and Python specification engines."""
 
 import unittest
-import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import docx
-import openpyxl
 from pyopenvba.apps.excel import ExcelApplication
 
 from generate_tkp import (
     UNRESOLVED,
     WorkbookError,
     _eval_cell,
-    build_preview_rows,
     clean_text,
     demo_cells,
     format_number,
@@ -22,43 +19,16 @@ from generate_tkp import (
     populate_demo_workbook,
     read_tkp_data,
 )
+from tests._helpers import WORKBOOK as SHIPPED_WORKBOOK
+from tests._helpers import load_workbook_quiet, run_both_engines, workbook_pair
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
+WORKBOOK = SHIPPED_WORKBOOK
 
 
 def rows_in_both(cells, *, keep_formulas=False):
-    """The preview of both engines for `cells` written into the shipped workbook.
-
-    Text is written as text in both engines. A value that opens with "=" is
-    text as well, unless `keep_formulas` leaves it as a formula: the Python
-    engine then has no saved result to read and has to resolve it or say so.
-    """
-    app = ExcelApplication.open(WORKBOOK)
-    wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
-    for sheet, ref, value in cells:
-        formula = keep_formulas and isinstance(value, str) and value.startswith("=")
-        if isinstance(value, str) and not formula:
-            app.sheet(sheet).sheet.vba_get("Range", [ref]).vba_set("NumberFormat", "@")
-        app.sheet(sheet).set_value(ref, value)
-        wb[sheet][ref] = value
-        if isinstance(value, str) and value.startswith("=") and not formula:
-            wb[sheet][ref].data_type = "s"
-    app.run("ОбновитьСпецификациюТКП")
-    preview = app.sheet("Спец_ТКП")
-    vba = []
-    for row in range(2, 1000):
-        values = tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-        if values[0] is None:
-            break
-        vba.append(values)
-    data = read_tkp_data(wb)
-    python = build_preview_rows(data.sections)
-
-    def normalise(rows):
-        return [(a, b, c or "", d, q, mark) for a, b, c, d, q, mark in rows]
-
-    return normalise(vba), normalise(python), data
+    """Both engines' preview of `cells`; see tests._helpers.run_both_engines."""
+    return run_both_engines(cells, keep_formulas=keep_formulas)
 
 
 class EngineTests(unittest.TestCase):
@@ -104,7 +74,7 @@ class EngineTests(unittest.TestCase):
 
     def test_unknown_caption_clears_vba_preview_and_rejects_python(self):
         app = ExcelApplication.open(WORKBOOK)
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         cells = [("1", "C4", "first"), ("1", "D4", "A"), ("1", "G4", 2),
                  ("1", "B18", "Спецификация оборудования 3-х поставшиков")]
         for sheet, ref, value in cells:
@@ -147,7 +117,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(python[-1][1], "Модуль")
 
     def test_word_quantity_uses_decimal_comma(self):
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         populate_demo_workbook(wb)
         wb["1"]["G4"] = 2.5
         with TemporaryDirectory() as tmp:
@@ -168,11 +138,7 @@ class SparePartsRollupTests(unittest.TestCase):
 
     @staticmethod
     def _workbooks():
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-            formulas = openpyxl.load_workbook(WORKBOOK, data_only=False)
-            values = openpyxl.load_workbook(WORKBOOK, data_only=True)
-        return values, formulas
+        return workbook_pair()
 
     @staticmethod
     def _fill(wb, criterion, rows, row=3):
@@ -264,25 +230,25 @@ class SparePartsRollupTests(unittest.TestCase):
 
     def test_evaluator_agrees_with_excel_on_plain_articles(self):
         rows = [("1", 4, "ART-X", 5)]
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", rows), 1)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", [("1", 4, "ART-X", 10)]), 1)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", [("1", 4, "ART-X", 11)]), 2)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", [("1", 4, "ART-X", 0)]), 0)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", [("1", 4, "OTHER", 5)]), 0)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", []), 0)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", rows), 1)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 10)]), 1)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 11)]), 2)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X", 0)]), 0)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "OTHER", 5)]), 0)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", []), 0)
         # Case-insensitive, and the quantities of every cabinet sheet add up.
         self.assertEqual(
-            self._rollup(openpyxl.load_workbook(WORKBOOK), "art-x", [("1", 4, "ART-X", 3), ("2", 4, "ART-X", 7)]),
+            self._rollup(load_workbook_quiet(WORKBOOK), "art-x", [("1", 4, "ART-X", 3), ("2", 4, "ART-X", 7)]),
             1,
         )
         # An article with a line break is still compared verbatim.
         self.assertEqual(
-            self._rollup(openpyxl.load_workbook(WORKBOOK), "A\nB", [("1", 4, "A\nB", 5)]), 1
+            self._rollup(load_workbook_quiet(WORKBOOK), "A\nB", [("1", 4, "A\nB", 5)]), 1
         )
         # The decimal sum of 0.2 + 0.2 + 0.2 + 9.4 is exactly 10.
         self.assertEqual(
             self._rollup(
-                openpyxl.load_workbook(WORKBOOK),
+                load_workbook_quiet(WORKBOOK),
                 "ART-X",
                 [("1", 4, "ART-X", 0.2), ("1", 5, "ART-X", 0.2), ("2", 4, "ART-X", 0.2), ("3", 4, "ART-X", 9.4)],
             ),
@@ -292,7 +258,7 @@ class SparePartsRollupTests(unittest.TestCase):
         # point adds up to 10.000000000000002.
         self.assertEqual(
             self._rollup(
-                openpyxl.load_workbook(WORKBOOK),
+                load_workbook_quiet(WORKBOOK),
                 "ART-X",
                 [
                     ("1", 4, "ART-X", 1.1), ("1", 5, "ART-X", 1.3), ("1", 6, "ART-X", 3.4),
@@ -304,15 +270,15 @@ class SparePartsRollupTests(unittest.TestCase):
         # Excel reads the result of =0.1+0.2 as 0.3, not as 0.30000000000000004.
         self.assertEqual(
             self._rollup(
-                openpyxl.load_workbook(WORKBOOK),
+                load_workbook_quiet(WORKBOOK),
                 "ART-X",
                 [("1", 4, "ART-X", 9.7), ("2", 4, "ART-X", 0.1 + 0.2)],
             ),
             1,
         )
         # A trailing space on either side is a different article.
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X", [("1", 4, "ART-X ", 5)]), 0)
-        self.assertEqual(self._rollup(openpyxl.load_workbook(WORKBOOK), "ART-X ", [("1", 4, "ART-X", 5)]), 0)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X", [("1", 4, "ART-X ", 5)]), 0)
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "ART-X ", [("1", 4, "ART-X", 5)]), 0)
 
     def test_wildcard_operator_and_numeric_criteria_are_left_to_excel(self):
         """What Excel makes of a criterion that is not plain text."""
