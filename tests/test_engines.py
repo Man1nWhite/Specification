@@ -2,7 +2,6 @@
 
 import shutil
 import unittest
-import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,7 +11,6 @@ from pyopenvba.apps.excel import ExcelApplication
 
 from generate_tkp import (
     WorkbookError,
-    build_preview_rows,
     clean_text,
     demo_cells,
     format_number,
@@ -21,42 +19,21 @@ from generate_tkp import (
     populate_demo_workbook,
     read_tkp_data,
 )
-
-ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
+from tests._helpers import WORKBOOK, load_workbook_quiet, run_both_engines
 
 
-def rows_in_both(cells):
-    app = ExcelApplication.open(WORKBOOK)
-    wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
+def cells_map(cells):
+    """Turn a (sheet, ref, value) list into the sheet -> {ref: value} mapping."""
+    mapping = {}
     for sheet, ref, value in cells:
-        if isinstance(value, str):
-            app.sheet(sheet).sheet.vba_get("Range", [ref]).vba_set("NumberFormat", "@")
-        app.sheet(sheet).set_value(ref, value)
-        wb[sheet][ref] = value
-        if isinstance(value, str) and value.startswith("="):
-            wb[sheet][ref].data_type = "s"
-    app.run("ОбновитьСпецификациюТКП")
-    preview = app.sheet("Спец_ТКП")
-    vba = []
-    for row in range(2, 1000):
-        values = tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-        if values[0] is None:
-            break
-        vba.append(values)
-    data = read_tkp_data(wb)
-    python = build_preview_rows(data.sections)
-
-    def normalise(rows):
-        return [(a, b, c or "", d, q, mark) for a, b, c, d, q, mark in rows]
-
-    return normalise(vba), normalise(python), data
+        mapping.setdefault(sheet, {})[ref] = value
+    return mapping
 
 
 class EngineTests(unittest.TestCase):
     def test_complete_demo(self):
         cells = [cell for cell in demo_cells() if cell[0] != "Наценки-Скидки"]
-        vba, python, data = rows_in_both(cells)
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
         self.assertEqual(data.total_items, 16)
         self.assertEqual(vba, python)
@@ -72,7 +49,7 @@ class EngineTests(unittest.TestCase):
             ("1", "C25", "Third"), ("1", "D25", "C"), ("1", "G25", 3),
             ("1", "C59", "Fourth"), ("1", "D59", "D"), ("1", "G59", 4),
         ]
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual([r[1] for r in python if r[5] == "H"], [
             "Шкафное оборудование ПТК (шкаф 1)", "Оборудование ПТК (шкаф 1)",
@@ -88,7 +65,7 @@ class EngineTests(unittest.TestCase):
             article = articles[(row - 20) % len(articles)]
             cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article),
                           ("1", f"G{row}", value)])
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual([r[4] for r in python if r[5] == "I"], [3.5, 3.5, 4, 0.5])
         self.assertEqual([r[2] for r in python if r[5] == "I"],
@@ -96,7 +73,7 @@ class EngineTests(unittest.TestCase):
 
     def test_unknown_caption_clears_vba_preview_and_rejects_python(self):
         app = ExcelApplication.open(WORKBOOK)
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         cells = [("1", "C4", "first"), ("1", "D4", "A"), ("1", "G4", 2),
                  ("1", "B18", "Спецификация оборудования 3-х поставшиков")]
         for sheet, ref, value in cells:
@@ -114,13 +91,15 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(app.run("ТекстКоличества", value), format_qty(value))
 
     def test_word_quantity_uses_decimal_comma(self):
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         populate_demo_workbook(wb)
         wb["1"]["G4"] = 2.5
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "result.docx"
             generate_tkp(wb, output_path=output)
-            table = docx.Document(output).tables[2]
+            doc = docx.Document(output)
+            table = next(t for t in doc.tables
+                         if "Наименование и техническая характеристика" in t.rows[0].cells[1].text)
             row = next(r for r in table.rows if r.cells[2].text.strip() == "АРКС400-ДВ-32")
             self.assertEqual(row.cells[4].text.strip(), "2,5")
 
@@ -152,7 +131,7 @@ class EngineTests(unittest.TestCase):
             ("3", "D3", article), ("3", "G3", 4),
             ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
         ]
-        vba, python, data = rows_in_both(cells)
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
         self.assertEqual(vba, python)
         self.assertEqual(self._zip_item_qty(python, article), 2)
@@ -164,7 +143,7 @@ class EngineTests(unittest.TestCase):
         cells = [("Spare parts", "D3", article), ("Spare parts", "F3", "шт.")]
         for row, qty in zip(range(3, 7), (0.2, 0.2, 0.2, 9.4), strict=True):
             cells += [("1", f"D{row}", article), ("1", f"G{row}", qty)]
-        vba, python, data = rows_in_both(cells)
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
         self.assertEqual(vba, python)
         self.assertEqual(self._zip_item_qty(python, article), 1)
@@ -182,7 +161,7 @@ class EngineTests(unittest.TestCase):
             ("1", "D4", article), ("1", "G4", 10),
             ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
         ]
-        vba, python, data = rows_in_both(cells)
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
         self.assertEqual(vba, python)
         self.assertEqual(self._zip_item_qty(python, article), 1)
@@ -211,7 +190,7 @@ class EngineTests(unittest.TestCase):
             ("1", "C4", "Tiny"), ("1", "D4", "TINY-1"), ("1", "G4", 0.0000001),
             ("1", "C5", "Normal"), ("1", "D5", "OK-1"), ("1", "G5", 2),
         ]
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertNotIn("TINY-1", [r[2] for r in python])
         self.assertIn("OK-1", [r[2] for r in python])
@@ -224,7 +203,7 @@ class EngineTests(unittest.TestCase):
             ("1", "C5", "0"), ("1", "D5", ""), ("1", "G5", 4),
             ("1", "C6", "Real"), ("1", "D6", "R-1"), ("1", "G6", 1),
         ]
-        vba, python, _ = rows_in_both(cells)
+        vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual([r[1] for r in python if r[5] == "I"], ["Real"])
         # Exactly one section heading (for the real item), no empty heading.
@@ -259,27 +238,9 @@ class EngineTests(unittest.TestCase):
             wb.save(book)
             wb.close()
 
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-                formulas = openpyxl.load_workbook(book, data_only=False)
-            python = build_preview_rows(read_tkp_data(formulas).sections)
-            formulas.close()
+            vba, python, _ = run_both_engines(book=book, last_row=30)
 
-            app = ExcelApplication.open(book)
-            app.run("ОбновитьСпецификациюТКП")
-            preview = app.sheet("Спец_ТКП")
-            vba = []
-            for r in range(2, 30):
-                values = tuple(preview.value(f"{letter}{r}") for letter in "ABCDEF")
-                if values[0] is None:
-                    break
-                vba.append(values)
-
-        def normalise(rows):
-            return [(a, b, c or "", d, int(q) if isinstance(q, float) and q.is_integer() else q, m)
-                    for a, b, c, d, q, m in rows]
-
-        self.assertEqual(normalise(vba), normalise(python))
+        self.assertEqual(vba, python)
         self.assertEqual([r[1] for r in python if r[5] == "H"], [
             "Программное обеспечение",
             "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",

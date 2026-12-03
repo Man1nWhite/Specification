@@ -24,29 +24,18 @@ from generate_tkp import (
     generate_tkp,
     read_tkp_data,
 )
+from tests._helpers import (
+    WORKBOOK,
+    load_workbook_quiet,
+    normalise_preview_rows,
+    run_both_engines,
+)
 from tools import sync_assets
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE = ROOT / "ТКП_шаблон.dotx"
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W}
-
-
-def normalise_preview_rows(rows):
-    """Normalise preview rows from either engine so they can be compared.
-
-    Excel returns every number as a float, so an integral quantity comes back as
-    2.0 where the Python generator builds 2. Collapsing integral floats keeps the
-    comparison faithful, unlike an int() cast, which would silently turn 2.9 into
-    2 and hide a real difference between the engines.
-    """
-    normalised = []
-    for num, description, article, unit, qty, marker in rows:
-        if isinstance(qty, float) and qty.is_integer():
-            qty = int(qty)
-        normalised.append((num, description, article or "", unit, qty, marker))
-    return normalised
 
 
 def read_part(name: str):
@@ -726,6 +715,21 @@ class TKPTest(unittest.TestCase):
             )
         used = {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}pStyle")}
         used |= {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}rStyle")}
+        used |= {style.get(f"{{{W}}}val") for style in document.iter(f"{{{W}}}tblStyle")}
+        # Close through basedOn/link so indirectly-used styles are checked too.
+        by_id = {s.get(f"{{{W}}}styleId"): s for s in styles.findall(f"{{{W}}}style")}
+        pending = list(used)
+        while pending:
+            style = by_id.get(pending.pop())
+            if style is None:
+                continue
+            for tag in ("basedOn", "link"):
+                ref = style.find(f"{{{W}}}{tag}")
+                if ref is not None:
+                    parent = ref.get(f"{{{W}}}val")
+                    if parent and parent not in used:
+                        used.add(parent)
+                        pending.append(parent)
         for style in styles.findall(f"{{{W}}}style"):
             if style.get(f"{{{W}}}styleId") not in used:
                 continue
@@ -734,7 +738,7 @@ class TKPTest(unittest.TestCase):
                 for tag in ("sz", "szCs")
                 for size in style.iter(f"{{{W}}}{tag}")
             }
-            self.assertEqual(own & {"20"}, set(), style.get(f"{{{W}}}styleId"))
+            self.assertEqual(own & {"20", "22"}, set(), style.get(f"{{{W}}}styleId"))
 
     def test_running_header_takes_the_number_from_the_first_page(self):
         """The running head repeats the «Номер» row of the first page."""
@@ -795,10 +799,15 @@ class TKPTest(unittest.TestCase):
             header = etree.fromstring(archive.read("word/header1.xml"))
         body = document.find(f"{{{W}}}body")
         assert body is not None
-        tables = body.findall(f"{{{W}}}tbl")
+        # Locate each table by its content, not its position, so inserting a new
+        # table earlier in the document does not shift every assertion.
+        docs_tbl = find_table(body, "РКД — рабочая конструкторская документация")
+        mounting_tbl = find_table(body, "Разгрузка оборудования")
+        pnr_tbl = find_table(body, "Интеграция с верхним уровнем")
+        appendix_tbl = find_table(body, "Перечень передаваемой документации")
 
-        def table_rows(index: int) -> list[list[str]]:
-            return rows_of(tables[index])
+        def table_rows(table) -> list[list[str]]:
+            return rows_of(table)
 
         # Приложение 4 hands the documentation over in four blocks: РКД, ЭД,
         # executive documentation and protocols, and acts. Each shaded group row
@@ -806,7 +815,7 @@ class TKPTest(unittest.TestCase):
         # documents run 1..21 through the blocks. The act of the commissioning
         # stage used to close the list: it is not documentation, and Appendix 8
         # tracks it with the stage «Пусконаладочные работы» instead.
-        documents = table_rows(2)
+        documents = table_rows(docs_tbl)
         self.assertEqual(
             [row[-1] if len(row) > 1 else row[0] for row in documents],
             [
@@ -850,23 +859,23 @@ class TKPTest(unittest.TestCase):
         group_rows = [row for row in documents if len(row) == 1]
         self.assertEqual(len(group_rows), 4)
         self.assertEqual(
-            len([row for row in tables[2].findall(f"{{{W}}}tr")][1:]), 25
+            len([row for row in docs_tbl.findall(f"{{{W}}}tr")][1:]), 25
         )
         numbers = [
             row.find(f".//{{{W}}}numPr/{{{W}}}numId")
-            for row in tables[2].findall(f"{{{W}}}tr")[1:]
+            for row in docs_tbl.findall(f"{{{W}}}tr")[1:]
         ]
         numbered = [node for node in numbers if node is not None]
         self.assertEqual(len(numbered), 21)
         self.assertNotIn(
-            "Акт выполненных пусконаладочных работ", element_text(tables[2])
+            "Акт выполненных пусконаладочных работ", element_text(docs_tbl)
         )
         self.assertNotIn(
-            "Оформляется на этапе выполнения монтажных работ", element_text(tables[2])
+            "Оформляется на этапе выполнения монтажных работ", element_text(docs_tbl)
         )
         # Приложение 5: unloading, mounting, marking, power, earthing, cabling.
         self.assertEqual(
-            [row[-1] for row in table_rows(3)],
+            [row[-1] for row in table_rows(mounting_tbl)],
             [
                 "Наименование работ",
                 "Разгрузка оборудования и перемещение к месту установки",
@@ -882,14 +891,14 @@ class TKPTest(unittest.TestCase):
         )
         # Приложение 6: integration with the upper level comes before the
         # comprehensive test.
-        works = [r[1] for r in table_rows(4)]
+        works = [r[1] for r in table_rows(pnr_tbl)]
         self.assertLess(
             works.index("Интеграция с верхним уровнем"), works.index("Комплексное опробование")
         )
         self.assertIn("Настройка контроллеров ПТК", works)
         # Приложение 4 is listed under the new name, and the reference pages at
         # the end are listed as the appendices 9 and 10 they now are.
-        appendix_list = table_rows(1)
+        appendix_list = table_rows(appendix_tbl)
         listed = [" ".join(row).strip() for row in appendix_list]
         self.assertEqual(
             listed[1:],
@@ -909,7 +918,7 @@ class TKPTest(unittest.TestCase):
         # Every entry keeps the automatic number of the appendix it names.
         numbers = [
             row.find(f".//{{{W}}}numPr/{{{W}}}numId").get(f"{{{W}}}val")
-            for row in tables[1].findall(f"{{{W}}}tr")[1:]
+            for row in appendix_tbl.findall(f"{{{W}}}tr")[1:]
         ]
         self.assertEqual(numbers, ["25"] * 10)
         # The document is a technical and commercial proposal, in the title and
@@ -1093,7 +1102,7 @@ class TKPTest(unittest.TestCase):
     def test_preview_has_only_the_standard_specification_columns(self):
         # Read the sheet by name: "xl/worksheets/sheet26.xml" would silently point
         # at an unrelated worksheet after any insert, removal or reordering.
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         self.assertIn("Спец_ТКП", wb.sheetnames)
         preview = wb["Спец_ТКП"]
         self.assertEqual(preview["A1"].value, "№ п/п")
@@ -1161,7 +1170,7 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(preview.value("A14"), None)
 
         # Verify Python generator produces the exact same rows on the same input data
-        wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
+        wb = load_workbook_quiet(WORKBOOK)
         for sheet, row, description, article, qty in rows:
             ws = wb[sheet]
             if description is not None:
@@ -1182,36 +1191,6 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(preview.value("A2"), None)
         self.assertEqual(preview.value("B13"), None)
 
-    def _run_both(self, edits, last_row=14):
-        """Apply `edits` to both engines and return their normalised preview rows.
-
-        Each edit is (sheet, row, description, article, quantity) written into the
-        C/D/G columns. Neither engine writes to disk: pyopenvba interprets the VBA
-        in memory and openpyxl only mutates the loaded workbook.
-        """
-        app = ExcelApplication.open(WORKBOOK)
-        for sheet, row, description, article, qty in edits:
-            source = app.sheet(sheet)
-            source.set_value(f"C{row}", description)
-            source.set_value(f"D{row}", article)
-            source.set_value(f"G{row}", qty)
-        app.run("ОбновитьСпецификациюТКП")
-        preview = app.sheet("Спец_ТКП")
-        values = [
-            tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-            for row in range(2, last_row)
-        ]
-        vba_rows = normalise_preview_rows([v for v in values if v[1] is not None])
-
-        wb = openpyxl.load_workbook(WORKBOOK, data_only=False)
-        for sheet, row, description, article, qty in edits:
-            ws = wb[sheet]
-            ws[f"C{row}"] = description
-            ws[f"D{row}"] = article
-            ws[f"G{row}"] = qty
-        py_rows = normalise_preview_rows(build_preview_rows(read_tkp_data(wb).sections))
-        return vba_rows, py_rows
-
     def test_total_and_margin_rows_are_skipped_in_both_engines(self):
         """«Итого»/«МАРЖА» in the description column must never reach Appendix 3.
 
@@ -1220,8 +1199,8 @@ class TKPTest(unittest.TestCase):
         """
         # A total ends its block, so the ordinary positions are placed before it,
         # matching the real sheet layout (rows 3-9, then «Итого…» on row 10).
-        vba_rows, py_rows = self._run_both(
-            [
+        vba_rows, py_rows, _ = run_both_engines(
+            edits=[
                 ("1", 4, "Модуль ввода", "ART-1", 2),
                 ("1", 5, "Обычная позиция", "ART-2", 3),
                 ("1", 6, "Итого по шкафу", "ART-TOTAL", 5),
@@ -1242,8 +1221,8 @@ class TKPTest(unittest.TestCase):
         Regression (H2): clean_text() blanked every value beginning with "#", so
         an article such as "#A-100" was silently dropped from the specification.
         """
-        vba_rows, py_rows = self._run_both(
-            [
+        vba_rows, py_rows, _ = run_both_engines(
+            edits=[
                 ("1", 4, "Контроллер", "#A-100", 3),
                 ("1", 5, "#1 Модуль", "ART-1", 2),
                 ("1", 6, "Позиция", "ART-2", 4),
@@ -1306,8 +1285,10 @@ class TKPTest(unittest.TestCase):
             self.assertEqual(data.total_items, 16)
 
             doc = docx.Document(str(out_path))
-            self.assertGreaterEqual(len(doc.tables), 3)
-            spec_tbl = doc.tables[2]
+            spec_tbl = next(
+                t for t in doc.tables
+                if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
             self.assertEqual(
                 [c.text.strip() for c in spec_tbl.rows[0].cells],
                 [

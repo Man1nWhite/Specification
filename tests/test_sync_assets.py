@@ -6,23 +6,28 @@ They build throwaway copies of the shipped assets; nothing here writes to the
 committed files.
 """
 
+import contextlib
+import io
 import shutil
 import unittest
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import openpyxl
 from lxml import etree
 
+from tools import ooxml_utils as ox
 from tools import sync_assets as sa
+from tools import template_content as tc
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "Gen_TKP.xlsm"
 TEMPLATE = ROOT / "ТКП_шаблон.dotx"
-W = sa.W
-NS = sa.NS
+W = ox.W
+NS = ox.NS
 
 
 def body_text(body) -> str:
@@ -30,17 +35,17 @@ def body_text(body) -> str:
 
 
 def paragraph_texts(body) -> list[str]:
-    return [sa.word_text(p).strip() for p in body.findall(f"{W}p")]
+    return [ox.word_text(p).strip() for p in body.findall(f"{W}p")]
 
 
 def gantt_tables(body) -> list:
-    return [t for t in body.findall(f"{W}tbl") if sa.is_gantt_table(t)]
+    return [t for t in body.findall(f"{W}tbl") if ox.is_gantt_table(t)]
 
 
 def set_paragraph(body, needle: str, new_text: str):
     """Rewrite the first body paragraph whose text starts with `needle`."""
-    paragraph = sa.find_paragraph(body, needle)
-    sa.set_paragraph_text(paragraph, new_text)
+    paragraph = ox.find_paragraph(body, needle)
+    ox.set_paragraph_text(paragraph, new_text)
     return paragraph
 
 
@@ -59,8 +64,8 @@ class SyncAssetsTest(unittest.TestCase):
             document = etree.fromstring(parts["word/document.xml"])
             body = document.find(f"{W}body")
             transform(body, document)
-            parts["word/document.xml"] = sa.write_xml(document)
-            sa.replace_zip_part(copy, parts)
+            parts["word/document.xml"] = ox.write_xml(document)
+            ox.replace_zip_part(copy, parts)
         original = sa.TEMPLATE_DOTX
         sa.TEMPLATE_DOTX = copy
         try:
@@ -79,11 +84,11 @@ class SyncAssetsTest(unittest.TestCase):
         and the document ended up with two charts.
         """
         def make_legacy(body, document):
-            plan = sa.find_table(body, sa.GANTT_ANCHOR)
-            old_chart = next(t for t in body.findall(f"{W}tbl") if sa.is_gantt_table(t))
-            stale_chart = sa.drop_para_ids(deepcopy(old_chart))
-            heading = sa.paragraph_text_of(sa.find_paragraph(body, "Календарный план"), sa.LEGACY_GANTT_HEADING)
-            caption = sa.note_paragraph(sa.LEGACY_GANTT_CAPTION)
+            plan = ox.find_table(body, tc.GANTT_ANCHOR)
+            old_chart = next(t for t in body.findall(f"{W}tbl") if ox.is_gantt_table(t))
+            stale_chart = ox.drop_para_ids(deepcopy(old_chart))
+            heading = ox.paragraph_text_of(ox.find_paragraph(body, "Календарный план"), tc.LEGACY_GANTT_HEADING)
+            caption = ox.note_paragraph(tc.LEGACY_GANTT_CAPTION)
             plan.addnext(stale_chart)
             plan.addnext(caption)
             plan.addnext(heading)
@@ -93,45 +98,45 @@ class SyncAssetsTest(unittest.TestCase):
         body = document.find(f"{W}body")
         self.assertEqual(len(gantt_tables(body)), 1)
         texts = paragraph_texts(body)
-        self.assertNotIn(sa.LEGACY_GANTT_HEADING, texts)
-        self.assertNotIn(sa.LEGACY_GANTT_CAPTION, texts)
+        self.assertNotIn(tc.LEGACY_GANTT_HEADING, texts)
+        self.assertNotIn(tc.LEGACY_GANTT_CAPTION, texts)
         # The single chart is fenced by the portrait/landscape section breaks.
-        plan = sa.find_table(body, sa.GANTT_ANCHOR)
+        plan = ox.find_table(body, tc.GANTT_ANCHOR)
         chart = gantt_tables(body)[0]
         self.assertEqual(body.index(plan) + 2, body.index(chart))
         opening = body[body.index(plan) + 1]
         closing = body[body.index(chart) + 1]
         self.assertIsNotNone(opening.find(f"{W}pPr/{W}sectPr"))
         self.assertIsNotNone(closing.find(f"{W}pPr/{W}sectPr"))
-        self.assertFalse(sa.is_landscape(opening.find(f"{W}pPr/{W}sectPr")))
-        self.assertTrue(sa.is_landscape(closing.find(f"{W}pPr/{W}sectPr")))
+        self.assertFalse(ox.is_landscape(opening.find(f"{W}pPr/{W}sectPr")))
+        self.assertTrue(ox.is_landscape(closing.find(f"{W}pPr/{W}sectPr")))
 
     # ------------------------------------------------------------------ #2
     def test_parameter_notes_are_rewritten_in_place_not_duplicated(self):
         """Edited travel notes and legend are brought back to the constants once."""
         def make_legacy(body, document):
-            set_paragraph(body, sa.TRAVEL_NOTE_PREFIX, "Командировочные расходы: [старая формулировка монтажа].")
+            set_paragraph(body, tc.TRAVEL_NOTE_PREFIX, "Командировочные расходы: [старая формулировка монтажа].")
             # A second, accidental copy right after the first one.
-            mounting = sa.find_paragraph(body, sa.MOUNTING_NOTE_ANCHOR)
-            travel = sa.notes_after(mounting, sa.TRAVEL_NOTE_PREFIX)[0]
-            travel.addnext(sa.note_paragraph("Командировочные расходы: [дубликат]."))
-            set_paragraph(body, sa.PARAMS_LEGEND_ANCHOR, "Параметры шаблона: старая легенда.")
-            pnr_table = sa.find_table(body, sa.PNR_TABLE_ANCHOR)
-            pnr_note = sa.notes_after(pnr_table, sa.TRAVEL_NOTE_PREFIX)[0]
-            sa.set_paragraph_text(pnr_note, "Командировочные расходы: [старая формулировка ПНР].")
+            mounting = ox.find_paragraph(body, tc.MOUNTING_NOTE_ANCHOR)
+            travel = ox.notes_after(mounting, tc.TRAVEL_NOTE_PREFIX)[0]
+            travel.addnext(ox.note_paragraph("Командировочные расходы: [дубликат]."))
+            set_paragraph(body, tc.PARAMS_LEGEND_ANCHOR, "Параметры шаблона: старая легенда.")
+            pnr_table = ox.find_table(body, tc.PNR_TABLE_ANCHOR)
+            pnr_note = ox.notes_after(pnr_table, tc.TRAVEL_NOTE_PREFIX)[0]
+            ox.set_paragraph_text(pnr_note, "Командировочные расходы: [старая формулировка ПНР].")
 
         with TemporaryDirectory() as tmp:
             document = self.patch_copy(tmp, make_legacy)
         body = document.find(f"{W}body")
         texts = paragraph_texts(body)
-        self.assertEqual(texts.count(sa.TRAVEL_NOTE_MOUNTING), 1)
-        self.assertEqual(texts.count(sa.TRAVEL_NOTE_PNR), 1)
-        self.assertEqual(texts.count(sa.PARAMS_LEGEND), 1)
+        self.assertEqual(texts.count(tc.TRAVEL_NOTE_MOUNTING), 1)
+        self.assertEqual(texts.count(tc.TRAVEL_NOTE_PNR), 1)
+        self.assertEqual(texts.count(tc.PARAMS_LEGEND), 1)
         self.assertNotIn("Командировочные расходы: [дубликат].", texts)
         self.assertNotIn("Командировочные расходы: [старая формулировка монтажа].", texts)
         # The yellow parameter runs survive the in-place rewrite.
-        for constant in (sa.TRAVEL_NOTE_MOUNTING, sa.TRAVEL_NOTE_PNR):
-            paragraph = next(p for p in body.findall(f"{W}p") if sa.word_text(p).strip() == constant)
+        for constant in (tc.TRAVEL_NOTE_MOUNTING, tc.TRAVEL_NOTE_PNR):
+            paragraph = next(p for p in body.findall(f"{W}p") if ox.word_text(p).strip() == constant)
             yellow = [h for h in paragraph.iter(f"{W}highlight") if h.get(f"{W}val") == "yellow"]
             self.assertTrue(yellow, constant)
 
@@ -140,46 +145,46 @@ class SyncAssetsTest(unittest.TestCase):
         """A template of the previous revision is brought to the current content."""
         def make_legacy(body, document):
             # Page-two headings of the earlier revision.
-            set_paragraph(body, sa.BASIS_HEADING, sa.LEGACY_NOTE_HEADING)
-            set_paragraph(body, sa.EXCLUSIONS_HEADING, sa.LEGACY_EXCLUSIONS_HEADING)
+            set_paragraph(body, tc.BASIS_HEADING, tc.LEGACY_NOTE_HEADING)
+            set_paragraph(body, tc.EXCLUSIONS_HEADING, tc.LEGACY_EXCLUSIONS_HEADING)
             # The legacy introduction was a plain paragraph (not a bullet).
-            sa.find_paragraph(body, sa.LEGACY_EXCLUSIONS_HEADING).addnext(
-                sa.note_paragraph("В объём и стоимость настоящего предложения не входят:"))
+            ox.find_paragraph(body, tc.LEGACY_EXCLUSIONS_HEADING).addnext(
+                ox.note_paragraph("В объём и стоимость настоящего предложения не входят:"))
             # A «Обязательства Заказчика» block that the review cut.
-            warranty = sa.find_paragraph(body, "Гарантийные обязательства:")
-            duties = sa.paragraph_text_of(sa.find_paragraph(body, sa.LEGACY_EXCLUSIONS_HEADING),
-                                          sa.LEGACY_DUTIES_HEADING, bold=True)
+            warranty = ox.find_paragraph(body, "Гарантийные обязательства:")
+            duties = ox.paragraph_text_of(ox.find_paragraph(body, tc.LEGACY_EXCLUSIONS_HEADING),
+                                          tc.LEGACY_DUTIES_HEADING, bold=True)
             warranty.addprevious(duties)
-            item = sa.bullet_paragraph("подготовить площадку к монтажу;")
+            item = ox.bullet_paragraph("подготовить площадку к монтажу;")
             duties.addnext(item)
-            item2 = sa.bullet_paragraph("обеспечить доступ персонала.")
+            item2 = ox.bullet_paragraph("обеспечить доступ персонала.")
             item.addnext(item2)
             # The site-readiness heading the review removed.
-            intro = sa.find_paragraph(body, sa.SITE_READINESS_INTRO)
-            intro.addprevious(sa.paragraph_text_of(intro, sa.LEGACY_SITE_READINESS_HEADING, bold=True))
+            intro = ox.find_paragraph(body, tc.SITE_READINESS_INTRO)
+            intro.addprevious(ox.paragraph_text_of(intro, tc.LEGACY_SITE_READINESS_HEADING, bold=True))
             # The legacy Gantt heading, caption and old chart.
-            plan = sa.find_table(body, sa.GANTT_ANCHOR)
-            old_chart = next(t for t in body.findall(f"{W}tbl") if sa.is_gantt_table(t))
-            stale_chart = sa.drop_para_ids(deepcopy(old_chart))
-            heading = sa.note_paragraph(sa.LEGACY_GANTT_HEADING)
-            caption = sa.note_paragraph(sa.LEGACY_GANTT_CAPTION)
+            plan = ox.find_table(body, tc.GANTT_ANCHOR)
+            old_chart = next(t for t in body.findall(f"{W}tbl") if ox.is_gantt_table(t))
+            stale_chart = ox.drop_para_ids(deepcopy(old_chart))
+            heading = ox.note_paragraph(tc.LEGACY_GANTT_HEADING)
+            caption = ox.note_paragraph(tc.LEGACY_GANTT_CAPTION)
             plan.addnext(stale_chart)
             plan.addnext(caption)
             plan.addnext(heading)
             # The reference pages listed as an unnumbered information group.
-            appendix_list = sa.find_table(body, sa.APPENDIX_LIST_ANCHOR)
+            appendix_list = ox.find_table(body, tc.APPENDIX_LIST_ANCHOR)
             rows = appendix_list.findall(f"{W}tr")
             for row in rows:
-                if sa.row_label(row) in {title for title, _ in sa.REFERENCE_APPENDICES}:
+                if ox.row_label(row) in {title for title, _ in tc.REFERENCE_APPENDICES}:
                     appendix_list.remove(row)
             example = appendix_list.findall(f"{W}tr")[-1]
-            group = sa.item_row(example, sa.LEGACY_INFORMATION_GROUP)
+            group = ox.item_row(example, tc.LEGACY_INFORMATION_GROUP)
             appendix_list.append(group)
             # An old stage name in the parameters table.
-            parameters = sa.find_table(body, sa.DURATION_ANCHOR)
+            parameters = ox.find_table(body, tc.DURATION_ANCHOR)
             for paragraph in parameters.iter(f"{W}p"):
-                if sa.word_text(paragraph).strip() == "Пусконаладочные работы":
-                    sa.set_paragraph_text(paragraph, "Наладка ПТК и комплексная наладка системы")
+                if ox.word_text(paragraph).strip() == "Пусконаладочные работы":
+                    ox.set_paragraph_text(paragraph, "Наладка ПТК и комплексная наладка системы")
                     break
 
         with TemporaryDirectory() as tmp:
@@ -189,25 +194,25 @@ class SyncAssetsTest(unittest.TestCase):
         text = body_text(body)
         # No legacy heading survives as a paragraph of its own.
         for legacy in (
-            sa.LEGACY_NOTE_HEADING, sa.LEGACY_EXCLUSIONS_HEADING, sa.LEGACY_DUTIES_HEADING,
-            sa.LEGACY_SITE_READINESS_HEADING, sa.LEGACY_GANTT_HEADING, sa.LEGACY_GANTT_CAPTION,
+            tc.LEGACY_NOTE_HEADING, tc.LEGACY_EXCLUSIONS_HEADING, tc.LEGACY_DUTIES_HEADING,
+            tc.LEGACY_SITE_READINESS_HEADING, tc.LEGACY_GANTT_HEADING, tc.LEGACY_GANTT_CAPTION,
         ):
             self.assertNotIn(legacy, texts, legacy)
-        self.assertNotIn(sa.LEGACY_INFORMATION_GROUP, text)
+        self.assertNotIn(tc.LEGACY_INFORMATION_GROUP, text)
         self.assertNotIn("Наладка ПТК и комплексная наладка", text)
         self.assertNotIn("В объём и стоимость настоящего предложения не входят:", texts)
         # The current headings are back, exactly once.
-        self.assertEqual(texts.count(sa.BASIS_HEADING), 1)
-        self.assertEqual(texts.count(sa.EXCLUSIONS_HEADING), 1)
+        self.assertEqual(texts.count(tc.BASIS_HEADING), 1)
+        self.assertEqual(texts.count(tc.EXCLUSIONS_HEADING), 1)
         # One chart, one of each parameter note.
         self.assertEqual(len(gantt_tables(body)), 1)
-        self.assertEqual(texts.count(sa.TRAVEL_NOTE_MOUNTING), 1)
-        self.assertEqual(texts.count(sa.TRAVEL_NOTE_PNR), 1)
-        self.assertEqual(texts.count(sa.PARAMS_LEGEND), 1)
+        self.assertEqual(texts.count(tc.TRAVEL_NOTE_MOUNTING), 1)
+        self.assertEqual(texts.count(tc.TRAVEL_NOTE_PNR), 1)
+        self.assertEqual(texts.count(tc.PARAMS_LEGEND), 1)
         # The reference appendices are listed and numbered again.
-        appendix_list = sa.find_table(body, sa.APPENDIX_LIST_ANCHOR)
-        labels = [sa.row_label(row) for row in appendix_list.findall(f"{W}tr")]
-        for title, _ in sa.REFERENCE_APPENDICES:
+        appendix_list = ox.find_table(body, tc.APPENDIX_LIST_ANCHOR)
+        labels = [ox.row_label(row) for row in appendix_list.findall(f"{W}tr")]
+        for title, _ in tc.REFERENCE_APPENDICES:
             self.assertIn(title, labels)
         # Bookmarks stay unique and paired after the migration.
         starts = [s.get(f"{W}id") for s in document.iter(f"{W}bookmarkStart")]
@@ -218,24 +223,24 @@ class SyncAssetsTest(unittest.TestCase):
     # ------------------------------------------------------------------ #11 split_parameters
     def test_split_parameters_plain_and_marked_segments(self):
         self.assertEqual(
-            sa.split_parameters("сети ~220 В (1ф) и [~380 В (3ф)] частотой 50 Гц"),
+            ox.split_parameters("сети ~220 В (1ф) и [~380 В (3ф)] частотой 50 Гц"),
             [("сети ~220 В (1ф) и ", False), ("[~380 В (3ф)]", True), (" частотой 50 Гц", False)],
         )
         self.assertEqual(
-            sa.split_parameters("[a] и [b]"),
+            ox.split_parameters("[a] и [b]"),
             [("[a]", True), (" и ", False), ("[b]", True)],
         )
-        self.assertEqual(sa.split_parameters("без параметров"), [("без параметров", False)])
-        self.assertEqual(sa.split_parameters(""), [])
+        self.assertEqual(ox.split_parameters("без параметров"), [("без параметров", False)])
+        self.assertEqual(ox.split_parameters(""), [])
 
     def test_split_parameters_rejects_nested_brackets(self):
         with self.assertRaises(ValueError):
-            sa.split_parameters("[a [b]]")
+            ox.split_parameters("[a [b]]")
 
     def test_split_parameters_rejects_unbalanced_brackets(self):
         for broken in ("[a", "a]", "текст [не закрыт"):
             with self.assertRaises(ValueError):
-                sa.split_parameters(broken)
+                ox.split_parameters(broken)
 
     # ------------------------------------------------------------------ #3 / #11
     def test_preview_normalizes_after_clearing_a2f(self):
@@ -262,25 +267,25 @@ class SyncAssetsTest(unittest.TestCase):
                 part = sa.preview_sheet_part()
                 with ZipFile(book) as archive:
                     root = etree.fromstring(archive.read(part))
-                self.assertNotEqual(root.find(f"{sa.X}dimension").get("ref"), "A1:G3")
+                self.assertNotEqual(root.find(f"{ox.X}dimension").get("ref"), "A1:G3")
                 sa.patch_preview_sheet()
                 with ZipFile(book) as archive:
                     root = etree.fromstring(archive.read(part))
             finally:
                 sa.WORKBOOK = original
 
-        self.assertEqual(root.find(f"{sa.X}dimension").get("ref"), "A1:G3")
-        data = root.find(f"{sa.X}sheetData")
-        for row in data.findall(f"{sa.X}row"):
-            for cell in row.findall(f"{sa.X}c"):
-                match = sa._PREVIEW_CELL_RE.match(cell.get("r", ""))
+        self.assertEqual(root.find(f"{ox.X}dimension").get("ref"), "A1:G3")
+        data = root.find(f"{ox.X}sheetData")
+        for row in data.findall(f"{ox.X}row"):
+            for cell in row.findall(f"{ox.X}c"):
+                match = tc._PREVIEW_CELL_RE.match(cell.get("r", ""))
                 if match and int(match.group(2)) >= 2:
                     self.fail(f"preview cell {cell.get('r')} survived the clear")
-        cols = root.find(f"{sa.X}cols")
-        hidden = [c for c in cols.findall(f"{sa.X}col") if c.get("min") == "6"]
+        cols = root.find(f"{ox.X}cols")
+        hidden = [c for c in cols.findall(f"{ox.X}col") if c.get("min") == "6"]
         self.assertEqual(hidden[0].get("hidden"), "1")
         # The hints in G1:G3 are preserved.
-        hints = [c for c in data.iter(f"{sa.X}c") if c.get("r") in ("G1", "G2", "G3")]
+        hints = [c for c in data.iter(f"{ox.X}c") if c.get("r") in ("G1", "G2", "G3")]
         self.assertEqual(len(hints), 3)
 
     def test_preview_refuses_real_data(self):
@@ -311,7 +316,7 @@ class SyncAssetsTest(unittest.TestCase):
                 parts = {name: archive.read(name) for name in archive.namelist()}
             doc = parts["word/document.xml"].decode("utf-8")
             parts["word/document.xml"] = doc.replace("24 месяца", "25 месяца", 1).encode("utf-8")
-            sa.replace_zip_part(copy, parts)
+            ox.replace_zip_part(copy, parts)
             original = sa.TEMPLATE_DOTX
             sa.TEMPLATE_DOTX = copy
             try:
@@ -330,6 +335,154 @@ class SyncAssetsTest(unittest.TestCase):
                 self.assertEqual(sa.check_assets(), 1)
             finally:
                 sa.MODULE_BAS = original
+
+
+class OoxmlHelperTests(unittest.TestCase):
+    """Unit tests for the low-level OOXML helpers (roadmap #8)."""
+
+    def test_replace_zip_part_adds_a_new_member(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.zip"
+            with ZipFile(path, "w") as z:
+                z.writestr("a.xml", "<a/>")
+            ox.replace_zip_part(path, {"b.xml": b"<b/>"})
+            with ZipFile(path) as z:
+                self.assertEqual(z.read("a.xml"), b"<a/>")
+                self.assertEqual(z.read("b.xml"), b"<b/>")
+
+    def test_replace_zip_part_removes_a_member(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.zip"
+            with ZipFile(path, "w") as z:
+                z.writestr("a.xml", "<a/>")
+                z.writestr("b.xml", "<b/>")
+            ox.replace_zip_part(path, {"a.xml": b"<a2/>"}, remove_members={"b.xml"})
+            with ZipFile(path) as z:
+                self.assertEqual(z.read("a.xml"), b"<a2/>")
+                self.assertNotIn("b.xml", z.namelist())
+
+    def test_set_page_orientation_builds_a4_without_pg_sz(self):
+        sectPr = etree.Element(f"{W}sectPr")
+        ox.set_page_orientation(sectPr, landscape=True)
+        page = sectPr.find(f"{W}pgSz")
+        self.assertEqual(page.get(f"{W}w"), "16838")
+        self.assertEqual(page.get(f"{W}h"), "11906")
+        self.assertEqual(page.get(f"{W}orient"), "landscape")
+
+    def test_section_break_drops_title_pg_and_page_numbers(self):
+        body = etree.Element(f"{W}body")
+        sectPr = etree.SubElement(body, f"{W}sectPr")
+        etree.SubElement(sectPr, f"{W}titlePg")
+        pgnum = etree.SubElement(sectPr, f"{W}pgNumType")
+        pgnum.set(f"{W}start", "1")
+        paragraph = ox.section_break_paragraph(body, landscape=True)
+        clone = paragraph.find(f"{W}pPr/{W}sectPr")
+        self.assertIsNone(clone.find(f"{W}titlePg"))
+        self.assertIsNone(clone.find(f"{W}pgNumType"))
+        # The original section keeps its own settings.
+        self.assertIsNotNone(sectPr.find(f"{W}titlePg"))
+
+    def test_reword_opening_spans_runs_and_keeps_trailing(self):
+        body = etree.Element(f"{W}body")
+        p = etree.SubElement(body, f"{W}p")
+        run = etree.SubElement(p, f"{W}r")
+        t = etree.SubElement(run, f"{W}t")
+        t.text = "Настоящее "
+        run2 = etree.SubElement(p, f"{W}r")
+        t2 = etree.SubElement(run2, f"{W}t")
+        t2.text = "предложение описывает"
+        run3 = etree.SubElement(p, f"{W}r")
+        t3 = etree.SubElement(run3, f"{W}t")
+        t3.text = " решение"
+        t3.set(ox.XML_SPACE, "preserve")
+        ox.reword_opening(body, "Настоящее предложение", "Данное предложение")
+        self.assertEqual(ox.word_text(p), "Данное предложение описывает решение")
+        self.assertEqual(t3.get(ox.XML_SPACE), "preserve")
+
+    def test_font_policy_reaches_indirect_parents(self):
+        styles = etree.Element(f"{W}styles")
+
+        def style(style_id, size, based_on=None):
+            s = etree.SubElement(styles, f"{W}style")
+            s.set(f"{W}styleId", style_id)
+            if based_on:
+                b = etree.SubElement(s, f"{W}basedOn")
+                b.set(f"{W}val", based_on)
+            rpr = etree.SubElement(s, f"{W}rPr")
+            sz = etree.SubElement(rpr, f"{W}sz")
+            sz.set(f"{W}val", size)
+            return s
+
+        style("Child", "24", based_on="Parent")
+        parent = style("Parent", "22")
+        document = etree.Element(f"{W}document")
+        p = etree.SubElement(document, f"{W}p")
+        ppr = etree.SubElement(p, f"{W}pPr")
+        pstyle = etree.SubElement(ppr, f"{W}pStyle")
+        pstyle.set(f"{W}val", "Child")
+        numbering = etree.Element(f"{W}numbering")
+        tc.apply_font_policy(document, styles, numbering)
+        self.assertEqual(parent.find(f"{W}rPr/{W}sz").get(f"{W}val"), "24")
+
+    def test_mounting_scope_keeps_labels_aligned_when_anchor_is_absent(self):
+        body = etree.Element(f"{W}body")
+        tbl = etree.SubElement(body, f"{W}tbl")
+        header = etree.SubElement(tbl, f"{W}tr")
+        htc = etree.SubElement(header, f"{W}tc")
+        hp = etree.SubElement(htc, f"{W}p")
+        hr = etree.SubElement(hp, f"{W}r")
+        ht = etree.SubElement(hr, f"{W}t")
+        ht.text = "Anchor"
+        row = etree.SubElement(tbl, f"{W}tr")
+        cell = etree.SubElement(row, f"{W}tc")
+        p = etree.SubElement(cell, f"{W}p")
+        r = etree.SubElement(p, f"{W}r")
+        t = etree.SubElement(r, f"{W}t")
+        t.text = "Existing work"
+        note = etree.SubElement(body, f"{W}p")
+        nr = etree.SubElement(note, f"{W}r")
+        nt = etree.SubElement(nr, f"{W}t")
+        nt.text = tc.MOUNTING_NOTE
+        with patch.object(tc, "MOUNTING_ANCHOR", "Anchor"), \
+             patch.object(tc, "MOUNTING_FIRST_WORK", "First work"), \
+             patch.object(tc, "MOUNTING_EXTRA_WORKS", ("Extra work",)), \
+             patch.object(tc, "MOUNTING_NOTE", tc.MOUNTING_NOTE):
+            tc.add_mounting_scope(body)
+        labels = [ox.row_label(tr) for tr in tbl.findall(f"{W}tr")]
+        self.assertIn("First work", labels)
+        self.assertIn("Extra work", labels)
+
+
+class CliScopeTests(unittest.TestCase):
+    """The --only-template / --only-workbook flags narrow what main() writes."""
+
+    def _run_scoped(self, flag):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / TEMPLATE.name
+            book = Path(tmp) / WORKBOOK.name
+            shutil.copy(TEMPLATE, template)
+            shutil.copy(WORKBOOK, book)
+            before_template = sa._zip_snapshot(template)
+            before_book = sa._zip_snapshot(book)
+            orig_template, orig_book = sa.TEMPLATE_DOTX, sa.WORKBOOK
+            sa.TEMPLATE_DOTX, sa.WORKBOOK = template, book
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = sa.main([flag])
+            finally:
+                sa.TEMPLATE_DOTX, sa.WORKBOOK = orig_template, orig_book
+            self.assertEqual(code, 0)
+            return before_template, before_book, sa._zip_snapshot(template), sa._zip_snapshot(book)
+
+    def test_only_template_leaves_workbook_untouched(self):
+        bt, bb, at, ab = self._run_scoped("--only-template")
+        self.assertEqual(bb, ab)  # workbook byte-for-byte unchanged
+        self.assertEqual(bt, at)  # template already in sync, stays in sync
+
+    def test_only_workbook_leaves_template_untouched(self):
+        bt, bb, at, ab = self._run_scoped("--only-workbook")
+        self.assertEqual(bt, at)  # template byte-for-byte unchanged
+        self.assertEqual(bb, ab)  # workbook already in sync, stays in sync
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from generate_tkp import (
     read_tkp_data,
     update_preview_sheet,
 )
+from tests._helpers import load_workbook_quiet
 from tools import sync_assets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,7 +175,7 @@ class FailLoudlyTests(unittest.TestCase):
                 self.assertEqual(headers(src), headers(dst))
 
     def test_demo_does_not_mutate_workbook(self):
-        wb = openpyxl.load_workbook(WORKBOOK)
+        wb = load_workbook_quiet(WORKBOOK)
         before = wb["1"]["G4"].value
         with TemporaryDirectory() as tmp:
             data = generate_tkp(wb, output_path=Path(tmp) / "out.docx", use_demo_if_empty=True)
@@ -317,7 +318,9 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("1!G5", err.getvalue())
             self.assertTrue(out.exists())
-            table = docx.Document(out).tables[2]
+            doc = docx.Document(out)
+            table = next(t for t in doc.tables
+                         if "Наименование и техническая характеристика" in t.rows[0].cells[1].text)
             self.assertIn("A-1", [c.text.strip() for c in table.rows[3].cells])
 
     def test_output_cannot_clobber_an_input(self):
