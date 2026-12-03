@@ -194,7 +194,9 @@ class EngineTests(unittest.TestCase):
     def test_proposal_number_normalisation_matches(self):
         app = ExcelApplication.open(WORKBOOK)
         for value in ("104/1", "№ 104/1", "№104/1", "№", "", "  12/3  ", "#REF!"):
-            vba = app.run("НомерПредложения", app.run("ЧистыйТекст", value))
+            # НомерПредложения normalises via ЧистыйТекст itself, so calling it
+            # directly on a raw value (including an Excel error) matches Python.
+            vba = app.run("НомерПредложения", value)
             self.assertEqual(vba, format_number(value), repr(value))
 
     def test_clean_text_matches_across_value_kinds(self):

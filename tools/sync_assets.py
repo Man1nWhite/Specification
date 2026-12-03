@@ -18,7 +18,7 @@ import shutil
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from lxml import etree
 from pyopenvba import ExcelFile
@@ -89,13 +89,14 @@ def _clear_author_metadata(core_xml: bytes) -> bytes:
     return write_xml(core) if changed else core_xml
 
 
-def sanitize_workbook_metadata() -> None:
+def sanitize_workbook_metadata(path: Path | None = None) -> None:
     """Clean author fields after embedding; leave other workbook parts intact."""
-    with ZipFile(WORKBOOK) as archive:
+    path = WORKBOOK if path is None else path
+    with ZipFile(path) as archive:
         core = archive.read("docProps/core.xml")
     clean = _clear_author_metadata(core)
     if clean != core:
-        replace_zip_part(WORKBOOK, {"docProps/core.xml": clean})
+        replace_zip_part(path, {"docProps/core.xml": clean})
 
 
 def _set_document_title(parts: dict[str, bytes]) -> None:
@@ -121,9 +122,14 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
             parts["docProps/app.xml"] = write_xml(app)
 
 
-def patch_template() -> None:
-    """Update the single ТКП_шаблон.dotx file in place."""
-    with ZipFile(TEMPLATE_DOTX) as archive:
+def patch_template(path: Path | None = None) -> None:
+    """Update the single ТКП_шаблон.dotx file in place.
+
+    `path` defaults to the shipped TEMPLATE_DOTX; passing an explicit copy keeps
+    the module global untouched (used by check_assets and the tests).
+    """
+    path = TEMPLATE_DOTX if path is None else path
+    with ZipFile(path) as archive:
         document = etree.fromstring(archive.read("word/document.xml"), XML_PARSER)
         header_names = sorted(n for n in archive.namelist() if re.match(r"word/header\d+\.xml$", n))
         headers = {n: etree.fromstring(archive.read(n), XML_PARSER) for n in header_names}
@@ -199,24 +205,25 @@ def patch_template() -> None:
     parts["docProps/core.xml"] = _clear_author_metadata(parts["docProps/core.xml"])
     app_root = etree.fromstring(parts["docProps/app.xml"], XML_PARSER)
     template_property = app_root.find(f"{{{EP_NS}}}Template")
-    if template_property is not None and template_property.text != TEMPLATE_DOTX.name:
-        template_property.text = TEMPLATE_DOTX.name
+    if template_property is not None and template_property.text != path.name:
+        template_property.text = path.name
         parts["docProps/app.xml"] = write_xml(app_root)
 
     replace_zip_part(
-        TEMPLATE_DOTX,
+        path,
         parts,
         remove_members={"word/_rels/settings.xml.rels"},
     )
 
 
-def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
+def preview_sheet_part(sheet_name: str = PREVIEW_SHEET, path: Path | None = None) -> str:
     """Return the ZIP part holding `sheet_name`, resolved through the workbook rels.
 
     Addressing the part by index (for example sheet26.xml) would silently edit an
     unrelated worksheet as soon as a sheet is inserted, removed or reordered.
     """
-    with ZipFile(WORKBOOK) as archive:
+    path = WORKBOOK if path is None else path
+    with ZipFile(path) as archive:
         book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
         rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
@@ -245,7 +252,7 @@ def preview_rows() -> list[etree._Element]:
     return rows
 
 
-def patch_preview_sheet() -> None:
+def patch_preview_sheet(path: Path | None = None) -> None:
     """Initialize the preview and keep its helper marker column hidden.
 
     The documented workflow clears A2:F before synchronizing. Excel often keeps
@@ -255,8 +262,9 @@ def patch_preview_sheet() -> None:
     rows below the hints are removed and the header, hints, widths and dimension
     are rebuilt. Real data in A2:F still refuses the build.
     """
-    part = preview_sheet_part()
-    with ZipFile(WORKBOOK) as archive:
+    path = WORKBOOK if path is None else path
+    part = preview_sheet_part(path=path)
+    with ZipFile(path) as archive:
         root = etree.fromstring(archive.read(part), XML_PARSER)
     data = root.find(X + "sheetData")
     dimension = root.find(X + "dimension")
@@ -295,19 +303,20 @@ def patch_preview_sheet() -> None:
     for old in root.findall(X + "cols"):
         root.remove(old)
     root.insert(root.index(sheet_format) + 1, preview_columns())
-    replace_zip_part(WORKBOOK, {part: write_xml(root)})
+    replace_zip_part(path, {part: write_xml(root)})
 
 
-def embed_macro() -> None:
+def embed_macro(path: Path | None = None) -> None:
+    path = WORKBOOK if path is None else path
     source = MODULE_BAS.read_text(encoding="utf-8").replace("\r\n", "\n")
     source = source.replace("\n", "\r\n")
     wanted = source.replace("\r\n", "\n").rstrip()
-    with ExcelFile(WORKBOOK) as book:
+    with ExcelFile(path) as book:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             book.set_module("Module1", source)
             book.save(allow_protected=True)
     # Verify against the file on disk, not the in-memory state of the writer.
-    with ExcelFile(WORKBOOK) as book:
+    with ExcelFile(path) as book:
         if book.get_module("Module1").replace("\r\n", "\n").rstrip() != wanted:
             raise ValueError("Embedded VBA source does not match Module1.bas")
 
@@ -326,32 +335,28 @@ def check_assets(*, template: bool = True, workbook: bool = True) -> int:
     not run before committing. Nothing on disk is modified. `template`/`workbook`
     narrow the check to one asset (the --only-template / --only-workbook flags).
     """
-    global TEMPLATE_DOTX, WORKBOOK
     with TemporaryDirectory() as tmp:
         template_copy = Path(tmp) / TEMPLATE_DOTX.name
         workbook_copy = Path(tmp) / WORKBOOK.name
-        shutil.copy(TEMPLATE_DOTX, template_copy)
-        shutil.copy(WORKBOOK, workbook_copy)
-        template_before = _zip_snapshot(template_copy)
-        workbook_before = _zip_snapshot(workbook_copy)
-
-        original_template, original_workbook = TEMPLATE_DOTX, WORKBOOK
-        TEMPLATE_DOTX, WORKBOOK = template_copy, workbook_copy
+        # The patch steps take an explicit path, so the module globals are never
+        # swapped: a concurrent reader (or a test) sees the committed assets, and
+        # a corrupt XML/ZIP copy reports cleanly with exit 1 instead of escaping.
         try:
+            shutil.copy(TEMPLATE_DOTX, template_copy)
+            shutil.copy(WORKBOOK, workbook_copy)
+            template_before = _zip_snapshot(template_copy)
+            workbook_before = _zip_snapshot(workbook_copy)
             if template:
-                patch_template()
+                patch_template(template_copy)
             if workbook:
-                patch_preview_sheet()
-                embed_macro()
-                sanitize_workbook_metadata()
-        except (ValueError, OSError) as exc:
+                patch_preview_sheet(workbook_copy)
+                embed_macro(workbook_copy)
+                sanitize_workbook_metadata(workbook_copy)
+            template_after = _zip_snapshot(template_copy)
+            workbook_after = _zip_snapshot(workbook_copy)
+        except (ValueError, OSError, etree.XMLSyntaxError, BadZipFile) as exc:
             print(f"Sync failed on a clean copy: {exc}", file=sys.stderr)
             return 1
-        finally:
-            TEMPLATE_DOTX, WORKBOOK = original_template, original_workbook
-
-        template_after = _zip_snapshot(template_copy)
-        workbook_after = _zip_snapshot(workbook_copy)
 
     reports = []
     if template:

@@ -93,6 +93,19 @@ class WordMacroTests(unittest.TestCase):
             self.assertTrue(word.prop("visible"))
             self.assertEqual(doc.closed, [])
 
+    def test_success_restores_a_disabled_screen_updating(self):
+        with TemporaryDirectory() as tmp:
+            # The user had screen updating off; a successful run must leave it off
+            # rather than force it back on.
+            word = MockWordApplication(screen_updating=False)
+            app, word = self._open(tmp, word=word)
+            self._seed(app)
+            app.run("СформироватьТКП")
+            self.assertEqual(app.dialogs, [])
+            self.assertEqual(word.screen_history, [False, False])
+            self.assertFalse(word.prop("screenupdating"))
+            self.assertEqual(word.quit_calls, 0)
+
     # ------------------------------------------------------------------ failures
     def test_missing_bookmarks_are_named_and_cleanup(self):
         with TemporaryDirectory() as tmp:
@@ -103,6 +116,7 @@ class WordMacroTests(unittest.TestCase):
             self.assertIn("В шаблоне нет закладок: HeaderNum, Spec_Table", app.dialogs[-1][1])
             self.assertEqual(word.document.closed, [False])
             self.assertEqual(word.quit_calls, 1)
+            self.assertEqual(word.quit_args, [False])
             self.assertEqual(word.screen_history[-1], True)
             # The preview was already built, so a later failure must keep it.
             self.assertEqual(self._preview_a2(app), "1.")
@@ -118,6 +132,7 @@ class WordMacroTests(unittest.TestCase):
             self.assertIn("Не найден лист 'Наценки-Скидки'", app.dialogs[-1][1])
             self.assertEqual(word.document.closed, [False])
             self.assertEqual(word.quit_calls, 1)
+            self.assertEqual(word.quit_args, [False])
             self.assertEqual(self._preview_a2(app), "1.")
 
     def test_documents_add_failure_cleans_up_and_quits(self):
@@ -129,6 +144,7 @@ class WordMacroTests(unittest.TestCase):
             self.assertIn("Не удалось сформировать ТКП", app.dialogs[-1][1])
             self.assertEqual(len(word.documents.added), 0)
             self.assertEqual(word.quit_calls, 1)
+            self.assertEqual(word.quit_args, [False])
             self.assertEqual(self._preview_a2(app), "1.")
 
     def test_table_build_failure_restores_screen_and_quits(self):
@@ -140,6 +156,7 @@ class WordMacroTests(unittest.TestCase):
             self.assertIn("Не удалось сформировать ТКП", app.dialogs[-1][1])
             self.assertEqual(word.document.closed, [False])
             self.assertEqual(word.quit_calls, 1)
+            self.assertEqual(word.quit_args, [False])
             self.assertEqual(word.screen_history, [False, True])
             self.assertEqual(self._preview_a2(app), "1.")
 

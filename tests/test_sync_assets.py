@@ -8,6 +8,7 @@ committed files.
 
 import contextlib
 import io
+import itertools
 import shutil
 import unittest
 from copy import deepcopy
@@ -49,6 +50,48 @@ def set_paragraph(body, needle: str, new_text: str):
     return paragraph
 
 
+def schema_problems(root) -> list[str]:
+    """OOXML child-order violations in the property containers the sync builds.
+
+    headerReference/footerReference form a repeating choice group
+    (EG_HdrFtrReferences), so their relative order is free; every other recognised
+    child must follow the canonical sequence Word writes.
+    """
+    orders = {"pPr": ox.PPR_ORDER, "tcPr": ox.TCPR_ORDER, "rPr": ox.RPR_ORDER, "sectPr": ox.SECTPR_ORDER}
+
+    def rank(order, name):
+        if name in ("headerReference", "footerReference"):
+            return order.index("headerReference")
+        return order.index(name)
+
+    problems = []
+    for tag, order in orders.items():
+        for container in root.iter(f"{W}{tag}"):
+            ranks = [
+                (rank(order, etree.QName(child).localname), etree.QName(child).localname)
+                for child in container
+                if etree.QName(child).localname in order
+            ]
+            for (a_rank, a_name), (b_rank, b_name) in itertools.pairwise(ranks):
+                if a_rank > b_rank:
+                    problems.append(f"{tag}: {a_name} before {b_name}")
+    return problems
+
+
+def para_id_problems(root) -> list[str]:
+    """Duplicate w14:paraId values within a part (Word requires them unique)."""
+    seen = set()
+    problems = []
+    for paragraph in root.iter(f"{W}p"):
+        pid = paragraph.get(f"{{{ox.W14_NS}}}paraId")
+        if pid is None:
+            continue
+        if pid in seen:
+            problems.append(f"duplicate w14:paraId {pid}")
+        seen.add(pid)
+    return problems
+
+
 class SyncAssetsTest(unittest.TestCase):
     def patch_copy(self, tmp, transform=None):
         """Copy the template, optionally make it 'legacy', then synchronize it.
@@ -66,12 +109,7 @@ class SyncAssetsTest(unittest.TestCase):
             transform(body, document)
             parts["word/document.xml"] = ox.write_xml(document)
             ox.replace_zip_part(copy, parts)
-        original = sa.TEMPLATE_DOTX
-        sa.TEMPLATE_DOTX = copy
-        try:
-            sa.patch_template()
-        finally:
-            sa.TEMPLATE_DOTX = original
+        sa.patch_template(copy)
         with ZipFile(copy) as archive:
             return etree.fromstring(archive.read("word/document.xml"))
 
@@ -228,6 +266,9 @@ class SyncAssetsTest(unittest.TestCase):
         ends = [e.get(f"{W}id") for e in document.iter(f"{W}bookmarkEnd")]
         self.assertEqual(len(starts), len(set(starts)))
         self.assertEqual(set(starts), set(ends))
+        # OOXML child order and paragraph ids stay valid through the migration.
+        self.assertEqual(schema_problems(document), [])
+        self.assertEqual(para_id_problems(document), [])
 
     # ------------------------------------------------------------------ #11 split_parameters
     def test_split_parameters_plain_and_marked_segments(self):
@@ -348,15 +389,18 @@ class SyncAssetsTest(unittest.TestCase):
 class OoxmlHelperTests(unittest.TestCase):
     """Unit tests for the low-level OOXML helpers (roadmap #8)."""
 
-    def test_replace_zip_part_adds_a_new_member(self):
+    def test_replace_zip_part_rejects_an_unknown_member(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "doc.zip"
             with ZipFile(path, "w") as z:
                 z.writestr("a.xml", "<a/>")
-            ox.replace_zip_part(path, {"b.xml": b"<b/>"})
+            # Appending an unreferenced part would orphan it (no [Content_Types].xml
+            # or .rels entry); refuse and leave the archive byte-for-byte untouched.
+            with self.assertRaises(KeyError):
+                ox.replace_zip_part(path, {"b.xml": b"<b/>"})
             with ZipFile(path) as z:
+                self.assertEqual(z.namelist(), ["a.xml"])
                 self.assertEqual(z.read("a.xml"), b"<a/>")
-                self.assertEqual(z.read("b.xml"), b"<b/>")
 
     def test_replace_zip_part_removes_a_member(self):
         with TemporaryDirectory() as tmp:
@@ -376,6 +420,15 @@ class OoxmlHelperTests(unittest.TestCase):
         self.assertEqual(page.get(f"{W}w"), "16838")
         self.assertEqual(page.get(f"{W}h"), "11906")
         self.assertEqual(page.get(f"{W}orient"), "landscape")
+
+    def test_set_page_orientation_defaults_missing_paper_dimensions(self):
+        # An existing <w:pgSz> may omit w/h; default to A4 instead of int(None).
+        sectPr = etree.Element(f"{W}sectPr")
+        page = etree.SubElement(sectPr, f"{W}pgSz")
+        ox.set_page_orientation(sectPr, landscape=True)
+        self.assertEqual(page.get(f"{W}w"), "16838")
+        self.assertEqual(page.get(f"{W}h"), "11906")
+        self.assertFalse(ox.is_landscape(etree.Element(f"{W}sectPr")))
 
     def test_section_break_drops_title_pg_and_page_numbers(self):
         body = etree.Element(f"{W}body")
@@ -407,6 +460,19 @@ class OoxmlHelperTests(unittest.TestCase):
         self.assertEqual(ox.word_text(p), "Данное предложение описывает решение")
         self.assertEqual(t3.get(ox.XML_SPACE), "preserve")
 
+    def test_reword_opening_preserves_leading_whitespace(self):
+        # find_paragraph matches on the stripped text, so a paragraph may begin
+        # with spaces that are not part of `old`; they must survive, and the whole
+        # of `old` must be consumed (no stray trailing character left behind).
+        body = etree.Element(f"{W}body")
+        p = etree.SubElement(body, f"{W}p")
+        r = etree.SubElement(p, f"{W}r")
+        t = etree.SubElement(r, f"{W}t")
+        t.text = "  Настоящее предложение описывает решение"
+        ox.reword_opening(body, "Настоящее предложение", "Данное предложение")
+        self.assertEqual(ox.word_text(p), "  Данное предложение описывает решение")
+        self.assertEqual(t.get(ox.XML_SPACE), "preserve")
+
     def test_font_policy_reaches_indirect_parents(self):
         styles = etree.Element(f"{W}styles")
 
@@ -431,6 +497,50 @@ class OoxmlHelperTests(unittest.TestCase):
         numbering = etree.Element(f"{W}numbering")
         tc.apply_font_policy(document, styles, numbering)
         self.assertEqual(parent.find(f"{W}rPr/{W}sz").get(f"{W}val"), "24")
+
+    def test_font_policy_raises_numbering_sizes(self):
+        # A bullet/number level inherits its run size from word/numbering.xml; the
+        # 12 pt rule must reach the abstract numbering the document actually uses.
+        document = etree.Element(f"{W}document")
+        p = etree.SubElement(document, f"{W}p")
+        ppr = etree.SubElement(p, f"{W}pPr")
+        numpr = etree.SubElement(ppr, f"{W}numPr")
+        numid = etree.SubElement(numpr, f"{W}numId")
+        numid.set(f"{W}val", "1")
+        styles = etree.Element(f"{W}styles")
+        numbering = etree.Element(f"{W}numbering")
+        num = etree.SubElement(numbering, f"{W}num")
+        num.set(f"{W}numId", "1")
+        absref = etree.SubElement(num, f"{W}abstractNumId")
+        absref.set(f"{W}val", "0")
+        abstract = etree.SubElement(numbering, f"{W}abstractNum")
+        abstract.set(f"{W}abstractNumId", "0")
+        lvl = etree.SubElement(abstract, f"{W}lvl")
+        rpr = etree.SubElement(lvl, f"{W}rPr")
+        sz = etree.SubElement(rpr, f"{W}sz")
+        sz.set(f"{W}val", "20")
+        szcs = etree.SubElement(rpr, f"{W}szCs")
+        szcs.set(f"{W}val", "22")
+        tc.apply_font_policy(document, styles, numbering)
+        self.assertEqual(sz.get(f"{W}val"), "24")
+        self.assertEqual(szcs.get(f"{W}val"), "24")
+
+    def test_shipped_template_numbering_uses_house_size(self):
+        with ZipFile(TEMPLATE) as archive:
+            document = etree.fromstring(archive.read("word/document.xml"))
+            numbering = etree.fromstring(archive.read("word/numbering.xml"))
+        used = {n.get(f"{W}val") for n in document.iter(f"{W}numId")}
+        used_abstract = {
+            n.find(f"{W}abstractNumId").get(f"{W}val")
+            for n in numbering.findall(f"{W}num")
+            if n.get(f"{W}numId") in used
+        }
+        self.assertTrue(used_abstract, "the template uses no numbered lists")
+        for abstract in numbering.findall(f"{W}abstractNum"):
+            if abstract.get(f"{W}abstractNumId") in used_abstract:
+                for tag in ("sz", "szCs"):
+                    for size in abstract.iter(f"{W}{tag}"):
+                        self.assertNotIn(size.get(f"{W}val"), ox.RETIRED_SIZES)
 
     def test_mounting_scope_keeps_labels_aligned_when_anchor_is_absent(self):
         body = etree.Element(f"{W}body")

@@ -17,7 +17,7 @@ import warnings
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -201,6 +201,16 @@ def _block_from_row(row: int) -> int:
 _SHEET_REF_RE = re.compile(r"^='?([^'!]+)'?!\$?([A-Z]+)\$?(\d+)$")
 _ZIP_TERM_RE = re.compile(r"SUMIF\('([^']+)'!\$D\$3:\$D\$100,D(\d+),'([^']+)'!\$G\$3:\$G\$100\)")
 _PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+# SUMIF coerces a numeric-looking criterion to a number, including scientific
+# notation ("1e3"), so such criteria must defer to Excel's cache rather than be
+# compared as literal text. _PLAIN_NUMBER_RE (used for quantity parsing) stays
+# exponent-free to match the VBA ЧислоКоличества, which rejects "1e3".
+_NUMERIC_CRITERION_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def _looks_numeric(text: str) -> bool:
+    """Whether Excel SUMIF would read the criterion as a number, not literal text."""
+    return _NUMERIC_CRITERION_RE.fullmatch(text.strip()) is not None
 
 
 def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
@@ -267,7 +277,7 @@ def _eval_cell(
                 not isinstance(article_value, str)
                 or any(c in article_value for c in "*?~")
                 or article_value.startswith(("<", ">", "="))
-                or _PLAIN_NUMBER_RE.fullmatch(article_value.strip()) is not None
+                or _looks_numeric(article_value)
             )
             # Accumulate in decimal so a fractional sum that lands on an integer
             # multiple of 10 (0.2+0.2+0.2+9.4) does not overshoot in binary float
@@ -287,17 +297,37 @@ def _eval_cell(
                     if candidate is UNRESOLVED:
                         complete = False
                         break
+                    # SUMIF compares a boolean candidate differently from text;
+                    # defer to the cache rather than guess.
+                    if isinstance(candidate, bool):
+                        complete = False
+                        break
                     if isinstance(candidate, str) and candidate.lower() == article_value.lower():
                         qty = _eval_cell(cv, cf, wb_val, wb_fml, r, 7, seen)
                         if qty is UNRESOLVED:
                             complete = False
                             break
                         if isinstance(qty, (int, float)) and not isinstance(qty, bool):
-                            total += Decimal(str(qty))
+                            amount = Decimal(str(qty))
+                            # A non-finite quantity (inf/nan) cannot be packed;
+                            # defer instead of raising in the rounding below.
+                            if not amount.is_finite():
+                                complete = False
+                                break
+                            total += amount
                 if not complete:
                     break
             if complete:
-                return math.ceil(total / Decimal(10)) if total > 0 else 0
+                # Excel keeps 15 significant digits, so a binary-float artefact
+                # such as 10.000000000000002 is really 10 and packs as 1, not 2.
+                # ROUNDUP rounds away from zero, so a negative total rounds down.
+                with localcontext() as ctx:
+                    ctx.prec = 15
+                    total = +total
+                    packs = (total / Decimal(10)).to_integral_value(
+                        rounding=ROUND_CEILING if total >= 0 else ROUND_FLOOR
+                    )
+                return int(packs)
 
     if ws_val is None or ws_val is ws_fml:
         return UNRESOLVED
@@ -431,7 +461,12 @@ def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
         wb_val = openpyxl.load_workbook(path, data_only=True)
-        wb_fml = openpyxl.load_workbook(path, data_only=False)
+        try:
+            wb_fml = openpyxl.load_workbook(path, data_only=False)
+        except BaseException:
+            # The second load can fail (corrupt part, OOM); do not leak the first.
+            wb_val.close()
+            raise
     try:
         return _read_workbook(wb_val, wb_fml)
     finally:
@@ -658,6 +693,26 @@ def _set_row_repeat_header(row) -> None:
         trPr.append(OxmlElement("w:tblHeader"))
 
 
+def _assert_bookmarks_valid(root: etree._Element) -> None:
+    """Fail loudly on unpaired, duplicate-id or duplicate-name bookmarks.
+
+    Word offers to repair a part whose bookmarkStart/bookmarkEnd are unbalanced or
+    whose ids or names repeat, so the generator refuses to emit one rather than
+    handing the user a document that needs repair.
+    """
+    starts = list(root.iter(f"{W}bookmarkStart"))
+    ends = list(root.iter(f"{W}bookmarkEnd"))
+    start_ids = [el.get(f"{W}id") for el in starts]
+    end_ids = [el.get(f"{W}id") for el in ends]
+    names = [el.get(f"{W}name") for el in starts]
+    if len(start_ids) != len(set(start_ids)) or len(end_ids) != len(set(end_ids)):
+        raise TemplateError("Закладки документа имеют повторяющиеся идентификаторы.")
+    if set(start_ids) != set(end_ids):
+        raise TemplateError("Закладки документа не закрыты: bookmarkStart без парного bookmarkEnd.")
+    if len(names) != len(set(names)):
+        raise TemplateError("Закладки документа имеют повторяющиеся имена.")
+
+
 def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> docx.table.Table:
     """Create and populate the Appendix 3 specification table at bookmark Spec_Table."""
     preview_rows = build_preview_rows(sections)
@@ -776,6 +831,15 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
     # ends of those bookmarks intact instead of tearing them all off.
     same_id_starts = [el for el in doc_el.findall(f".//{W}bookmarkStart") if el.get(f"{W}id") == bm_id]
     bm_ends = [el for el in doc_el.findall(f".//{W}bookmarkEnd") if el.get(f"{W}id") == bm_id]
+    if len(same_id_starts) > 1 or len(bm_ends) > 1:
+        # The id is shared with other marks (_Toc, _Hlk): recreating Spec_Table
+        # under it would collide, so allocate a fresh unique id instead.
+        used_ids = {
+            int(v)
+            for el in doc_el.iter()
+            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and (v := el.get(f"{W}id", "")).isdigit()
+        }
+        bm_id = str(max(used_ids, default=0) + 1)
     position = same_id_starts.index(bm_start)
     bm_end = bm_ends[position] if position < len(bm_ends) else (bm_ends[-1] if bm_ends else None)
     if bm_end is not None and bm_end.getparent() is not None:
@@ -788,9 +852,14 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
     pPr = first_p.find(f"{W}pPr")
     insert_idx = (list(first_p).index(pPr) + 1) if pPr is not None else 0
     if anchor.tag == f"{W}p":
-        for el in list(anchor):
-            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and el is not bm_start:
-                anchor.remove(el)
+        # Walk the whole subtree, not just direct children: an unrelated bookmark
+        # may sit inside a hyperlink or another wrapper. Rescue both its start and
+        # end into the first cell so the output never carries an unpaired mark.
+        for el in list(anchor.iter()):
+            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and el is not bm_start and el is not bm_end:
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
                 first_p.insert(insert_idx, el)
                 insert_idx += 1
     body.insert(list(body).index(anchor), table._tbl)
@@ -805,6 +874,7 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
     first_p.insert(insert_idx, new_end)
     first_p.insert(insert_idx, new_start)
 
+    _assert_bookmarks_valid(doc_el)
     return table
 
 

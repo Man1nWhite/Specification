@@ -209,9 +209,11 @@ def replace_zip_part(
 ) -> None:
     """Replace just the requested members; preserve the other ZIP entries.
 
-    A member named in `parts` that the archive does not contain yet is appended
-    (and a member named in `remove_members` is never written), so the helper can
-    add a part as well as replace one.
+    Every member named in `parts` must already exist in the archive: appending an
+    unreferenced part without registering it in ``[Content_Types].xml`` and the
+    ``.rels`` would leave an orphan entry, not a valid Word/Excel part, so an
+    unknown name raises ``KeyError`` and the archive is left untouched. A member
+    named in `remove_members` is dropped (a no-op when it is absent).
     """
     remove_members = remove_members or set()
     mode = path.stat().st_mode & 0o777
@@ -219,15 +221,13 @@ def replace_zip_part(
         temp_path = Path(temp.name)
     try:
         with ZipFile(path) as old, ZipFile(temp_path, "w", ZIP_DEFLATED) as new:
-            seen = set()
+            unknown = set(parts) - set(old.namelist())
+            if unknown:
+                raise KeyError(f"{path.name} has no ZIP member(s): {', '.join(sorted(unknown))}")
             for info in old.infolist():
                 if info.filename in remove_members:
                     continue
-                seen.add(info.filename)
                 new.writestr(info, parts.get(info.filename, old.read(info.filename)))
-            for name, data in parts.items():
-                if name not in seen and name not in remove_members:
-                    new.writestr(name, data)
         os.replace(temp_path, path)
         os.chmod(path, mode)
     finally:
@@ -781,6 +781,12 @@ def reword_opening(body: etree._Element, old: str, new: str) -> None:
     until len(old) characters are matched: the first matched node takes the new
     wording, the consumed prefix is trimmed from the following nodes, and the
     trailing runs (with their non-breaking spaces and formatting) survive.
+
+    ``find_paragraph`` matches on the stripped text, so a paragraph may begin with
+    whitespace that is not part of `old`; that leading whitespace is preserved,
+    not consumed. Every consumed slice is verified against `old`, so a paragraph
+    whose runs do not actually spell `old` fails loudly instead of being trimmed
+    blindly and left with a stray fragment of the old wording.
     """
     if has_paragraph(body, new):
         return
@@ -793,9 +799,18 @@ def reword_opening(body: etree._Element, old: str, new: str) -> None:
         text = value.text or ""
         if not text:
             continue
-        take = min(len(text), len(old) - consumed)
-        rest = text[take:]
-        value.text = (new if not replaced else "") + rest
+        # Leading whitespace ahead of the opening words is kept verbatim.
+        lead = 0
+        if not replaced:
+            lead = len(text) - len(text.lstrip())
+            if lead == len(text):
+                continue
+        take = min(len(text) - lead, len(old) - consumed)
+        if take == 0:
+            continue
+        if text[lead : lead + take] != old[consumed : consumed + take]:
+            raise ValueError(f"Could not reword the paragraph starting with {old!r}")
+        value.text = text[:lead] + (new if not replaced else "") + text[lead + take :]
         replaced = True
         consumed += take
         if value.text != value.text.strip():
@@ -932,7 +947,7 @@ def is_landscape(sectPr: etree._Element) -> bool:
         return False
     if page.get(W + "orient") == "landscape":
         return True
-    return int(page.get(W + "w")) > int(page.get(W + "h"))
+    return int(page.get(W + "w") or "11906") > int(page.get(W + "h") or "16838")
 
 
 def set_page_orientation(sectPr: etree._Element, *, landscape: bool) -> None:
@@ -945,8 +960,10 @@ def set_page_orientation(sectPr: etree._Element, *, landscape: bool) -> None:
         page.set(W + "w", "11906")
         page.set(W + "h", "16838")
         insert_in_order(sectPr, page, SECTPR_ORDER)
-    width = int(page.get(W + "w"))
-    height = int(page.get(W + "h"))
+    # An existing <w:pgSz> may omit w/h (Word then assumes A4); default instead of
+    # raising TypeError on int(None).
+    width = int(page.get(W + "w") or "11906")
+    height = int(page.get(W + "h") or "16838")
     if landscape != (width > height):
         page.set(W + "w", str(height))
         page.set(W + "h", str(width))

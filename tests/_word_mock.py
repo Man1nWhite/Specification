@@ -308,14 +308,23 @@ class MockWordApplication(_Mock):
 
     vba_type_name = "Application"
 
-    def __init__(self, bookmarks: set[str] | None = None, fail_tables_add: Exception | None = None) -> None:
+    def __init__(
+        self,
+        bookmarks: set[str] | None = None,
+        fail_tables_add: Exception | None = None,
+        screen_updating: bool = True,
+    ) -> None:
         super().__init__()
         self._children["documents"] = _Documents(
             bookmarks if bookmarks is not None else {"Num", "Customer", "Object", "HeaderNum", "Spec_Table", "Subject"},
             fail_tables_add=fail_tables_add,
         )
+        # Word starts with screen updating on. The macro reads this before freezing
+        # it, so the prior value must be a real bool, not a missing property.
+        self._props["screenupdating"] = screen_updating
         self.screen_history: list[object] = []
         self.quit_calls = 0
+        self.quit_args: list[object] = []
 
     def vba_set(self, name, value, args=(), named=None, by_ref=False):
         if name.lower() == "screenupdating":
@@ -325,6 +334,7 @@ class MockWordApplication(_Mock):
     def _method(self, key, args, named):
         if key == "quit":
             self.quit_calls += 1
+            self.quit_args.append(args[0] if args else NOTHING)
             return NOTHING
         return super()._method(key, args, named)
 

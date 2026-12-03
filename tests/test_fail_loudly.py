@@ -235,6 +235,34 @@ class FailLoudlyTests(unittest.TestCase):
         wb["1"]["G3"] = "=2+3"  # a quantity formula with no saved cache
         self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
 
+    def test_scientific_notation_criteria_is_unresolved_without_cache(self):
+        # "1e3" is numeric to SUMIF (1000), so it must defer, not literal-match.
+        wb, sp = self._rollup_book("1e3")
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_boolean_candidate_is_unresolved_without_cache(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["D3"] = True  # a boolean in the criteria range compares differently
+        self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    def test_non_finite_quantity_is_unresolved_without_cache(self):
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            wb, sp = self._rollup_book("AB1")
+            wb["1"]["G3"] = bad
+            self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED, bad)
+
+    def test_rollup_uses_excel_15_digit_precision(self):
+        # A binary-float artefact just over 10 packs as 1, not 2: Excel keeps 15
+        # significant digits, so 10.000000000000002 is really 10.
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = 10.000000000000002
+        self.assertEqual(_eval_cell(sp, sp, wb, wb, 3, 7), 1)
+
+    def test_rollup_rounds_negative_totals_away_from_zero(self):
+        wb, sp = self._rollup_book("AB1")
+        wb["1"]["G3"] = -11
+        self.assertEqual(_eval_cell(sp, sp, wb, wb, 3, 7), -2)
+
     # ------------------------------------------------------------------ #7
     @staticmethod
     def _template_without_bookmark(tmp, name, part="word/document.xml"):
@@ -288,6 +316,95 @@ class FailLoudlyTests(unittest.TestCase):
         names = [el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")]
         self.assertIn("_KeepMe", names)
         self.assertIn("Spec_Table", names)
+
+    @staticmethod
+    def _rewrite_template_document(tmp, name, transform):
+        """Copy the shipped template, applying `transform` to word/document.xml."""
+        template = Path(tmp) / name
+        with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info.filename)
+                if info.filename == "word/document.xml":
+                    root = etree.fromstring(data)
+                    transform(root)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                dst.writestr(info, data)
+        return template
+
+    def test_spec_table_nested_bookmark_is_relocated_and_paired(self):
+        # An unrelated bookmark nested inside a hyperlink (a grandchild of the
+        # anchor paragraph) must still be rescued, not left unpaired.
+        def add_nested(root):
+            spec_start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+            paragraph = spec_start.getparent()
+            ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}id", "").isdigit()]
+            keep_id = str(max(ids) + 1)
+            hyperlink = etree.SubElement(paragraph, f"{W}hyperlink")
+            start = etree.SubElement(hyperlink, f"{W}bookmarkStart")
+            start.set(f"{W}id", keep_id)
+            start.set(f"{W}name", "_Nested")
+            end = etree.SubElement(hyperlink, f"{W}bookmarkEnd")
+            end.set(f"{W}id", keep_id)
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "nested.dotx", add_nested)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(set(starts), set(ends))
+        names = [el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")]
+        self.assertIn("_Nested", names)
+        self.assertIn("Spec_Table", names)
+
+    def test_spec_table_shared_id_gets_a_fresh_unique_id(self):
+        # Spec_Table's id is shared with another mark (_Toc/_Hlk style): the
+        # recreated bookmark must take a fresh unique id, leaving the other paired.
+        def add_shared(root):
+            spec_start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+            shared_id = spec_start.get(f"{W}id")
+            first_p = root.find(f"{W}body").find(f"{W}p")
+            start = etree.SubElement(first_p, f"{W}bookmarkStart")
+            start.set(f"{W}id", shared_id)
+            start.set(f"{W}name", "_Shared")
+            end = etree.SubElement(first_p, f"{W}bookmarkEnd")
+            end.set(f"{W}id", shared_id)
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "shared_id.dotx", add_shared)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(len(ends), len(set(ends)))
+        self.assertEqual(set(starts), set(ends))
+        spec_id = next(el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table")
+        shared_id = next(el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "_Shared")
+        self.assertNotEqual(spec_id, shared_id)
+
+    def test_unpaired_bookmark_fails_loudly(self):
+        # A dangling bookmarkStart elsewhere in the document must abort the build
+        # (Word would offer to repair), leaving any existing output untouched.
+        def add_dangling(root):
+            first_p = root.find(f"{W}body").find(f"{W}p")
+            ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}id", "").isdigit()]
+            dangling = etree.SubElement(first_p, f"{W}bookmarkStart")
+            dangling.set(f"{W}id", str(max(ids) + 1))
+            dangling.set(f"{W}name", "_Dangling")
+
+        with TemporaryDirectory() as tmp:
+            template = self._rewrite_template_document(tmp, "dangling.dotx", add_dangling)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "не закрыты"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
 
     def test_missing_spec_table_never_replaces_existing_output(self):
         with TemporaryDirectory() as tmp:

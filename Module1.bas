@@ -29,7 +29,7 @@ Public Sub СформироватьТКП()
     Dim widths As Variant
     Dim isGroup As Boolean
     Dim number As String, subjectText As String, headers As Variant, errorText As String
-    Dim createdWord As Boolean, specBuilt As Boolean
+    Dim createdWord As Boolean, specBuilt As Boolean, wordScreenUpdating As Boolean
     Dim missing As String, bm As Variant
 
     On Error GoTo Failed
@@ -61,6 +61,8 @@ Public Sub СформироватьТКП()
         Set wd = CreateObject("Word.Application")
         createdWord = True
     End If
+    ' Remember the user's setting so both exits restore it, not a hard-coded True.
+    wordScreenUpdating = wd.ScreenUpdating
     wd.Visible = True
     Set doc = wd.Documents.Add(templatePath)
 
@@ -82,7 +84,7 @@ Public Sub СформироватьТКП()
         Err.Raise vbObjectError + 1004, "СформироватьТКП", "В шаблоне нет закладок: " & missing
     End If
 
-    number = НомерПредложения(ЧистыйТекст(info.Range("C2").Value2))
+    number = НомерПредложения(info.Range("C2").Value2)
     doc.Bookmarks("Num").Range.Text = number
     doc.Bookmarks("Customer").Range.Text = ЧистыйТекст(info.Range("C3").Value2)
     doc.Bookmarks("Object").Range.Text = ЧистыйТекст(info.Range("C4").Value2)
@@ -157,18 +159,19 @@ Public Sub СформироватьТКП()
     tbl.Range.ParagraphFormat.SpaceBefore = 1
     tbl.Range.ParagraphFormat.SpaceAfter = 1
     tbl.Rows.Alignment = 1 ' wdAlignRowCenter
-    wd.ScreenUpdating = True
+    wd.ScreenUpdating = wordScreenUpdating
     Exit Sub
 
 Failed:
     errorText = Err.Description
     On Error Resume Next
-    If Not wd Is Nothing Then wd.ScreenUpdating = True
+    If Not wd Is Nothing Then wd.ScreenUpdating = wordScreenUpdating
     If Not doc Is Nothing Then doc.Close False
     If Not specBuilt Then ОчиститьПредпросмотр
     ' Quit only the Word instance this macro started, so a failure partway through
     ' never leaves an invisible Word stuck; an attached instance is left alone.
-    If createdWord And Not wd Is Nothing Then wd.Quit
+    ' False = wdDoNotSaveChanges: the half-built document is discarded.
+    If createdWord And Not wd Is Nothing Then wd.Quit False
     On Error GoTo 0
     MsgBox "Не удалось сформировать ТКП: " & errorText, vbExclamation
 End Sub
@@ -477,11 +480,12 @@ Private Function БлокПоСтроке(ByVal r As Long) As Long
     End If
 End Function
 
-Private Function НомерПредложения(ByVal value As String) As String
+Private Function НомерПредложения(ByVal value As Variant) As String
     ' The first page and the running head show the same number, so the «№» sign
-    ' is normalised here instead of having to be typed into the sheet.
+    ' is normalised here instead of having to be typed into the sheet. ЧистыйТекст
+    ' blanks Excel errors and locale-formats numbers, matching format_number().
     Dim numberText As String
-    numberText = Trim$(value)
+    numberText = ЧистыйТекст(value)
     If Len(numberText) = 0 Then Exit Function
     If Left$(numberText, 1) = "№" Then numberText = Trim$(Mid$(numberText, 2))
     If Len(numberText) = 0 Then
@@ -499,7 +503,7 @@ Private Function ЧистыйТекст(ByVal value As Variant) As String
     ' Numeric cells must read the same on every Windows locale: CStr(12.5) is
     ' "12,5" on a Russian locale, while the Python engine renders "12.5".
     Select Case VarType(value)
-        Case vbDouble, vbSingle, vbInteger, vbLong, vbCurrency, vbByte
+        Case vbDouble, vbSingle, vbInteger, vbLong, vbCurrency, vbByte, vbDecimal
             text = Replace(text, ",", ".")
     End Select
     ' Russian sheets are often padded with non-breaking spaces; Trim$ only strips
