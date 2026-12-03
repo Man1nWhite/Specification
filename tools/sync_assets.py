@@ -141,9 +141,7 @@ def running_header_part(headers: dict[str, etree._Element]) -> str:
     """The one header part that carries the running head of the proposal."""
     candidates = [name for name, root in headers.items() if RUNNING_HEAD_TEXT in word_text(root)]
     if len(candidates) != 1:
-        raise ValueError(
-            f"Expected the running head in exactly one header part, found {len(candidates)}"
-        )
+        raise ValueError(f"Expected the running head in exactly one header part, found {len(candidates)}")
     return candidates[0]
 
 
@@ -172,9 +170,7 @@ def patch_template(path: Path | None = None) -> None:
 
     body = document.find(".//w:body", NS)
     assert body is not None
-    note_paragraphs = [
-        p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)
-    ]
+    note_paragraphs = [p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)]
     if len(note_paragraphs) != 1:
         raise ValueError("Could not locate the notes after Appendix 3")
     notes = note_paragraphs[0]
@@ -188,11 +184,7 @@ def patch_template(path: Path | None = None) -> None:
         remove_bookmark(document, name)
     if document.xpath(".//w:bookmarkStart[@w:name='Subject']", namespaces=NS):
         remove_bookmark(document, "Subject")
-    if (
-        old_spec_paragraph is not notes
-        and not word_text(old_spec_paragraph)
-        and old_spec_paragraph.getparent() is body
-    ):
+    if old_spec_paragraph is not notes and not word_text(old_spec_paragraph) and old_spec_paragraph.getparent() is body:
         body.remove(old_spec_paragraph)
 
     _apply_title_and_header_bookmarks(body, header)
@@ -253,21 +245,15 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET, workbook: Path | None = 
         book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
         rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
-    sheets = book.xpath(
-        ".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name
-    )
+    sheets = book.xpath(".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name)
     if len(sheets) != 1:
         raise ValueError(f"Expected one worksheet named {sheet_name!r}, found {len(sheets)}")
     rel_id = sheets[0].get(f"{{{R_NS}}}id")
-    targets = rels.xpath(
-        ".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id
-    )
+    targets = rels.xpath(".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id)
     if len(targets) != 1:
         raise ValueError(f"No relationship {rel_id!r} for worksheet {sheet_name!r}")
     target = targets[0].get("Target").lstrip("/")
-    return posixpath.normpath(
-        target if target.startswith("xl/") else posixpath.join("xl", target)
-    )
+    return posixpath.normpath(target if target.startswith("xl/") else posixpath.join("xl", target))
 
 
 def cell_has_content(cell: etree._Element) -> bool:
@@ -303,17 +289,14 @@ def patch_preview_sheet(path: Path | None = None) -> None:
     if dimension is None:
         dimension = etree.Element(X + "dimension")
         sheet_properties = root.find(X + "sheetPr")
-        root.insert(root.index(sheet_properties) + 1 if sheet_properties is not None else 0,
-                    dimension)
+        root.insert(root.index(sheet_properties) + 1 if sheet_properties is not None else 0, dimension)
 
     for row in data.findall(X + "row"):
         if int(row.get("r", "0")) < 2:
             continue
         for cell in row.findall(X + "c"):
             if PREVIEW_DATA_CELL_RE.fullmatch(cell.get("r", "")) and cell_has_content(cell):
-                raise ValueError(
-                    "The preview sheet is not empty; clear A2:F before synchronizing"
-                )
+                raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
 
     # Rows 2 and 3 hold the hints, so they stay; every cell of the data columns
     # below the header is gone with the check above, and a row behind them that
@@ -338,9 +321,7 @@ def patch_preview_sheet(path: Path | None = None) -> None:
         row.append(inline_cell(f"G{number}", hint))
         hints.append(row)
     for row in (header, *hints):
-        existing = next(
-            (old for old in data.findall(X + "row") if old.get("r") == row.get("r")), None
-        )
+        existing = next((old for old in data.findall(X + "row") if old.get("r") == row.get("r")), None)
         if existing is None:
             data.append(row)
         else:
@@ -431,9 +412,7 @@ def check_asset(path: Path, steps: tuple) -> list[str]:
             step(copy)
         synced = archive_parts(copy)
     before = archive_parts(path)
-    return sorted(
-        part for part in set(before) | set(synced) if before.get(part) != synced.get(part)
-    )
+    return sorted(part for part in set(before) | set(synced) if before.get(part) != synced.get(part))
 
 
 # This module is the entry point and the namespace the tests and the README use:
@@ -447,10 +426,7 @@ for _module in (_ooxml_utils, _template_content):
 
 def check(assets: Iterable[str] | None = None) -> dict[str, list[str]]:
     """The assets whose content is not what the sources make of them."""
-    return {
-        path().name: check_asset(path(), steps)
-        for path, steps in (ASSET_STEPS[name] for name in _assets(assets))
-    }
+    return {path().name: check_asset(path(), steps) for path, steps in (ASSET_STEPS[name] for name in _assets(assets))}
 
 
 def sync(assets: Iterable[str] | None = None) -> None:

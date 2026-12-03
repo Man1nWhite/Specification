@@ -92,10 +92,7 @@ def bookmark_problems(root: etree._Element) -> list[str]:
 
 def para_id_problems(root: etree._Element) -> list[str]:
     """A cloned paragraph keeps its id, and two paragraphs share one."""
-    ids = [
-        element.get(f"{{{sync_assets.W14_NS}}}paraId")
-        for element in root.iter(W + "p")
-    ]
+    ids = [element.get(f"{{{sync_assets.W14_NS}}}paraId") for element in root.iter(W + "p")]
     ids = [value for value in ids if value]
     return ["duplicate w14:paraId"] if len(ids) != len(set(ids)) else []
 
@@ -134,9 +131,7 @@ def downgrade_to_legacy(document: etree._Element) -> None:
     # Page two used to repeat the customer's duties.
     anchor = sync_assets.last_of_block(exclusions)
     for element in (
-        sync_assets.paragraph_text_of(
-            exclusions, sync_assets.LEGACY_DUTIES_HEADING, bold=True
-        ),
+        sync_assets.paragraph_text_of(exclusions, sync_assets.LEGACY_DUTIES_HEADING, bold=True),
         sync_assets.paragraph_text_of(basis_intro, "Заказчик обеспечивает:"),
         sync_assets.bullet_paragraph("основания под шкафы;"),
         sync_assets.bullet_paragraph("электропитание шкафов;"),
@@ -147,16 +142,12 @@ def downgrade_to_legacy(document: etree._Element) -> None:
     # The readiness block used to have a heading of its own.
     readiness = paragraph(sync_assets.SITE_READINESS_INTRO)
     readiness.addprevious(
-        sync_assets.paragraph_text_of(
-            readiness, sync_assets.LEGACY_SITE_READINESS_HEADING, bold=True
-        )
+        sync_assets.paragraph_text_of(readiness, sync_assets.LEGACY_SITE_READINESS_HEADING, bold=True)
     )
 
     # The chart used to stand under a heading and a caption, without its total.
     plan = sync_assets.find_table(body, sync_assets.GANTT_ANCHOR)
-    chart = next(
-        table for table in body.findall(W + "tbl") if sync_assets.is_gantt_table(table)
-    )
+    chart = next(table for table in body.findall(W + "tbl") if sync_assets.is_gantt_table(table))
     legacy_chart = sync_assets.drop_para_ids(deepcopy(chart))
     legacy_chart.remove(legacy_chart.findall(W + "tr")[-1])
     example = paragraph("Календарный план")
@@ -171,14 +162,8 @@ def downgrade_to_legacy(document: etree._Element) -> None:
 
     # The reference pages used to be listed as unnumbered information material.
     appendices = sync_assets.find_table(body, sync_assets.APPENDIX_LIST_ANCHOR)
-    row = next(
-        row
-        for row in appendices.findall(W + "tr")
-        if sync_assets.row_label(row) == "Описание ПТК АРКС400"
-    )
-    sync_assets.set_cell_text(
-        row.findall(W + "tc")[-1], sync_assets.LEGACY_INFORMATION_GROUP, numbered=False
-    )
+    row = next(row for row in appendices.findall(W + "tr") if sync_assets.row_label(row) == "Описание ПТК АРКС400")
+    sync_assets.set_cell_text(row.findall(W + "tc")[-1], sync_assets.LEGACY_INFORMATION_GROUP, numbered=False)
 
     # The stages carried the names of the previous revision.
     for old, new in sync_assets.STAGE_RENAMES:
@@ -194,9 +179,7 @@ def dirty_preview(path: Path, *, rows: int = 20) -> None:
         root = etree.fromstring(archive.read(part))
     data = root.find(X + "sheetData")
     for number in range(2, rows + 1):
-        row = next(
-            (row for row in data.findall(X + "row") if row.get("r") == str(number)), None
-        )
+        row = next((row for row in data.findall(X + "row") if row.get("r") == str(number)), None)
         if row is None:
             row = etree.SubElement(data, X + "row", r=str(number), spans="1:7")
         for letter in "ABCDEF":
@@ -228,9 +211,7 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, template_copy(tmp) as copy:
             document = read_part(copy, "word/document.xml")
             downgrade_to_legacy(document)
-            sync_assets.replace_zip_part(
-                copy, {"word/document.xml": sync_assets.write_xml(document)}
-            )
+            sync_assets.replace_zip_part(copy, {"word/document.xml": sync_assets.write_xml(document)})
             # The fixture really is the previous revision.
             legacy_texts = paragraph_texts(body_of(document))
             for legacy in (
@@ -243,11 +224,7 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
             ):
                 self.assertIn(legacy, legacy_texts)
             self.assertEqual(
-                sum(
-                    1
-                    for table in body_of(document).findall(W + "tbl")
-                    if sync_assets.is_gantt_table(table)
-                ),
+                sum(1 for table in body_of(document).findall(W + "tbl") if sync_assets.is_gantt_table(table)),
                 2,
             )
 
@@ -259,10 +236,7 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
             # One chart, between the portrait break before it and the landscape
             # one after it: the heading and the caption of the old chart did not
             # stop the scan that clears the space behind the table of stages.
-            charts = [
-                table for table in body_of(migrated).findall(W + "tbl")
-                if sync_assets.is_gantt_table(table)
-            ]
+            charts = [table for table in body_of(migrated).findall(W + "tbl") if sync_assets.is_gantt_table(table)]
             self.assertEqual(len(charts), 1)
 
             sync_assets.patch_template()
@@ -304,12 +278,8 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
         self.assertEqual(body.index(plan) + 2, body.index(charts[0]))
         opening = body[body.index(charts[0]) - 1]
         closing = body[body.index(charts[0]) + 1]
-        self.assertFalse(
-            sync_assets.is_landscape(opening.find(f"{W}pPr/{W}sectPr"))
-        )
-        self.assertTrue(
-            sync_assets.is_landscape(closing.find(f"{W}pPr/{W}sectPr"))
-        )
+        self.assertFalse(sync_assets.is_landscape(opening.find(f"{W}pPr/{W}sectPr")))
+        self.assertTrue(sync_assets.is_landscape(closing.find(f"{W}pPr/{W}sectPr")))
 
         # The appendix list names the two reference pages again.
         appendices = sync_assets.find_table(body, sync_assets.APPENDIX_LIST_ANCHOR)
@@ -329,15 +299,9 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
     def test_parameter_notes_are_reworded_in_place(self):
         """Editing a constant re-words the note instead of doubling it."""
         stale_wording = {
-            sync_assets.TRAVEL_NOTE_MOUNTING: sync_assets.TRAVEL_NOTE_MOUNTING.replace(
-                "расходов", "затрат", 1
-            ),
-            sync_assets.TRAVEL_NOTE_PNR: sync_assets.TRAVEL_NOTE_PNR.replace(
-                "расходов", "затрат", 1
-            ),
-            sync_assets.PARAMS_LEGEND: sync_assets.PARAMS_LEGEND.replace(
-                "по проекту", "по объекту"
-            ),
+            sync_assets.TRAVEL_NOTE_MOUNTING: sync_assets.TRAVEL_NOTE_MOUNTING.replace("расходов", "затрат", 1),
+            sync_assets.TRAVEL_NOTE_PNR: sync_assets.TRAVEL_NOTE_PNR.replace("расходов", "затрат", 1),
+            sync_assets.PARAMS_LEGEND: sync_assets.PARAMS_LEGEND.replace("по проекту", "по объекту"),
         }
         with TemporaryDirectory() as tmp, template_copy(tmp) as copy:
             document = read_part(copy, "word/document.xml")
@@ -348,14 +312,8 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
                     sync_assets.set_paragraph_text(paragraph, stale_wording[text])
             # A hand edit that left a second copy of the mounting note behind.
             mounting = sync_assets.find_paragraph(body, sync_assets.MOUNTING_NOTE_ANCHOR)
-            mounting.addnext(
-                sync_assets.note_paragraph(
-                    stale_wording[sync_assets.TRAVEL_NOTE_MOUNTING]
-                )
-            )
-            sync_assets.replace_zip_part(
-                copy, {"word/document.xml": sync_assets.write_xml(document)}
-            )
+            mounting.addnext(sync_assets.note_paragraph(stale_wording[sync_assets.TRAVEL_NOTE_MOUNTING]))
+            sync_assets.replace_zip_part(copy, {"word/document.xml": sync_assets.write_xml(document)})
 
             sync_assets.patch_template()
             migrated = read_part(copy, "word/document.xml")
@@ -366,11 +324,7 @@ class LegacyTemplateMigrationTests(unittest.TestCase):
             self.assertNotIn(stale, texts)
 
         # The bracketed choice of each travel note is still its own yellow run.
-        yellow = [
-            node
-            for node in body_of(migrated).iter(W + "highlight")
-            if node.get(W + "val") == "yellow"
-        ]
+        yellow = [node for node in body_of(migrated).iter(W + "highlight") if node.get(W + "val") == "yellow"]
         self.assertEqual(len(yellow), 5)
 
 
@@ -462,9 +416,7 @@ class RewordOpeningTests(unittest.TestCase):
         return body, paragraph
 
     def test_opening_in_one_run(self):
-        body, paragraph = self._body(
-            sync_assets.run(self.OLD + " на склад Заказчика по адресу: ____________.")
-        )
+        body, paragraph = self._body(sync_assets.run(self.OLD + " на склад Заказчика по адресу: ____________."))
         sync_assets.reword_opening(body, self.OLD, self.NEW)
         self.assertEqual(
             sync_assets.word_text(paragraph),
@@ -482,9 +434,7 @@ class RewordOpeningTests(unittest.TestCase):
             tail,
         )
         sync_assets.reword_opening(body, self.OLD, self.NEW)
-        self.assertEqual(
-            sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика."
-        )
+        self.assertEqual(sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика.")
         # The run behind the opening words keeps its own formatting.
         self.assertIsNotNone(tail.find(f"{W}rPr/{W}b"))
 
@@ -494,9 +444,7 @@ class RewordOpeningTests(unittest.TestCase):
             sync_assets.run("осуществляется на склад Заказчика."),
         )
         sync_assets.reword_opening(body, self.OLD, self.NEW)
-        self.assertEqual(
-            sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика."
-        )
+        self.assertEqual(sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика.")
         # A run that now starts with a space says so.
         remaining = paragraph.findall(W + "r")[1].find(W + "t")
         self.assertEqual(remaining.get(sync_assets.XML_SPACE), "preserve")
@@ -507,9 +455,7 @@ class RewordOpeningTests(unittest.TestCase):
             sync_assets.run(self.OLD + " на склад Заказчика."),
         )
         sync_assets.reword_opening(body, self.OLD, self.NEW)
-        self.assertEqual(
-            sync_assets.word_text(paragraph), "\u00a0" + self.NEW + " на склад Заказчика."
-        )
+        self.assertEqual(sync_assets.word_text(paragraph), "\u00a0" + self.NEW + " на склад Заказчика.")
 
     def test_missing_and_already_reworded_paragraphs(self):
         body, _ = self._body(
@@ -521,29 +467,25 @@ class RewordOpeningTests(unittest.TestCase):
 
         body, paragraph = self._body(sync_assets.run(self.NEW + " на склад Заказчика."))
         sync_assets.reword_opening(body, self.OLD, self.NEW)
-        self.assertEqual(
-            sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика."
-        )
+        self.assertEqual(sync_assets.word_text(paragraph), self.NEW + " на склад Заказчика.")
 
 
 class FontPolicyTests(unittest.TestCase):
     @staticmethod
     def _xml(root: str, inner: str) -> etree._Element:
-        return etree.fromstring(
-            f'<w:{root} xmlns:w="{sync_assets.W_NS}">{inner}</w:{root}>'
-        )
+        return etree.fromstring(f'<w:{root} xmlns:w="{sync_assets.W_NS}">{inner}</w:{root}>')
 
     def test_used_numbering_and_the_style_chain_are_raised(self):
         document = self._xml(
             "document",
-            "<w:body><w:p><w:pPr><w:pStyle w:val=\"child\"/>"
+            '<w:body><w:p><w:pPr><w:pStyle w:val="child"/>'
             '<w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>'
             '<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>text</w:t></w:r>'
             "</w:p></w:body>",
         )
         styles = self._xml(
             "styles",
-            "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"20\"/></w:rPr></w:rPrDefault></w:docDefaults>"
+            '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>'
             '<w:style w:type="paragraph" w:styleId="child">'
             '<w:basedOn w:val="parent"/><w:link w:val="childChar"/>'
             '<w:rPr><w:sz w:val="22"/></w:rPr></w:style>'
@@ -568,33 +510,18 @@ class FontPolicyTests(unittest.TestCase):
         sync_assets.apply_font_policy(document, styles, numbering)
 
         def sizes(element: etree._Element) -> set[str]:
-            return {
-                size.get(W + "val")
-                for tag in ("sz", "szCs")
-                for size in element.iter(W + tag)
-            }
+            return {size.get(W + "val") for tag in ("sz", "szCs") for size in element.iter(W + tag)}
 
         self.assertEqual(sizes(document), {"24"})
         self.assertEqual(sizes(styles.find(W + "docDefaults")), {"24"})
         for style_id in ("child", "parent", "childChar", "parentChar"):
-            style = next(
-                style
-                for style in styles.findall(W + "style")
-                if style.get(W + "styleId") == style_id
-            )
+            style = next(style for style in styles.findall(W + "style") if style.get(W + "styleId") == style_id)
             self.assertEqual(sizes(style), {"24"}, style_id)
         # A style nothing in the document reaches keeps its own size.
-        unused = next(
-            style
-            for style in styles.findall(W + "style")
-            if style.get(W + "styleId") == "unused"
-        )
+        unused = next(style for style in styles.findall(W + "style") if style.get(W + "styleId") == "unused")
         self.assertEqual(sizes(unused), {"20"})
 
-        abstract = {
-            element.get(W + "abstractNumId"): element
-            for element in numbering.findall(W + "abstractNum")
-        }
+        abstract = {element.get(W + "abstractNumId"): element for element in numbering.findall(W + "abstractNum")}
         self.assertEqual(sizes(abstract["10"]), {"24"})
         self.assertEqual(sizes(abstract["11"]), {"22"})
 
@@ -614,11 +541,7 @@ class FontPolicyTests(unittest.TestCase):
         retired = {"20", "22"}
         untouched = []
         for abstract in numbering.findall(W + "abstractNum"):
-            sizes = {
-                size.get(W + "val")
-                for tag in ("sz", "szCs")
-                for size in abstract.iter(W + tag)
-            }
+            sizes = {size.get(W + "val") for tag in ("sz", "szCs") for size in abstract.iter(W + tag)}
             if abstract.get(W + "abstractNumId") in used_abstract:
                 self.assertEqual(sizes & retired, set())
             elif sizes & retired:
@@ -651,16 +574,10 @@ class CheckModeTests(unittest.TestCase):
     def test_edited_template_is_reported_and_left_alone(self):
         with TemporaryDirectory() as tmp, template_copy(tmp) as copy:
             document = read_part(copy, "word/document.xml")
-            paragraph = sync_assets.find_paragraph(
-                body_of(document), sync_assets.WARRANTY_ANCHOR
-            )
+            paragraph = sync_assets.find_paragraph(body_of(document), sync_assets.WARRANTY_ANCHOR)
             # One character of a wording the sync step owns.
-            sync_assets.set_paragraph_text(
-                paragraph, sync_assets.WARRANTY.replace("24 месяца", "25 месяца")
-            )
-            sync_assets.replace_zip_part(
-                copy, {"word/document.xml": sync_assets.write_xml(document)}
-            )
+            sync_assets.set_paragraph_text(paragraph, sync_assets.WARRANTY.replace("24 месяца", "25 месяца"))
+            sync_assets.replace_zip_part(copy, {"word/document.xml": sync_assets.write_xml(document)})
             before = copy.read_bytes()
             code, err = self._run()
             self.assertEqual(code, 1, err)

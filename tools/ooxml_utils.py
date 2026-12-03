@@ -73,25 +73,101 @@ A4_HEIGHT_TWIPS = "16838"
 # The attributes of a run, a paragraph and a table row, in schema order, so a
 # property added to an existing element lands where OOXML expects it.
 RPR_ORDER = (
-    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike",
-    "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid",
-    "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz",
-    "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign",
-    "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+    "rStyle",
+    "rFonts",
+    "b",
+    "bCs",
+    "i",
+    "iCs",
+    "caps",
+    "smallCaps",
+    "strike",
+    "dstrike",
+    "outline",
+    "shadow",
+    "emboss",
+    "imprint",
+    "noProof",
+    "snapToGrid",
+    "vanish",
+    "webHidden",
+    "color",
+    "spacing",
+    "w",
+    "kern",
+    "position",
+    "sz",
+    "szCs",
+    "highlight",
+    "u",
+    "effect",
+    "bdr",
+    "shd",
+    "fitText",
+    "vertAlign",
+    "rtl",
+    "cs",
+    "em",
+    "lang",
+    "eastAsianLayout",
+    "specVanish",
+    "oMath",
 )
 PPR_ORDER = (
-    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
-    "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
-    "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
-    "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid",
-    "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap",
-    "jc", "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl",
-    "divId", "cnfStyle", "rPr", "sectPr", "pPrChange",
+    "pStyle",
+    "keepNext",
+    "keepLines",
+    "pageBreakBefore",
+    "framePr",
+    "widowControl",
+    "numPr",
+    "suppressLineNumbers",
+    "pBdr",
+    "shd",
+    "tabs",
+    "suppressAutoHyphens",
+    "kinsoku",
+    "wordWrap",
+    "overflowPunct",
+    "topLinePunct",
+    "autoSpaceDE",
+    "autoSpaceDN",
+    "bidi",
+    "adjustRightInd",
+    "snapToGrid",
+    "spacing",
+    "ind",
+    "contextualSpacing",
+    "mirrorIndents",
+    "suppressOverlap",
+    "jc",
+    "textDirection",
+    "textAlignment",
+    "textboxTightWrap",
+    "outlineLvl",
+    "divId",
+    "cnfStyle",
+    "rPr",
+    "sectPr",
+    "pPrChange",
 )
 TCPR_ORDER = (
-    "cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd",
-    "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark",
+    "cnfStyle",
+    "tcW",
+    "gridSpan",
+    "hMerge",
+    "vMerge",
+    "tcBorders",
+    "shd",
+    "noWrap",
+    "tcMar",
+    "textDirection",
+    "tcFitText",
+    "vAlign",
+    "hideMark",
 )
+
+
 def replace_zip_part(
     path: Path,
     parts: dict[str, bytes],
@@ -228,9 +304,7 @@ def remove_bookmark(root: etree._Element, name: str) -> None:
         raise ValueError(f"Expected one bookmark {name!r}, found {len(starts)}")
     start = starts[0]
     bm_id = start.get(W + "id")
-    same_id_starts = root.xpath(
-        ".//w:bookmarkStart[@w:id=$id]", namespaces=NS, id=bm_id
-    )
+    same_id_starts = root.xpath(".//w:bookmarkStart[@w:id=$id]", namespaces=NS, id=bm_id)
     ends = root.xpath(".//w:bookmarkEnd[@w:id=$id]", namespaces=NS, id=bm_id)
     position = same_id_starts.index(start)
     if ends:
@@ -257,13 +331,8 @@ def free_bookmark_id(root: etree._Element) -> int:
     the same id twice makes Word repair the file, so every created bookmark asks
     for a free one first.
     """
-    used = set()
-    for tag in ("bookmarkStart", "bookmarkEnd"):
-        for element in root.iter(W + tag):
-            try:
-                used.add(int(element.get(W + "id")))
-            except (TypeError, ValueError):
-                continue
+    ids = [element.get(W + "id", "") for tag in ("bookmarkStart", "bookmarkEnd") for element in root.iter(W + tag)]
+    used = {int(value) for value in ids if value.lstrip("-").isdigit()}
     return max(used, default=0) + 1
 
 
@@ -290,9 +359,7 @@ def add_empty_bookmark(paragraph: etree._Element, name: str, number: int) -> Non
     paragraph.extend((start, end))
 
 
-def insert_in_order(
-    parent: etree._Element, child: etree._Element, order: tuple[str, ...]
-) -> etree._Element:
+def insert_in_order(parent: etree._Element, child: etree._Element, order: tuple[str, ...]) -> etree._Element:
     """Insert `child` into `parent` where the OOXML content model expects it."""
     name = etree.QName(child).localname
     position = len(parent)
@@ -506,9 +573,7 @@ def sync_list_block(
         anchor = bullet
 
 
-def section_heading(
-    body: etree._Element, heading: str, legacy: str | None = None
-) -> etree._Element | None:
+def section_heading(body: etree._Element, heading: str, legacy: str | None = None) -> etree._Element | None:
     """Find a page-two section heading, renaming an earlier wording of it."""
     for paragraph in body.findall(W + "p"):
         text = word_text(paragraph).strip()
@@ -637,6 +702,7 @@ def group_row(example: etree._Element, text: str) -> etree._Element:
 
 def field_runs(instruction: str, cached: str, example: etree._Element | None) -> list[etree._Element]:
     """The runs of a Word field with `instruction` and the `cached` result."""
+
     def holder(child: etree._Element) -> etree._Element:
         result = etree.Element(W + "r")
         if example is not None:
@@ -665,4 +731,3 @@ def field_runs(instruction: str, cached: str, example: etree._Element | None) ->
         run(cached, example),
         holder(end),
     ]
-

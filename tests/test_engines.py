@@ -45,17 +45,30 @@ class EngineTests(unittest.TestCase):
             ("1", "B18", "Спецификация оборудования НВТ"),
             ("1", "B24", "Спецификация оборудования НВТ"),
             ("1", "B58", "Спецификация оборудования Эксара"),
-            ("1", "C4", "First"), ("1", "D4", "A"), ("1", "G4", 1),
-            ("1", "C20", "Second"), ("1", "D20", "B"), ("1", "G20", 2),
-            ("1", "C25", "Third"), ("1", "D25", "C"), ("1", "G25", 3),
-            ("1", "C59", "Fourth"), ("1", "D59", "D"), ("1", "G59", 4),
+            ("1", "C4", "First"),
+            ("1", "D4", "A"),
+            ("1", "G4", 1),
+            ("1", "C20", "Second"),
+            ("1", "D20", "B"),
+            ("1", "G20", 2),
+            ("1", "C25", "Third"),
+            ("1", "D25", "C"),
+            ("1", "G25", 3),
+            ("1", "C59", "Fourth"),
+            ("1", "D59", "D"),
+            ("1", "G59", 4),
         ]
         vba, python, _ = rows_in_both(cells)
         self.assertEqual(vba, python)
-        self.assertEqual([r[1] for r in python if r[5] == "H"], [
-            "Шкафное оборудование ПТК (шкаф 1)", "Оборудование ПТК (шкаф 1)",
-            "Оборудование ПТК (шкаф 1)", "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
-        ])
+        self.assertEqual(
+            [r[1] for r in python if r[5] == "H"],
+            [
+                "Шкафное оборудование ПТК (шкаф 1)",
+                "Оборудование ПТК (шкаф 1)",
+                "Оборудование ПТК (шкаф 1)",
+                "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
+            ],
+        )
         self.assertEqual([r[1] for r in python if r[5] == "I"], ["First", "Second", "Third", "Fourth"])
 
     def test_text_quantities_and_articles(self):
@@ -64,19 +77,21 @@ class EngineTests(unittest.TestCase):
         articles = ("0441504", "1-2", "=article")
         for row, value in zip(range(20, 29), values, strict=True):
             article = articles[(row - 20) % len(articles)]
-            cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article),
-                          ("1", f"G{row}", value)])
+            cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article), ("1", f"G{row}", value)])
         vba, python, _ = rows_in_both(cells)
         self.assertEqual(vba, python)
         self.assertEqual([r[4] for r in python if r[5] == "I"], [3.5, 3.5, 4, 0.5])
-        self.assertEqual([r[2] for r in python if r[5] == "I"],
-                         ["0441504", "1-2", "=article", "=article"])
+        self.assertEqual([r[2] for r in python if r[5] == "I"], ["0441504", "1-2", "=article", "=article"])
 
     def test_unknown_caption_clears_vba_preview_and_rejects_python(self):
         app = ExcelApplication.open(WORKBOOK)
         wb = load_workbook_quiet(WORKBOOK)
-        cells = [("1", "C4", "first"), ("1", "D4", "A"), ("1", "G4", 2),
-                 ("1", "B18", "Спецификация оборудования 3-х поставшиков")]
+        cells = [
+            ("1", "C4", "first"),
+            ("1", "D4", "A"),
+            ("1", "G4", 2),
+            ("1", "B18", "Спецификация оборудования 3-х поставшиков"),
+        ]
         for sheet, ref, value in cells:
             app.sheet(sheet).set_value(ref, value)
             wb[sheet][ref] = value
@@ -95,9 +110,23 @@ class EngineTests(unittest.TestCase):
         """Both engines normalise a cell the same way, whatever the locale."""
         app = ExcelApplication.open(WORKBOOK)
         for value in (
-            2.5, 3, 1e-07, 4e-07, 1.2345678901234567, -0.5,
-            "  Модуль  ", "\u00a0Модуль\u00a0", "Мод\u00a0уль", "a\tb", "a\nb", "", "\u00a0",
-            1234567.5, 100, 0.000123, "-0",
+            2.5,
+            3,
+            1e-07,
+            4e-07,
+            1.2345678901234567,
+            -0.5,
+            "  Модуль  ",
+            "\u00a0Модуль\u00a0",
+            "Мод\u00a0уль",
+            "a\tb",
+            "a\nb",
+            "",
+            "\u00a0",
+            1234567.5,
+            100,
+            0.000123,
+            "-0",
         ):
             with self.subTest(value=value):
                 self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value))
@@ -109,9 +138,7 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual(app.run("НомерПредложения", value), format_number(value))
 
     def test_nbsp_edges_of_a_description_do_not_reach_the_preview(self):
-        vba, python, data = rows_in_both(
-            [("1", "C4", "\u00a0Модуль\u00a0"), ("1", "D4", "art"), ("1", "G4", 1)]
-        )
+        vba, python, data = rows_in_both([("1", "C4", "\u00a0Модуль\u00a0"), ("1", "D4", "art"), ("1", "G4", 1)])
         self.assertEqual(data.issues, [])
         self.assertEqual(vba, python)
         self.assertEqual(python[-1][1], "Модуль")
@@ -173,9 +200,7 @@ class SparePartsRollupTests(unittest.TestCase):
             ],
             row,
         )
-        return _eval_cell(
-            values["Spare parts"], formulas["Spare parts"], values, formulas, row, 7
-        )
+        return _eval_cell(values["Spare parts"], formulas["Spare parts"], values, formulas, row, 7)
 
     def _spare_item(self, rows):
         """The preview row the Spare parts position ends up in."""
@@ -184,9 +209,15 @@ class SparePartsRollupTests(unittest.TestCase):
     def test_integer_quantities_across_three_cabinets(self):
         cells = [
             ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"), ("1", "D4", "ART-X"), ("1", "G4", 3),
-            ("2", "C4", "Модуль"), ("2", "D4", "ART-X"), ("2", "G4", 4),
-            ("3", "C4", "Модуль"), ("3", "D4", "ART-X"), ("3", "G4", 5),
+            ("1", "C4", "Модуль"),
+            ("1", "D4", "ART-X"),
+            ("1", "G4", 3),
+            ("2", "C4", "Модуль"),
+            ("2", "D4", "ART-X"),
+            ("2", "G4", 4),
+            ("3", "C4", "Модуль"),
+            ("3", "D4", "ART-X"),
+            ("3", "G4", 5),
         ]
         vba, python, data = rows_in_both(cells)
         self.assertEqual(data.issues, [])
@@ -201,8 +232,12 @@ class SparePartsRollupTests(unittest.TestCase):
         # and 10.000000000000002 as binary floats, which would round up to 2.
         cells = [("Spare parts", "D3", "ART-X")]
         for sheet, row, qty in (
-            ("1", 4, 1.1), ("1", 5, 1.3), ("1", 6, 3.4),
-            ("2", 4, 1.4), ("2", 5, 1.4), ("2", 6, 1.4),
+            ("1", 4, 1.1),
+            ("1", 5, 1.3),
+            ("1", 6, 3.4),
+            ("2", 4, 1.4),
+            ("2", 5, 1.4),
+            ("2", 6, 1.4),
         ):
             cells += [
                 (sheet, f"C{row}", "Модуль"),
@@ -218,7 +253,9 @@ class SparePartsRollupTests(unittest.TestCase):
     def test_trailing_space_in_the_cabinet_article_does_not_match(self):
         cells = [
             ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"), ("1", "D4", "ART-X "), ("1", "G4", 5),
+            ("1", "C4", "Модуль"),
+            ("1", "D4", "ART-X "),
+            ("1", "G4", 5),
         ]
         vba, python, data = rows_in_both(cells)
         self.assertEqual(data.issues, [])
@@ -242,9 +279,7 @@ class SparePartsRollupTests(unittest.TestCase):
             1,
         )
         # An article with a line break is still compared verbatim.
-        self.assertEqual(
-            self._rollup(load_workbook_quiet(WORKBOOK), "A\nB", [("1", 4, "A\nB", 5)]), 1
-        )
+        self.assertEqual(self._rollup(load_workbook_quiet(WORKBOOK), "A\nB", [("1", 4, "A\nB", 5)]), 1)
         # The decimal sum of 0.2 + 0.2 + 0.2 + 9.4 is exactly 10.
         self.assertEqual(
             self._rollup(
@@ -261,8 +296,12 @@ class SparePartsRollupTests(unittest.TestCase):
                 load_workbook_quiet(WORKBOOK),
                 "ART-X",
                 [
-                    ("1", 4, "ART-X", 1.1), ("1", 5, "ART-X", 1.3), ("1", 6, "ART-X", 3.4),
-                    ("2", 4, "ART-X", 1.4), ("2", 5, "ART-X", 1.4), ("2", 6, "ART-X", 1.4),
+                    ("1", 4, "ART-X", 1.1),
+                    ("1", 5, "ART-X", 1.3),
+                    ("1", 6, "ART-X", 3.4),
+                    ("2", 4, "ART-X", 1.4),
+                    ("2", 5, "ART-X", 1.4),
+                    ("2", 6, "ART-X", 1.4),
                 ],
             ),
             1,
@@ -285,9 +324,15 @@ class SparePartsRollupTests(unittest.TestCase):
         criteria = ["A*1", "A?1", "A~1", "=AX1", ">A", "<B", "0441504"]
         cells = [("Spare parts", f"D{row}", criterion) for row, criterion in enumerate(criteria, 3)]
         cells += [
-            ("1", "C4", "Модуль"), ("1", "D4", "AX1"), ("1", "G4", 5),
-            ("1", "C5", "Модуль"), ("1", "D5", "A1"), ("1", "G5", 5),
-            ("1", "C6", "Модуль"), ("1", "D6", "0441504"), ("1", "G6", 5),
+            ("1", "C4", "Модуль"),
+            ("1", "D4", "AX1"),
+            ("1", "G4", 5),
+            ("1", "C5", "Модуль"),
+            ("1", "D5", "A1"),
+            ("1", "G5", 5),
+            ("1", "C6", "Модуль"),
+            ("1", "D6", "0441504"),
+            ("1", "G6", 5),
         ]
         vba, python, data = rows_in_both(cells)
         # A*1 and A?1 are patterns that match AX1 and A1, =AX1 compares for
@@ -307,7 +352,9 @@ class SparePartsRollupTests(unittest.TestCase):
     def test_unresolved_cabinet_formulas_are_left_to_excel(self):
         cells = [
             ("Spare parts", "D3", "ART-X"),
-            ("1", "C4", "Модуль"), ("1", "D4", '=UPPER("art-x")'), ("1", "G4", "=2+3"),
+            ("1", "C4", "Модуль"),
+            ("1", "D4", '=UPPER("art-x")'),
+            ("1", "G4", "=2+3"),
         ]
         vba, python, data = rows_in_both(cells, keep_formulas=True)
         # Excel resolves both cabinet formulas and rolls the five units up.
@@ -355,9 +402,5 @@ class SparePartsRollupTests(unittest.TestCase):
     def test_row_without_an_article_rolls_nothing_up(self):
         values, formulas = self._workbooks()
         values["Spare parts"]["G3"] = None
-        self.assertEqual(
-            self._rollup_with_cache(values, formulas, None, [("1", 4, None, 5)]), 0
-        )
-        self.assertEqual(
-            self._rollup_with_cache(values, formulas, "", [("1", 4, "", 5)]), 0
-        )
+        self.assertEqual(self._rollup_with_cache(values, formulas, None, [("1", 4, None, 5)]), 0)
+        self.assertEqual(self._rollup_with_cache(values, formulas, "", [("1", 4, "", 5)]), 0)

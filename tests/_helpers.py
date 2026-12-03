@@ -39,9 +39,7 @@ def load_workbook_quiet(source, *, data_only: bool = False):
 
 def workbook_pair(source=WORKBOOK):
     """The same workbook as Excel saved it (values) and wrote it (formulas)."""
-    return load_workbook_quiet(source, data_only=True), load_workbook_quiet(
-        source, data_only=False
-    )
+    return load_workbook_quiet(source, data_only=True), load_workbook_quiet(source, data_only=False)
 
 
 def normalise_preview_rows(rows):
@@ -94,11 +92,7 @@ def run_both_engines(cells, *, keep_formulas: bool = False, as_text: bool = True
         if as_text and isinstance(value, str) and not formula:
             wb[sheet][ref].data_type = "s"
     app.run("ОбновитьСпецификациюТКП")
-    vba = [
-        row
-        for row in preview_rows(app.sheet("Спец_ТКП"))
-        if row[1] is not None
-    ]
+    vba = [row for row in preview_rows(app.sheet("Спец_ТКП")) if row[1] is not None]
     data = read_tkp_data(wb)
     python = build_preview_rows(data.sections)
     return normalise_preview_rows(vba), normalise_preview_rows(python), data
@@ -112,10 +106,7 @@ def element_text(element) -> str:
 def rows_of(table) -> list[list[str]]:
     """The cell texts of every row; a merged row yields a single cell."""
     return [
-        [
-            " ".join("".join(p.itertext()) for p in cell.findall(f"{W}p")).strip()
-            for cell in row.findall(f"{W}tc")
-        ]
+        [" ".join("".join(p.itertext()) for p in cell.findall(f"{W}p")).strip() for cell in row.findall(f"{W}tc")]
         for row in table.findall(f"{W}tr")
     ]
 

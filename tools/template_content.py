@@ -97,15 +97,12 @@ LEGACY_NOTE_HEADING = "Примечание:"
 EXCLUSIONS_HEADING = "Не входит в объём предложения:"
 EXCLUSIONS_INTRO = ""
 EXCLUSIONS_ITEMS = (
-    "поставка, монтаж и подключение датчиков, измерительных преобразователей и "
-    "исполнительных механизмов;",
-    "внешние кабельные связи между датчиками, механизмами и шкафами управления: "
-    "поставка, прокладка и расключение;",
+    "поставка, монтаж и подключение датчиков, измерительных преобразователей и исполнительных механизмов;",
+    "внешние кабельные связи между датчиками, механизмами и шкафами управления: поставка, прокладка и расключение;",
     "строительная часть, подготовка помещений и устройство оснований под шкафы;",
     "поставка и установка АРМ и серверов верхнего уровня;",
     "электропитание шкафов, включая ИБП и контур гарантированного питания;",
-    "проектная документация стадий «П» и «Р» по объекту в целом: Исполнитель "
-    "разрабатывает РКД в части ПТК АСУ ТП;",
+    "проектная документация стадий «П» и «Р» по объекту в целом: Исполнитель разрабатывает РКД в части ПТК АСУ ТП;",
     "метрологическая аттестация измерительных каналов и поверка средств измерений;",
     "экспертиза промышленной безопасности документации и технических устройств;",
     "мероприятия по категорированию объекта КИИ и выполнению требований ФСТЭК "
@@ -178,10 +175,7 @@ WARRANTY = (
     "с даты поставки."
 )
 STATUS_DOCUMENT_ANCHOR = "Настоящий документ"
-STATUS_DOCUMENT = (
-    "Настоящий документ не является публичной офертой; окончательные условия "
-    "определяются Договором."
-)
+STATUS_DOCUMENT = "Настоящий документ не является публичной офертой; окончательные условия определяются Договором."
 CONFIDENTIALITY_ANCHOR = "Информация, содержащаяся"
 CONFIDENTIALITY = (
     "Информация, содержащаяся в настоящем документе, представляет собой "
@@ -222,8 +216,7 @@ REWORDINGS = (
     ),
     (
         "Система «МИРТС» является основой создаваемой АСУ",
-        "ПТК АРКС400 входит в состав системы «МИРТС», которая является основой "
-        "создаваемой АСУ",
+        "ПТК АРКС400 входит в состав системы «МИРТС», которая является основой создаваемой АСУ",
     ),
 )
 
@@ -361,8 +354,7 @@ DOCUMENT_BLOCKS = (
             "Протоколы приёмо‑сдаточных испытаний (ПСИ)",
             "Протокол проверки наличия цепи между заземлителями и заземляемыми элементами",
             "Протокол измерения сопротивления изоляции",
-            "Протокол проверки автоматических выключателей в электроустановках "
-            "напряжением до 1000 В",
+            "Протокол проверки автоматических выключателей в электроустановках напряжением до 1000 В",
             "Кабельный журнал",
             "Исполнительные схемы",
         ),
@@ -426,10 +418,7 @@ TERMS = (
 # the bars told the reader nothing new. A template of the previous revision
 # carries both paragraphs, and the sync step removes them.
 LEGACY_GANTT_HEADING = "Диаграмма Ганта:"
-LEGACY_GANTT_CAPTION = (
-    "Полосы показывают недели выполнения этапов; отсчёт недель — с даты "
-    "заключения Договора."
-)
+LEGACY_GANTT_CAPTION = "Полосы показывают недели выполнения этапов; отсчёт недель — с даты заключения Договора."
 GANTT_ANCHOR = "20 (двадцать) недель с даты поступления авансового платежа"
 # Stage names match the parameters table and the table of stages word for word;
 # an earlier revision drew «Разработка РКД» in the chart against «Разработка РКД
@@ -448,25 +437,102 @@ GANTT_WEEKS = 35
 
 # CT_* child order, so that generated properties stay schema-valid for Word.
 RPR_ORDER = (
-    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike",
-    "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid",
-    "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz",
-    "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign",
-    "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+    "rStyle",
+    "rFonts",
+    "b",
+    "bCs",
+    "i",
+    "iCs",
+    "caps",
+    "smallCaps",
+    "strike",
+    "dstrike",
+    "outline",
+    "shadow",
+    "emboss",
+    "imprint",
+    "noProof",
+    "snapToGrid",
+    "vanish",
+    "webHidden",
+    "color",
+    "spacing",
+    "w",
+    "kern",
+    "position",
+    "sz",
+    "szCs",
+    "highlight",
+    "u",
+    "effect",
+    "bdr",
+    "shd",
+    "fitText",
+    "vertAlign",
+    "rtl",
+    "cs",
+    "em",
+    "lang",
+    "eastAsianLayout",
+    "specVanish",
+    "oMath",
 )
 PPR_ORDER = (
-    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
-    "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
-    "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct",
-    "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
-    "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents",
-    "suppressOverlap", "jc", "textDirection", "textAlignment",
-    "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr",
+    "pStyle",
+    "keepNext",
+    "keepLines",
+    "pageBreakBefore",
+    "framePr",
+    "widowControl",
+    "numPr",
+    "suppressLineNumbers",
+    "pBdr",
+    "shd",
+    "tabs",
+    "suppressAutoHyphens",
+    "kinsoku",
+    "wordWrap",
+    "overflowPunct",
+    "topLinePunct",
+    "autoSpaceDE",
+    "autoSpaceDN",
+    "bidi",
+    "adjustRightInd",
+    "snapToGrid",
+    "spacing",
+    "ind",
+    "contextualSpacing",
+    "mirrorIndents",
+    "suppressOverlap",
+    "jc",
+    "textDirection",
+    "textAlignment",
+    "textboxTightWrap",
+    "outlineLvl",
+    "divId",
+    "cnfStyle",
+    "rPr",
+    "sectPr",
 )
 TCPR_ORDER = (
-    "cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd",
-    "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark",
-    "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange",
+    "cnfStyle",
+    "tcW",
+    "gridSpan",
+    "hMerge",
+    "vMerge",
+    "tcBorders",
+    "shd",
+    "noWrap",
+    "tcMar",
+    "textDirection",
+    "tcFitText",
+    "vAlign",
+    "hideMark",
+    "headers",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "tcPrChange",
 )
 
 W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
@@ -504,10 +570,7 @@ A4_WIDTH_TWIPS = "11906"
 A4_HEIGHT_TWIPS = "16838"
 
 
-
-def _apply_title_and_header_bookmarks(
-    body: etree._Element, header: etree._Element
-) -> None:
+def _apply_title_and_header_bookmarks(body: etree._Element, header: etree._Element) -> None:
     number_cell = customer_cell = object_cell = subject_cell = None
     for table in body.findall(".//w:tbl", NS):
         rows = table.findall("w:tr", NS)
@@ -531,9 +594,7 @@ def _apply_title_and_header_bookmarks(
         if child.tag != W + "pPr":
             number_p.remove(child)
     number_start, number_end = bookmark("Num", free_bookmark_id(xml_root(number_p)))
-    number_p.extend(
-        (number_start, run(NUMBER_PLACEHOLDER, original_run), number_end)
-    )
+    number_p.extend((number_start, run(NUMBER_PLACEHOLDER, original_run), number_end))
 
     for cell, name in ((customer_cell, "Customer"), (object_cell, "Object")):
         p = cell.find("w:p", NS)
@@ -563,11 +624,7 @@ def _apply_title_and_header_bookmarks(
         )
 
     running_header = next(
-        (
-            p
-            for p in header.findall(".//w:p", NS)
-            if RUNNING_HEAD_TEXT in word_text(p)
-        ),
+        (p for p in header.findall(".//w:p", NS) if RUNNING_HEAD_TEXT in word_text(p)),
         None,
     )
     if running_header is None:
@@ -648,9 +705,7 @@ def add_project_duration(body: etree._Element) -> None:
     rows = table.findall(W + "tr")
     if any(DURATION_LABEL in word_text(row) for row in rows):
         return
-    totals = next(
-        row for row in rows if word_text(row).strip().startswith(DURATION_ANCHOR)
-    )
+    totals = next(row for row in rows if word_text(row).strip().startswith(DURATION_ANCHOR))
     row = drop_para_ids(deepcopy(totals.getprevious()))
     cells = row.findall(W + "tc")
     set_cell_text(cells[0], "")
@@ -741,26 +796,21 @@ def extend_appendix_list(body: etree._Element) -> None:
 
 def is_appendix_label(paragraph: etree._Element) -> bool:
     """A «Приложение N» label: its number is a SEQ field, not typed in."""
-    return any(
-        "SEQ App" in (instruction.text or "")
-        for instruction in paragraph.iter(W + "instrText")
-    )
+    return any("SEQ App" in (instruction.text or "") for instruction in paragraph.iter(W + "instrText"))
 
 
 def appendix_number(body: etree._Element, target: etree._Element) -> str:
     """The number an appendix label at `target`'s place in the document shows."""
     position = body.index(target)
     before = sum(
-        1
-        for paragraph in body.findall(W + "p")
-        if is_appendix_label(paragraph) and body.index(paragraph) < position
+        1 for paragraph in body.findall(W + "p") if is_appendix_label(paragraph) and body.index(paragraph) < position
     )
     return str(before + 1)
 
 
 def cached_appendix_number(label: etree._Element) -> etree._Element:
     """The «w:t» of the label that holds the number until Word recalculates it."""
-    return [value for value in label.iter(W + "t")][-1]
+    return list(label.iter(W + "t"))[-1]
 
 
 def appendix_label(example: etree._Element, number: str) -> etree._Element:
@@ -774,9 +824,7 @@ def appendix_label(example: etree._Element, number: str) -> etree._Element:
 
 def add_reference_appendix_labels(body: etree._Element) -> None:
     """Label the reference pages as Приложение 9 and Приложение 10."""
-    example = next(
-        paragraph for paragraph in body.findall(W + "p") if is_appendix_label(paragraph)
-    )
+    example = next(paragraph for paragraph in body.findall(W + "p") if is_appendix_label(paragraph))
     for _, anchor in REFERENCE_APPENDICES:
         title = find_paragraph(body, anchor)
         label = title.getprevious()
@@ -805,9 +853,7 @@ def add_document_blocks(body: etree._Element) -> None:
     table = find_table(body, DOCUMENTS_ANCHOR)
     rows = table.findall(W + "tr")
     header = rows[0]
-    example = next(
-        (row for row in rows[1:] if len(row.findall(W + "tc")) > 1), None
-    )
+    example = next((row for row in rows[1:] if len(row.findall(W + "tc")) > 1), None)
     if example is None:
         raise ValueError("Could not locate a document row to clone in Appendix 4")
     for row in rows[1:]:
@@ -866,9 +912,7 @@ def sync_note(
     An existing note is re-worded in place, which keeps its paragraph formatting
     and its yellow parameter runs; a missing one is created after `anchor`.
     """
-    note = keep_one(
-        [paragraph for paragraph in block if word_text(paragraph).strip().startswith(prefix)]
-    )
+    note = keep_one([paragraph for paragraph in block if word_text(paragraph).strip().startswith(prefix)])
     if note is None:
         note = note_paragraph(text)
         anchor.addnext(note)
@@ -893,8 +937,7 @@ def add_parameter_notes(body: etree._Element) -> None:
     block = note_block(mounting_note)
     travel = sync_note(block, TRAVEL_NOTE_PREFIX, TRAVEL_NOTE_MOUNTING, mounting_note)
     sync_note(
-        [paragraph for paragraph in block
-         if word_text(paragraph).strip().startswith(PARAMS_LEGEND_ANCHOR)],
+        [paragraph for paragraph in block if word_text(paragraph).strip().startswith(PARAMS_LEGEND_ANCHOR)],
         PARAMS_LEGEND_ANCHOR,
         PARAMS_LEGEND,
         travel,
@@ -942,11 +985,7 @@ def add_mounting_scope(body: etree._Element) -> None:
     ]:
         body.remove(heading)
 
-    intros = [
-        paragraph
-        for paragraph in body.findall(W + "p")
-        if word_text(paragraph).strip() == SITE_READINESS_INTRO
-    ]
+    intros = [paragraph for paragraph in body.findall(W + "p") if word_text(paragraph).strip() == SITE_READINESS_INTRO]
     if not intros:
         intro = paragraph_text_of(note, SITE_READINESS_INTRO)
         note.addprevious(intro)
@@ -955,18 +994,14 @@ def add_mounting_scope(body: etree._Element) -> None:
     # without finding its heading left a second copy behind: keep one block.
     for extra in intros[1:]:
         following = extra.getnext()
-        while following is not None and following.tag == W + "p" and is_item_bullet(
-            following
-        ):
+        while following is not None and following.tag == W + "p" and is_item_bullet(following):
             following.getparent().remove(following)
             following = extra.getnext()
         body.remove(extra)
     intro = intros[0]
     current = []
     following = intro.getnext()
-    while following is not None and following.tag == W + "p" and is_item_bullet(
-        following
-    ):
+    while following is not None and following.tag == W + "p" and is_item_bullet(following):
         current.append(following)
         following = following.getnext()
     for paragraph, text in zip(current, SITE_READINESS, strict=False):
@@ -996,9 +1031,7 @@ def add_terms_page(body: etree._Element) -> None:
             raise ValueError("Could not locate the terms table")
         fill_terms_table(table)
         return
-    heading = paragraph_text_of(
-        find_paragraph(body, "Приложения", exact=True), TERMS_TITLE
-    )
+    heading = paragraph_text_of(find_paragraph(body, "Приложения", exact=True), TERMS_TITLE)
     insert_in_order(heading.find(W + "pPr"), etree.Element(W + "pageBreakBefore"), PPR_ORDER)
     intro = paragraph_text_of(find_paragraph(body, BASIS_INTRO), TERMS_INTRO)
     section = body.find(W + "sectPr")
@@ -1024,9 +1057,7 @@ def find_terms_table(body: etree._Element) -> etree._Element | None:
 def fill_terms_table(table: etree._Element) -> None:
     """Rewrite the rows of the terms table from the constants."""
     rows = table.findall(W + "tr")
-    example = next(
-        row for row in rows[1:] if len(row.findall(W + "tc")) > 1
-    )
+    example = next(row for row in rows[1:] if len(row.findall(W + "tc")) > 1)
     for row in rows[1:]:
         table.remove(row)
     for abbreviation, meaning in TERMS:
@@ -1263,10 +1294,28 @@ def blank_paragraph_example(body: etree._Element) -> etree._Element | None:
 
 
 SECTPR_ORDER = (
-    "headerReference", "footerReference", "footnotePr", "endnotePr", "type",
-    "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols",
-    "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi",
-    "rtlGutter", "docGrid", "printerSettings", "sectPrChange",
+    "headerReference",
+    "footerReference",
+    "footnotePr",
+    "endnotePr",
+    "type",
+    "pgSz",
+    "pgMar",
+    "paperSrc",
+    "pgBorders",
+    "lnNumType",
+    "pgNumType",
+    "cols",
+    "formProt",
+    "vAlign",
+    "noEndnote",
+    "titlePg",
+    "textDirection",
+    "bidi",
+    "rtlGutter",
+    "docGrid",
+    "printerSettings",
+    "sectPrChange",
 )
 
 
@@ -1390,9 +1439,7 @@ def add_gantt(body: etree._Element) -> None:
 
     charts = [table for table in body.findall(W + "tbl") if is_gantt_table(table)]
     if len(charts) != 1:
-        raise ValueError(
-            f"Expected one Gantt chart after the rebuild, found {len(charts)}"
-        )
+        raise ValueError(f"Expected one Gantt chart after the rebuild, found {len(charts)}")
 
 
 def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
@@ -1405,9 +1452,7 @@ def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
     return False
 
 
-def raise_text_sizes(
-    element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()
-) -> int:
+def raise_text_sizes(element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()) -> int:
     """Bring every 10 pt / 11 pt run up to the 12 pt house size.
 
     Everything below `keep_inside` keeps its own size: the calendar-plan table
@@ -1426,11 +1471,7 @@ def raise_text_sizes(
 
 def calendar_plan_tables(document: etree._Element) -> tuple[etree._Element, ...]:
     """The table of stages in Appendix 8: the one with the «Плановая дата» column."""
-    return tuple(
-        table
-        for table in document.findall(f".//{W}tbl")
-        if CALENDAR_PLAN_ANCHOR in word_text(table)
-    )
+    return tuple(table for table in document.findall(f".//{W}tbl") if CALENDAR_PLAN_ANCHOR in word_text(table))
 
 
 def used_style_ids(document: etree._Element, styles: etree._Element) -> set[str]:
@@ -1440,14 +1481,8 @@ def used_style_ids(document: etree._Element, styles: etree._Element) -> set[str]
     is the base or the linked character style of one that it does name, so the
     closure has to follow both references all the way down.
     """
-    definitions = {
-        style.get(W + "styleId"): style for style in styles.findall(W + "style")
-    }
-    pending = [
-        style.get(W + "val")
-        for tag in ("pStyle", "rStyle", "tblStyle")
-        for style in document.iter(W + tag)
-    ]
+    definitions = {style.get(W + "styleId"): style for style in styles.findall(W + "style")}
+    pending = [style.get(W + "val") for tag in ("pStyle", "rStyle", "tblStyle") for style in document.iter(W + tag)]
     used: set[str] = set()
     while pending:
         style_id = pending.pop()
@@ -1464,9 +1499,7 @@ def used_style_ids(document: etree._Element, styles: etree._Element) -> set[str]
     return used
 
 
-def apply_font_policy(
-    document: etree._Element, styles: etree._Element, numbering: etree._Element
-) -> None:
+def apply_font_policy(document: etree._Element, styles: etree._Element, numbering: etree._Element) -> None:
     """Apply the 12 pt rule to the text, its numbering and the styles it uses.
 
     Headers and footers are left alone: they carry their own small sizes, and

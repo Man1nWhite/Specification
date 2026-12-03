@@ -84,8 +84,10 @@ class FailLoudlyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.docx"
             out.write_bytes(b"previous")
-            with (patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
-                  self.assertRaises(PermissionError)):
+            with (
+                patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
+                self.assertRaises(PermissionError),
+            ):
                 generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
             self.assertEqual(out.read_bytes(), b"previous")
             self.assertEqual(list(Path(tmp).iterdir()), [out])
@@ -168,6 +170,7 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("демонстрационных данных", err.getvalue())
             with ZipFile(TEMPLATE) as src, ZipFile(out) as dst:
+
                 def headers(z):
                     return sorted(n for n in z.namelist() if n.startswith("word/header") and n.endswith(".xml"))
 
@@ -232,9 +235,11 @@ class FailLoudlyTests(unittest.TestCase):
                 data = read_tkp_data(wb)
                 self.assertEqual(data.issues, [])
                 titles = [section.title for section in data.sections]
-                expected = {"SW(w.o.VAT)": "Программное обеспечение",
-                            "Spare parts": "ЗИП",
-                            "1": "Оборудование ПТК (шкаф 1)"}[canonical]
+                expected = {
+                    "SW(w.o.VAT)": "Программное обеспечение",
+                    "Spare parts": "ЗИП",
+                    "1": "Оборудование ПТК (шкаф 1)",
+                }[canonical]
                 self.assertIn(expected, titles)
 
     def test_preview_sheet_missing_bookmark_names_the_bookmark(self):
@@ -249,8 +254,7 @@ class FailLoudlyTests(unittest.TestCase):
                         for el in list(root.iter(f"{W}bookmarkStart")):
                             if el.get(f"{W}name") == "Spec_Table":
                                 el.getparent().remove(el)
-                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8",
-                                              standalone=True)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
                     dst.writestr(info, data)
             out = Path(tmp) / "out.docx"
             out.write_bytes(b"previous")
@@ -280,17 +284,13 @@ class FailLoudlyTests(unittest.TestCase):
         data = read_tkp_data(WORKBOOK)
         doc = open_word_template(TEMPLATE)
         body = doc.element.find(f"{W}body")
-        before_bookmarks = sorted(
-            el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart")
-        )
+        before_bookmarks = sorted(el.get(f"{W}name") for el in doc.element.iter(f"{W}bookmarkStart"))
         before_ends = len(list(doc.element.iter(f"{W}bookmarkEnd")))
         populate_spec_table(doc, data.sections)
-        starts = [el for el in doc.element.iter(f"{W}bookmarkStart")
-                  if el.get(f"{W}name") == "Spec_Table"]
+        starts = [el for el in doc.element.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"]
         self.assertEqual(len(starts), 1)
         self.assertEqual(
-            len([el for el in doc.element.iter(f"{W}bookmarkEnd")
-                 if el.get(f"{W}id") == starts[0].get(f"{W}id")]),
+            len([el for el in doc.element.iter(f"{W}bookmarkEnd") if el.get(f"{W}id") == starts[0].get(f"{W}id")]),
             1,
         )
         self.assertEqual(
@@ -300,9 +300,8 @@ class FailLoudlyTests(unittest.TestCase):
         self.assertEqual(len(list(doc.element.iter(f"{W}bookmarkEnd"))), before_ends)
         # The table sits exactly where the anchor paragraph was: right after the
         # heading and right before the notes, with no empty paragraph between.
-        heading = next(p for p in body.findall(f"{W}p")
-                       if "Спецификация оборудования" in "".join(p.itertext()))
-        following = list(body)[list(body).index(heading) + 1:]
+        heading = next(p for p in body.findall(f"{W}p") if "Спецификация оборудования" in "".join(p.itertext()))
+        following = list(body)[list(body).index(heading) + 1 :]
         following = [el for el in following if el.tag != f"{W}bookmarkEnd"]
         self.assertEqual(following[0].tag, f"{W}tbl")
         self.assertIn("Примечания к Приложению", "".join(following[1].itertext()))

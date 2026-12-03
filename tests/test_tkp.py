@@ -71,16 +71,10 @@ class TKPTest(unittest.TestCase):
             header = etree.fromstring(archive.read("word/header1.xml"))
         body = document.find(".//w:body", NS)
         self.assertIsNotNone(body)
-        notes = next(
-            p
-            for p in body.findall("w:p", NS)
-            if "Примечания к Приложению" in "".join(p.itertext())
-        )
+        notes = next(p for p in body.findall("w:p", NS) if "Примечания к Приложению" in "".join(p.itertext()))
         target = {}
         for name in ("Num", "Customer", "Object", "Subject", "Spec_Table"):
-            starts = document.xpath(
-                ".//w:bookmarkStart[@w:name=$name]", namespaces=NS, name=name
-            )
+            starts = document.xpath(".//w:bookmarkStart[@w:name=$name]", namespaces=NS, name=name)
             self.assertEqual(len(starts), 1)
             self.assertIsNot(starts[0].getparent(), notes)
             target[name] = starts[0]
@@ -135,13 +129,9 @@ class TKPTest(unittest.TestCase):
             finally:
                 sync_assets.TEMPLATE_DOTX = original
         self.assertEqual(sorted(before), sorted(first))
-        self.assertEqual(
-            [name for name in sorted(before) if before[name] != first[name]], []
-        )
+        self.assertEqual([name for name in sorted(before) if before[name] != first[name]], [])
         self.assertEqual(sorted(first), sorted(second))
-        self.assertEqual(
-            [name for name in sorted(first) if first[name] != second[name]], []
-        )
+        self.assertEqual([name for name in sorted(first) if first[name] != second[name]], [])
 
     def test_default_template_is_only_the_dotx_asset(self):
         self.assertEqual(find_default_template(ROOT), TEMPLATE)
@@ -311,10 +301,7 @@ class TKPTest(unittest.TestCase):
         title = core.find("{http://purl.org/dc/elements/1.1/}title")
         self.assertIsNotNone(title)
         self.assertEqual(title.text, "ТКП")
-        parts = app.find(
-            "{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}"
-            "TitlesOfParts"
-        )
+        parts = app.find("{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}TitlesOfParts")
         assert parts is not None
         first = parts.find(
             "{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}vector"
@@ -359,11 +346,7 @@ class TKPTest(unittest.TestCase):
         texts = [element_text(p).strip() for p in paragraphs]
         self.assertNotIn("Требования к готовности площадки:", texts)
         intro = texts.index("К началу монтажных работ Заказчик обеспечивает:")
-        note = next(
-            index
-            for index, text in enumerate(texts)
-            if text.startswith("Примечание: Прокладка")
-        )
+        note = next(index for index, text in enumerate(texts) if text.startswith("Примечание: Прокладка"))
         mounting = find_table(body, "Монтаж шкафов на подготовленные основания")
         # Order: the works table, then the readiness block, then the note.
         self.assertLess(body.index(mounting), body.index(paragraphs[intro]))
@@ -409,9 +392,7 @@ class TKPTest(unittest.TestCase):
         self.assertLess(basis, exclusions)
         sentence = texts[basis + 1]
         self.assertTrue(
-            sentence.startswith(
-                "Предложение подготовлено на основании следующих исходных данных:"
-            ),
+            sentence.startswith("Предложение подготовлено на основании следующих исходных данных:"),
             sentence,
         )
         self.assertIn("документ-основание — ____________ (наименование)", sentence)
@@ -432,9 +413,7 @@ class TKPTest(unittest.TestCase):
         """
         texts = self.page_two_texts()
         self.assertNotIn("Допущения:", texts)
-        self.assertNotIn(
-            "В объём и стоимость настоящего предложения не входят:", texts
-        )
+        self.assertNotIn("В объём и стоимость настоящего предложения не входят:", texts)
         heading = texts.index("Не входит в объём предложения:")
         warranty = texts.index("Гарантийные обязательства:")
         self.assertLess(heading, warranty)
@@ -500,11 +479,7 @@ class TKPTest(unittest.TestCase):
         plan = find_table(body, "Плановая дата выполнения")
         plan_text = element_text(plan)
         self.assertIn("Разработка РКД в части ПТК АСУ ТП", plan_text)
-        chart = next(
-            table
-            for table in body.findall(f"{{{W}}}tbl")
-            if rows_of(table)[0][0] == "Этап"
-        )
+        chart = next(table for table in body.findall(f"{{{W}}}tbl") if rows_of(table)[0][0] == "Этап")
         self.assertIn("Разработка РКД в части ПТК АСУ ТП", element_text(chart))
 
     def test_template_marks_the_parameter_values(self):
@@ -527,11 +502,7 @@ class TKPTest(unittest.TestCase):
         self.assertIn("жёлтым", legend)
         # Five bracketed parameters, each on its own yellow run: two in the
         # power supply bullet, one in the raised floor, two travel notes.
-        yellow = [
-            node
-            for node in body.iter(f"{{{W}}}highlight")
-            if node.get(f"{{{W}}}val") == "yellow"
-        ]
+        yellow = [node for node in body.iter(f"{{{W}}}highlight") if node.get(f"{{{W}}}val") == "yellow"]
         self.assertEqual(len(yellow), 5)
         travel = [t for t in texts if t.startswith("Командировочные расходы: [")]
         self.assertEqual(len(travel), 2)
@@ -592,17 +563,13 @@ class TKPTest(unittest.TestCase):
             labels.index("Обучение персонала"),
             labels.index("Общий срок реализации проекта"),
         )
-        self.assertLess(
-            labels.index("Общий срок реализации проекта"), labels.index("ИТОГО без НДС")
-        )
+        self.assertLess(labels.index("Общий срок реализации проекта"), labels.index("ИТОГО без НДС"))
 
     def test_template_ends_with_terms_and_abbreviations(self):
         """The last page explains the abbreviations used in the proposal."""
         body = template_body()
         paragraphs = body.findall(f"{{{W}}}p")
-        heading = next(
-            p for p in paragraphs if element_text(p).strip() == "Термины и сокращения"
-        )
+        heading = next(p for p in paragraphs if element_text(p).strip() == "Термины и сокращения")
         # It opens a page of its own at the very end of the document: the
         # heading, the sentence above the table and the table itself, with only
         # spacer paragraphs after them (Word keeps one before the section
@@ -624,10 +591,28 @@ class TKPTest(unittest.TestCase):
         self.assertEqual(
             [row[0] for row in terms[1:]],
             [
-                "HMI", "SIL",
-                "АРМ", "АСУ ТП", "ГИСП", "ЕСКД", "ЗИП", "ЗПИ", "ИБП", "КИИ",
-                "ЛВС", "НДС", "ПМИ", "ПНР", "ППО", "ПСИ", "ПТК", "РКД",
-                "УПД", "УСО", "ФСТЭК России", "ЭД",
+                "HMI",
+                "SIL",
+                "АРМ",
+                "АСУ ТП",
+                "ГИСП",
+                "ЕСКД",
+                "ЗИП",
+                "ЗПИ",
+                "ИБП",
+                "КИИ",
+                "ЛВС",
+                "НДС",
+                "ПМИ",
+                "ПНР",
+                "ППО",
+                "ПСИ",
+                "ПТК",
+                "РКД",
+                "УПД",
+                "УСО",
+                "ФСТЭК России",
+                "ЭД",
             ],
         )
         abbreviations = {row[0] for row in terms[1:]}
@@ -656,13 +641,10 @@ class TKPTest(unittest.TestCase):
             {size.get(f"{{{W}}}val") for size in document.iter(f"{{{W}}}sz")} & {"20"},
             set(),
         )
-        plan = [
-            table
-            for table in document.iter(f"{{{W}}}tbl")
-            if "Плановая дата выполнения" in element_text(table)
-        ]
+        plan = [table for table in document.iter(f"{{{W}}}tbl") if "Плановая дата выполнения" in element_text(table)]
         self.assertEqual(len(plan), 1)
         calendar = plan[0]
+
         def in_calendar(size) -> bool:
             ancestor = size.getparent()
             while ancestor is not None:
@@ -680,14 +662,10 @@ class TKPTest(unittest.TestCase):
         # Every 11 pt run of the document belongs to that table, and the table
         # holds nothing else.
         self.assertEqual(sizes.get("22"), {True})
-        self.assertEqual(
-            {size.get(f"{{{W}}}val") for size in calendar.iter(f"{{{W}}}sz")}, {"22"}
-        )
+        self.assertEqual({size.get(f"{{{W}}}val") for size in calendar.iter(f"{{{W}}}sz")}, {"22"})
         defaults = styles.find(f"{{{W}}}docDefaults")
         for tag in ("sz", "szCs"):
-            self.assertEqual(
-                defaults.find(f".//{{{W}}}{tag}").get(f"{{{W}}}val"), "24", tag
-            )
+            self.assertEqual(defaults.find(f".//{{{W}}}{tag}").get(f"{{{W}}}val"), "24", tag)
         # Every style the text reaches — directly, or through basedOn and link —
         # carries the house size; 10 pt and 11 pt are retired in styles too.
         used = sync_assets.used_style_ids(document, styles)
@@ -695,29 +673,17 @@ class TKPTest(unittest.TestCase):
         for style in styles.findall(f"{{{W}}}style"):
             if style.get(f"{{{W}}}styleId") not in used:
                 continue
-            own = {
-                size.get(f"{{{W}}}val")
-                for tag in ("sz", "szCs")
-                for size in style.iter(f"{{{W}}}{tag}")
-            }
+            own = {size.get(f"{{{W}}}val") for tag in ("sz", "szCs") for size in style.iter(f"{{{W}}}{tag}")}
             self.assertEqual(own & {"20", "22"}, set(), style.get(f"{{{W}}}styleId"))
 
     def test_running_header_takes_the_number_from_the_first_page(self):
         """The running head repeats the «Номер» row of the first page."""
         header = read_part("word/header1.xml")
-        paragraph = next(
-            p
-            for p in header.iter(f"{{{W}}}p")
-            if "Технико-коммерческое предложение" in element_text(p)
-        )
-        starts = read_part("word/document.xml").xpath(
-            ".//w:bookmarkStart[@w:name='Num']", namespaces=NS
-        )
+        paragraph = next(p for p in header.iter(f"{{{W}}}p") if "Технико-коммерческое предложение" in element_text(p))
+        starts = read_part("word/document.xml").xpath(".//w:bookmarkStart[@w:name='Num']", namespaces=NS)
         number = element_text(starts[0].getparent())
         self.assertTrue(number.startswith("№"), number)
-        self.assertEqual(
-            element_text(paragraph), f"Технико-коммерческое предложение {number}"
-        )
+        self.assertEqual(element_text(paragraph), f"Технико-коммерческое предложение {number}")
         self.assertIn(
             "REF Num",
             " ".join(i.text or "" for i in paragraph.iter(f"{{{W}}}instrText")),
@@ -728,20 +694,14 @@ class TKPTest(unittest.TestCase):
         start = next(
             index
             for index, child in enumerate(children)
-            if child.tag == f"{{{W}}}bookmarkStart"
-            and child.get(f"{{{W}}}name") == "HeaderNum"
+            if child.tag == f"{{{W}}}bookmarkStart" and child.get(f"{{{W}}}name") == "HeaderNum"
         )
         end = next(
             index
             for index, child in enumerate(children)
-            if child.tag == f"{{{W}}}bookmarkEnd"
-            and child.get(f"{{{W}}}id") == children[start].get(f"{{{W}}}id")
+            if child.tag == f"{{{W}}}bookmarkEnd" and child.get(f"{{{W}}}id") == children[start].get(f"{{{W}}}id")
         )
-        field = next(
-            index
-            for index, child in enumerate(children)
-            if child.find(f"{{{W}}}fldChar") is not None
-        )
+        field = next(index for index, child in enumerate(children) if child.find(f"{{{W}}}fldChar") is not None)
         self.assertLess(start, field)
         self.assertLess(field, end)
 
@@ -754,8 +714,7 @@ class TKPTest(unittest.TestCase):
         """
         with ZipFile(TEMPLATE) as archive:
             header_parts = sorted(
-                name for name in archive.namelist()
-                if name.startswith("word/header") and name.endswith(".xml")
+                name for name in archive.namelist() if name.startswith("word/header") and name.endswith(".xml")
             )
         self.assertGreaterEqual(len(header_parts), 2)
         with TemporaryDirectory() as tmp:
@@ -763,8 +722,7 @@ class TKPTest(unittest.TestCase):
             generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
             with ZipFile(out) as built:
                 written = [
-                    name for name in built.namelist()
-                    if name.startswith("word/header") and name.endswith(".xml")
+                    name for name in built.namelist() if name.startswith("word/header") and name.endswith(".xml")
                 ]
                 self.assertEqual(sorted(header_parts), sorted(written))
                 for name in written:
@@ -774,9 +732,8 @@ class TKPTest(unittest.TestCase):
                             self.assertTrue(element_text(start.getparent()).strip())
                 names = {
                     start.get(f"{{{W}}}name")
-                    for name in written for start in etree.fromstring(built.read(name)).iter(
-                        f"{{{W}}}bookmarkStart"
-                    )
+                    for name in written
+                    for start in etree.fromstring(built.read(name)).iter(f"{{{W}}}bookmarkStart")
                 }
                 self.assertIn("HeaderNum", names)
 
@@ -844,8 +801,7 @@ class TKPTest(unittest.TestCase):
                 "Протоколы приёмо‑сдаточных испытаний (ПСИ)",
                 "Протокол проверки наличия цепи между заземлителями и заземляемыми элементами",
                 "Протокол измерения сопротивления изоляции",
-                "Протокол проверки автоматических выключателей в электроустановках "
-                "напряжением до 1000 В",
+                "Протокол проверки автоматических выключателей в электроустановках напряжением до 1000 В",
                 "Кабельный журнал",
                 "Исполнительные схемы",
                 "Акты: 2 экземпляра на бумажном носителе",
@@ -856,21 +812,12 @@ class TKPTest(unittest.TestCase):
         # are numbered straight through the blocks.
         group_rows = [row for row in documents if len(row) == 1]
         self.assertEqual(len(group_rows), 4)
-        self.assertEqual(
-            len(documents_table.findall(f"{{{W}}}tr")[1:]), 25
-        )
-        numbers = [
-            row.find(f".//{{{W}}}numPr/{{{W}}}numId")
-            for row in documents_table.findall(f"{{{W}}}tr")[1:]
-        ]
+        self.assertEqual(len(documents_table.findall(f"{{{W}}}tr")[1:]), 25)
+        numbers = [row.find(f".//{{{W}}}numPr/{{{W}}}numId") for row in documents_table.findall(f"{{{W}}}tr")[1:]]
         numbered = [node for node in numbers if node is not None]
         self.assertEqual(len(numbered), 21)
-        self.assertNotIn(
-            "Акт выполненных пусконаладочных работ", element_text(documents_table)
-        )
-        self.assertNotIn(
-            "Оформляется на этапе выполнения монтажных работ", element_text(documents_table)
-        )
+        self.assertNotIn("Акт выполненных пусконаладочных работ", element_text(documents_table))
+        self.assertNotIn("Оформляется на этапе выполнения монтажных работ", element_text(documents_table))
         # Приложение 5: unloading, mounting, marking, power, earthing, cabling.
         self.assertEqual(
             [row[-1] for row in table_rows(mount_table)],
@@ -890,9 +837,7 @@ class TKPTest(unittest.TestCase):
         # Приложение 6: integration with the upper level comes before the
         # comprehensive test.
         works = [r[1] for r in table_rows(commissioning_table)]
-        self.assertLess(
-            works.index("Интеграция с верхним уровнем"), works.index("Комплексное опробование")
-        )
+        self.assertLess(works.index("Интеграция с верхним уровнем"), works.index("Комплексное опробование"))
         self.assertIn("Настройка контроллеров ПТК", works)
         # Приложение 4 is listed under the new name, and the reference pages at
         # the end are listed as the appendices 9 and 10 they now are.
@@ -934,12 +879,8 @@ class TKPTest(unittest.TestCase):
         legible at 8 pt — and it is the only chart in the document.
         """
         body = template_body()
-        plan = find_table(
-            body, "20 (двадцать) недель с даты поступления авансового платежа"
-        )
-        charts = [
-            table for table in body.findall(f"{{{W}}}tbl") if rows_of(table)[0][0] == "Этап"
-        ]
+        plan = find_table(body, "20 (двадцать) недель с даты поступления авансового платежа")
+        charts = [table for table in body.findall(f"{{{W}}}tbl") if rows_of(table)[0][0] == "Этап"]
         self.assertEqual(len(charts), 1)
         chart = charts[0]
         # A section break stands between the table of stages and its chart: the
@@ -982,9 +923,7 @@ class TKPTest(unittest.TestCase):
         for index in range(1, len(stage_rows) - 1):
             weeks = [
                 week
-                for week, cell in enumerate(
-                    stage_rows[index].findall(f"{{{W}}}tc")[1:], start=1
-                )
+                for week, cell in enumerate(stage_rows[index].findall(f"{{{W}}}tc")[1:], start=1)
                 if cell.find(f"{{{W}}}tcPr/{{{W}}}shd") is not None
             ]
             bars[rows[index][0]] = (weeks[0], weeks[-1], len(weeks))
@@ -1003,9 +942,7 @@ class TKPTest(unittest.TestCase):
         )
         self.assertEqual(rows[-1], ["Общий срок реализации проекта", "35 недель"])
         total = stage_rows[-1].findall(f"{{{W}}}tc")
-        self.assertEqual(
-            total[1].find(f"{{{W}}}tcPr/{{{W}}}gridSpan").get(f"{{{W}}}val"), "35"
-        )
+        self.assertEqual(total[1].find(f"{{{W}}}tcPr/{{{W}}}gridSpan").get(f"{{{W}}}val"), "35")
 
     def test_gantt_chart_is_alone_on_a_landscape_page(self):
         """The chart is the only thing on a page with the sheet turned.
@@ -1015,12 +952,8 @@ class TKPTest(unittest.TestCase):
         after it, and the rest of the document stays portrait.
         """
         body = template_body()
-        plan = find_table(
-            body, "20 (двадцать) недель с даты поступления авансового платежа"
-        )
-        chart = next(
-            table for table in body.findall(f"{{{W}}}tbl") if rows_of(table)[0][0] == "Этап"
-        )
+        plan = find_table(body, "20 (двадцать) недель с даты поступления авансового платежа")
+        chart = next(table for table in body.findall(f"{{{W}}}tbl") if rows_of(table)[0][0] == "Этап")
         opening = body[body.index(plan) + 1]
         closing = body[body.index(chart) + 1]
 
@@ -1044,9 +977,7 @@ class TKPTest(unittest.TestCase):
         # Landscape A4 with the margins of the document holds the full grid.
         page = section_of(closing).find(f"{{{W}}}pgSz")
         margins = section_of(closing).find(f"{{{W}}}pgMar")
-        text_area = int(page.get(f"{{{W}}}w")) - int(
-            margins.get(f"{{{W}}}left")
-        ) - int(margins.get(f"{{{W}}}right"))
+        text_area = int(page.get(f"{{{W}}}w")) - int(margins.get(f"{{{W}}}left")) - int(margins.get(f"{{{W}}}right"))
         self.assertEqual(int(page.get(f"{{{W}}}h")), 11906)
         self.assertGreaterEqual(text_area, 4949 + 35 * 275)
         # The chart does not turn the rest of the document with it: the next
@@ -1060,9 +991,7 @@ class TKPTest(unittest.TestCase):
         ]
         nxt = next(sectPr for sectPr in following if sectPr is not None)
         self.assertFalse(orientation(nxt)[1])
-        self.assertFalse(
-            orientation(body.find(f"{{{W}}}sectPr"))[1], "the last section is portrait"
-        )
+        self.assertFalse(orientation(body.find(f"{{{W}}}sectPr"))[1], "the last section is portrait")
 
     def test_template_numbers_the_reference_pages_as_appendices(self):
         """АРКС400 and the company page are appendices 9 and 10, numbered by field."""
@@ -1070,10 +999,7 @@ class TKPTest(unittest.TestCase):
         labels = [
             paragraph
             for paragraph in paragraphs
-            if any(
-                "SEQ App" in (instruction.text or "")
-                for instruction in paragraph.iter(f"{{{W}}}instrText")
-            )
+            if any("SEQ App" in (instruction.text or "") for instruction in paragraph.iter(f"{{{W}}}instrText"))
         ]
         self.assertEqual(
             [element_text(label).strip() for label in labels],
@@ -1084,18 +1010,9 @@ class TKPTest(unittest.TestCase):
         self.assertTrue(titles[8].startswith("АРКС400 — современные"), titles[8])
         self.assertTrue(titles[9].startswith("О компании «ЭКСАРА»"), titles[9])
         # The terms page stays outside the appendices: no label, no SEQ field.
-        terms = next(
-            paragraph
-            for paragraph in paragraphs
-            if element_text(paragraph).strip() == "Термины и сокращения"
-        )
+        terms = next(paragraph for paragraph in paragraphs if element_text(paragraph).strip() == "Термины и сокращения")
         self.assertNotIn(terms, [label.getnext() for label in labels])
-        self.assertFalse(
-            any(
-                "SEQ App" in (instruction.text or "")
-                for instruction in terms.iter(f"{{{W}}}instrText")
-            )
-        )
+        self.assertFalse(any("SEQ App" in (instruction.text or "") for instruction in terms.iter(f"{{{W}}}instrText")))
 
     def test_preview_has_only_the_standard_specification_columns(self):
         # Read the sheet by name: "xl/worksheets/sheet26.xml" would silently point
@@ -1130,10 +1047,7 @@ class TKPTest(unittest.TestCase):
 
         app.run("ОбновитьСпецификациюТКП")
         preview = app.sheet("Спец_ТКП")
-        values = [
-            tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-            for row in range(2, 14)
-        ]
+        values = [tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF") for row in range(2, 14)]
         group_rows = [v for v in values if v[5] == "H"]
         item_rows = [v for v in values if v[5] == "I"]
 
@@ -1177,9 +1091,7 @@ class TKPTest(unittest.TestCase):
             ws[f"G{row}"] = qty
         py_data = read_tkp_data(wb)
         py_rows = build_preview_rows(py_data.sections)
-        self.assertEqual(
-            normalise_preview_rows(py_rows), normalise_preview_rows(values)
-        )
+        self.assertEqual(normalise_preview_rows(py_rows), normalise_preview_rows(values))
 
         # A second run must clear old rows: the preview is regenerated, not appended.
         for sheet, row, *_ in rows:
@@ -1198,9 +1110,7 @@ class TKPTest(unittest.TestCase):
         """
         cells = []
         for sheet, row, description, article, qty in edits:
-            cells.extend(
-                ((sheet, f"C{row}", description), (sheet, f"D{row}", article), (sheet, f"G{row}", qty))
-            )
+            cells.extend(((sheet, f"C{row}", description), (sheet, f"D{row}", article), (sheet, f"G{row}", qty)))
         vba_rows, py_rows, _ = run_both_engines(cells)
         return vba_rows, py_rows
 
@@ -1299,11 +1209,7 @@ class TKPTest(unittest.TestCase):
 
             doc = docx.Document(str(out_path))
             self.assertGreaterEqual(len(doc.tables), 3)
-            spec_tbl = next(
-                table
-                for table in doc.tables
-                if table.rows[0].cells[0].text.strip() == "№ п/п"
-            )
+            spec_tbl = next(table for table in doc.tables if table.rows[0].cells[0].text.strip() == "№ п/п")
             self.assertEqual(
                 [c.text.strip() for c in spec_tbl.rows[0].cells],
                 [
@@ -1314,9 +1220,7 @@ class TKPTest(unittest.TestCase):
                     "Кол-во",
                 ],
             )
-            self.assertEqual(
-                [c.text.strip() for c in spec_tbl.rows[1].cells], ["1", "2", "3", "4", "5"]
-            )
+            self.assertEqual([c.text.strip() for c in spec_tbl.rows[1].cells], ["1", "2", "3", "4", "5"])
             self.assertEqual(
                 [c.text.strip() for c in spec_tbl.rows[2].cells],
                 ["1.", "Программное обеспечение", "", "Компл.", "1"],
@@ -1324,21 +1228,13 @@ class TKPTest(unittest.TestCase):
             self.assertTrue(all(c.paragraphs[0].runs[0].bold for c in spec_tbl.rows[2].cells))
             self.assertFalse(any(c.paragraphs[0].runs[0].bold for c in spec_tbl.rows[3].cells))
             # The specification table follows the 12 pt house size.
-            self.assertEqual(
-                spec_tbl.rows[3].cells[1].paragraphs[0].runs[0].font.size, Pt(12)
-            )
+            self.assertEqual(spec_tbl.rows[3].cells[1].paragraphs[0].runs[0].font.size, Pt(12))
             # The running head carries the number of the first page, once.
-            head = "".join(
-                t.text or "" for t in doc.sections[0].header._element.iter(f"{{{W}}}t")
-            )
-            self.assertIn(
-                "Технико-коммерческое предложение № 104/1 от 16.10.2026", head
-            )
+            head = "".join(t.text or "" for t in doc.sections[0].header._element.iter(f"{{{W}}}t"))
+            self.assertIn("Технико-коммерческое предложение № 104/1 от 16.10.2026", head)
             self.assertNotIn("№ №", head)
             # The field of the template is gone: the head holds the sheet value.
-            self.assertEqual(
-                list(doc.sections[0].header._element.iter(f"{{{W}}}instrText")), []
-            )
+            self.assertEqual(list(doc.sections[0].header._element.iter(f"{{{W}}}instrText")), [])
 
 
 if __name__ == "__main__":
