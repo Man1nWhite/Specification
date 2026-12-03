@@ -29,11 +29,16 @@ Public Sub СформироватьТКП()
     Dim widths As Variant
     Dim isGroup As Boolean
     Dim number As String, subjectText As String, headers As Variant, errorText As String
+    Dim createdWord As Boolean, specBuilt As Boolean
+    Dim missing As String, bm As Variant
 
     On Error GoTo Failed
 
     Application.Calculate
     itemCount = СобратьСпецификацию()
+    ' The preview is now rebuilt: a later failure (template, Word COM) must not
+    ' erase it. Only a specification-build failure clears the preview.
+    specBuilt = True
     If itemCount = 0 Then
         MsgBox "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО.", vbExclamation
         Exit Sub
@@ -52,11 +57,31 @@ Public Sub СформироватьТКП()
     On Error Resume Next
     Set wd = GetObject(, "Word.Application")
     On Error GoTo Failed
-    If wd Is Nothing Then Set wd = CreateObject("Word.Application")
+    If wd Is Nothing Then
+        Set wd = CreateObject("Word.Application")
+        createdWord = True
+    End If
     wd.Visible = True
     Set doc = wd.Documents.Add(templatePath)
 
     Set info = НайтиЛист("Наценки-Скидки")
+    If info Is Nothing Then
+        Err.Raise vbObjectError + 1003, "СформироватьТКП", "Не найден лист 'Наценки-Скидки'."
+    End If
+
+    ' Verify the required bookmarks before writing, naming any that are missing,
+    ' matching the Python generator's TemplateError.
+    missing = ""
+    For Each bm In Array("Num", "Customer", "Object", "HeaderNum", "Spec_Table")
+        If Not doc.Bookmarks.Exists(CStr(bm)) Then
+            If Len(missing) > 0 Then missing = missing & ", "
+            missing = missing & CStr(bm)
+        End If
+    Next bm
+    If Len(missing) > 0 Then
+        Err.Raise vbObjectError + 1004, "СформироватьТКП", "В шаблоне нет закладок: " & missing
+    End If
+
     number = НомерПредложения(ЧистыйТекст(info.Range("C2").Value2))
     doc.Bookmarks("Num").Range.Text = number
     doc.Bookmarks("Customer").Range.Text = ЧистыйТекст(info.Range("C3").Value2)
@@ -67,6 +92,9 @@ Public Sub СформироватьТКП()
     End If
     doc.Bookmarks("HeaderNum").Range.Text = number
 
+    ' Building the table cell by cell is slow with the screen repainting; freeze
+    ' it and restore before the normal exit and in the failure handler.
+    wd.ScreenUpdating = False
     Set spec = НайтиЛист("Спец_ТКП")
     lastRow = spec.Cells(spec.Rows.Count, "A").End(xlUp).Row
     Set specRange = doc.Bookmarks("Spec_Table").Range
@@ -125,13 +153,22 @@ Public Sub СформироватьТКП()
         tbl.Columns(col).PreferredWidthType = 2
         tbl.Columns(col).PreferredWidth = widths(col - 1)
     Next col
+    ' Match the Python generator's cell paragraph spacing and centred table.
+    tbl.Range.ParagraphFormat.SpaceBefore = 1
+    tbl.Range.ParagraphFormat.SpaceAfter = 1
+    tbl.Rows.Alignment = 1 ' wdAlignRowCenter
+    wd.ScreenUpdating = True
     Exit Sub
 
 Failed:
     errorText = Err.Description
     On Error Resume Next
+    If Not wd Is Nothing Then wd.ScreenUpdating = True
     If Not doc Is Nothing Then doc.Close False
-    ОчиститьПредпросмотр
+    If Not specBuilt Then ОчиститьПредпросмотр
+    ' Quit only the Word instance this macro started, so a failure partway through
+    ' never leaves an invisible Word stuck; an attached instance is left alone.
+    If createdWord And Not wd Is Nothing Then wd.Quit
     On Error GoTo 0
     MsgBox "Не удалось сформировать ТКП: " & errorText, vbExclamation
 End Sub
@@ -163,8 +200,19 @@ Private Function СобратьСпецификацию() As Long
     Dim dst As Worksheet, src As Worksheet
     Dim oldLastRow As Long, outRow As Long, headingNo As Long
     Dim sheetNo As Long, totalItems As Long
+    Dim oldScreenUpdating As Boolean
+    Dim errNumber As Long, errSource As String, errDescription As String
+
+    ' Rebuilding the preview touches many cells; freeze the screen while it runs
+    ' and restore the previous setting on both the normal exit and the error path.
+    oldScreenUpdating = Application.ScreenUpdating
+    Application.ScreenUpdating = False
+    On Error GoTo Failed
 
     Set dst = НайтиЛист("Спец_ТКП")
+    If dst Is Nothing Then
+        Err.Raise vbObjectError + 1005, "СобратьСпецификацию", "Не найден лист 'Спец_ТКП'."
+    End If
     oldLastRow = dst.Cells(dst.Rows.Count, "A").End(xlUp).Row
     With dst.Range("A1:F" & CStr(Application.Max(oldLastRow, 1)))
         .ClearContents
@@ -209,6 +257,15 @@ Private Function СобратьСпецификацию() As Long
     dst.Columns("F").Hidden = True
     dst.Range("B1:B" & CStr(Application.Max(outRow - 1, 1))).WrapText = True
     СобратьСпецификацию = totalItems
+    Application.ScreenUpdating = oldScreenUpdating
+    Exit Function
+
+Failed:
+    errNumber = Err.Number
+    errSource = Err.Source
+    errDescription = Err.Description
+    Application.ScreenUpdating = oldScreenUpdating
+    Err.Raise errNumber, errSource, errDescription
 End Function
 
 Private Function ОбработатьЛист(ByVal src As Worksheet, ByVal cabNo As Long, _
@@ -260,7 +317,10 @@ Private Function ОбработатьЛист(ByVal src As Worksheet, ByVal cabN
             If effBlock > 0 Then
                 rawQty = src.Cells(r, "G").Value2
                 If ЧислоКоличества(rawQty, qty) Then
-                    If qty > 0 Then
+                    ' A positive quantity that displays as "0" (0 < qty < 5e-7)
+                    ' would reach Appendix 3 as a zero line; skip it, matching the
+                    ' Python engine's format_qty(qty) <> "0" check.
+                    If qty > 0 And ТекстКоличества(qty) <> "0" Then
                         description = ЧистыйТекст(src.Cells(r, "C").Value2)
                         article = ЧистыйТекст(src.Cells(r, "D").Value2)
                         unit = ЧистыйТекст(src.Cells(r, "F").Value2)
@@ -432,9 +492,20 @@ Private Function НомерПредложения(ByVal value As String) As Stri
 End Function
 
 Private Function ЧистыйТекст(ByVal value As Variant) As String
+    Dim text As String
     If IsError(value) Or IsNull(value) Or IsEmpty(value) Then Exit Function
     If VarType(value) = vbBoolean Then Exit Function ' A boolean carries no specification text.
-    ЧистыйТекст = Trim$(Replace(Replace(Replace(Replace(CStr(value), _
+    text = CStr(value)
+    ' Numeric cells must read the same on every Windows locale: CStr(12.5) is
+    ' "12,5" on a Russian locale, while the Python engine renders "12.5".
+    Select Case VarType(value)
+        Case vbDouble, vbSingle, vbInteger, vbLong, vbCurrency, vbByte
+            text = Replace(text, ",", ".")
+    End Select
+    ' Russian sheets are often padded with non-breaking spaces; Trim$ only strips
+    ' the ASCII space, so normalise ChrW(160) first to match the Python engine.
+    text = Replace(text, ChrW(160), " ")
+    ЧистыйТекст = Trim$(Replace(Replace(Replace(Replace(text, _
                    vbCrLf, " "), vbCr, " "), vbLf, " "), vbTab, " "))
     If ЭтоОшибкаExcel(ЧистыйТекст) Then ЧистыйТекст = ""
 End Function

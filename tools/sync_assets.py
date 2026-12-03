@@ -44,6 +44,10 @@ W = f"{{{W_NS}}}"
 X = f"{{{X_NS}}}"
 NS = {"w": W_NS}
 
+# Parse the OOXML parts of the assets without expanding entities or reaching the
+# network (billion-laughs / XXE hardening), shared with generate_tkp.py.
+XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
+
 PREVIEW_SHEET = "Спец_ТКП"
 
 # Word shows this property as the document name when a document is created from
@@ -1987,7 +1991,7 @@ def apply_font_policy(
 
 def _clear_author_metadata(core_xml: bytes) -> bytes:
     """Remove personal author fields without changing unrelated properties."""
-    core = etree.fromstring(core_xml)
+    core = etree.fromstring(core_xml, XML_PARSER)
     changed = False
     for tag in (f"{{{DC_NS}}}creator", f"{{{CP_NS}}}lastModifiedBy"):
         for element in core.findall(tag):
@@ -2013,14 +2017,14 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
     from the template, so the new document is called «ТКП» while the visible
     title on the first page keeps its own wording.
     """
-    core = etree.fromstring(parts["docProps/core.xml"])
+    core = etree.fromstring(parts["docProps/core.xml"], XML_PARSER)
     title = core.find(f"{{{DC_NS}}}title")
     if title is None:
         title = etree.SubElement(core, f"{{{DC_NS}}}title")
     title.text = DOCUMENT_TITLE
     parts["docProps/core.xml"] = write_xml(core)
 
-    app = etree.fromstring(parts["docProps/app.xml"])
+    app = etree.fromstring(parts["docProps/app.xml"], XML_PARSER)
     vector = app.find(f"{{{EP_NS}}}TitlesOfParts/{{{VT_NS}}}vector")
     if vector is not None:
         first = vector.find(f"{{{VT_NS}}}lpstr")
@@ -2032,11 +2036,11 @@ def _set_document_title(parts: dict[str, bytes]) -> None:
 def patch_template() -> None:
     """Update the single ТКП_шаблон.dotx file in place."""
     with ZipFile(TEMPLATE_DOTX) as archive:
-        document = etree.fromstring(archive.read("word/document.xml"))
-        header = etree.fromstring(archive.read("word/header1.xml"))
-        settings = etree.fromstring(archive.read("word/settings.xml"))
-        styles = etree.fromstring(archive.read("word/styles.xml"))
-        numbering = etree.fromstring(archive.read("word/numbering.xml"))
+        document = etree.fromstring(archive.read("word/document.xml"), XML_PARSER)
+        header = etree.fromstring(archive.read("word/header1.xml"), XML_PARSER)
+        settings = etree.fromstring(archive.read("word/settings.xml"), XML_PARSER)
+        styles = etree.fromstring(archive.read("word/styles.xml"), XML_PARSER)
+        numbering = etree.fromstring(archive.read("word/numbering.xml"), XML_PARSER)
         core = archive.read("docProps/core.xml")
         app = archive.read("docProps/app.xml")
 
@@ -2098,7 +2102,7 @@ def patch_template() -> None:
     }
     _set_document_title(parts)
     parts["docProps/core.xml"] = _clear_author_metadata(parts["docProps/core.xml"])
-    app_root = etree.fromstring(parts["docProps/app.xml"])
+    app_root = etree.fromstring(parts["docProps/app.xml"], XML_PARSER)
     template_property = app_root.find(f"{{{EP_NS}}}Template")
     if template_property is not None and template_property.text != TEMPLATE_DOTX.name:
         template_property.text = TEMPLATE_DOTX.name
@@ -2124,8 +2128,8 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
     unrelated worksheet as soon as a sheet is inserted, removed or reordered.
     """
     with ZipFile(WORKBOOK) as archive:
-        book = etree.fromstring(archive.read("xl/workbook.xml"))
-        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
+        rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
     sheets = book.xpath(
         ".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name
@@ -2210,7 +2214,7 @@ def patch_preview_sheet() -> None:
     """
     part = preview_sheet_part()
     with ZipFile(WORKBOOK) as archive:
-        root = etree.fromstring(archive.read(part))
+        root = etree.fromstring(archive.read(part), XML_PARSER)
     data = root.find(X + "sheetData")
     dimension = root.find(X + "dimension")
     assert data is not None and dimension is not None

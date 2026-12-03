@@ -32,6 +32,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt, RGBColor
 from lxml import etree
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -39,6 +40,10 @@ ROOT = Path(__file__).resolve().parent
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{W_NS}}}"
 NS = {"w": W_NS}
+
+# Parse the OOXML parts of untrusted .dotx/.xlsm files without expanding entities
+# or reaching the network (billion-laughs / XXE hardening).
+XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
 
 TEMPLATE_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
@@ -133,6 +138,10 @@ def clean_text(value: object) -> str:
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     text = str(value)
+    # Normalise non-breaking spaces inside the string too, matching the VBA
+    # ЧистыйТекст (Trim$ only strips the ASCII space, so it replaces ChrW(160)
+    # first). str.strip() would drop edge NBSPs but leave interior ones.
+    text = text.replace("\u00a0", " ")
     for ch in ("\r\n", "\r", "\n", "\t"):
         text = text.replace(ch, " ")
     text = text.strip()
@@ -389,7 +398,10 @@ def _collect_sheet_sections(
             issues.append(_describe_unresolved(ws_fml, row, 7))
             continue
         qty = _parse_numeric_qty(raw_qty)
-        if qty <= 0:
+        # A positive quantity that rounds to a displayed "0" (0 < qty < 5e-7)
+        # would reach Appendix 3 as a zero line; skip it, exactly as the VBA
+        # engine does via ТекстКоличества(qty) <> "0".
+        if qty <= 0 or format_qty(qty) == "0":
             continue
         values = [description_raw, value(row, 4), value(row, 6)]
         for col, cell_value in zip((3, 4, 6), values, strict=True):
@@ -409,17 +421,28 @@ def _collect_sheet_sections(
 
 
 def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
-    """Read title metadata and Appendix 3 specification sections from Excel."""
-    if isinstance(excel_source, Workbook):
-        wb_fml = excel_source
-        wb_val = excel_source
-    else:
-        path = Path(excel_source)
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-            wb_val = openpyxl.load_workbook(path, data_only=True)
-            wb_fml = openpyxl.load_workbook(path, data_only=False)
+    """Read title metadata and Appendix 3 specification sections from Excel.
 
+    Passing an in-memory ``openpyxl.Workbook`` disables the cached-formula
+    fallback (``wb_val is wb_fml``): there is no second, data-only copy to read
+    saved values from. Callers whose workbook still holds formulas should pass a
+    file path so the reader can fall back to the values Excel cached on save.
+    """
+    if isinstance(excel_source, Workbook):
+        return _read_workbook(excel_source, excel_source)
+    path = Path(excel_source)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+        wb_val = openpyxl.load_workbook(path, data_only=True)
+        wb_fml = openpyxl.load_workbook(path, data_only=False)
+    try:
+        return _read_workbook(wb_val, wb_fml)
+    finally:
+        wb_val.close()
+        wb_fml.close()
+
+
+def _read_workbook(wb_val: Workbook, wb_fml: Workbook) -> TKPData:
     issues: list[str] = []
     info_fml = _find_sheet(wb_fml, "Наценки-Скидки")
     info_val = _find_sheet(wb_val, "Наценки-Скидки") if wb_val is not None else None
@@ -522,7 +545,7 @@ def open_word_template(template_path: str | Path) -> DocxDocument:
                 )
                 data = text.encode("utf-8")
             elif info.filename == "word/settings.xml":
-                root = etree.fromstring(data)
+                root = etree.fromstring(data, XML_PARSER)
                 for attached in root.findall(f"{W}attachedTemplate"):
                     root.remove(attached)
                 data = etree.tostring(
@@ -751,43 +774,55 @@ def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> d
     ]
     if not starts or body is None:
         raise TemplateError("В шаблоне нет закладки Spec_Table.")
-    anchor = starts[0]
+    bm_start = starts[0]
+    anchor = bm_start
     while anchor.getparent() is not None and anchor.getparent() is not body:
         anchor = anchor.getparent()
     if anchor.getparent() is not body:
         raise TemplateError("Закладка Spec_Table находится вне документа.")
-    if starts and body is not None:
-        bm_start = starts[0]
+
+    bm_id = bm_start.get(f"{W}id")
+    if not bm_id:
         ids = [int(v) for el in doc_el.iter(f"{W}bookmarkStart")
                if (v := el.get(f"{W}id", "")).isdigit()]
-        bm_id = bm_start.get(f"{W}id") or str(max(ids, default=0) + 1)
-        bm_ends = [
-            el
-            for el in doc_el.findall(f".//{W}bookmarkEnd")
-            if el.get(f"{W}id") == bm_id
-        ]
-        for end_el in bm_ends:
-            if end_el.getparent() is not None:
-                end_el.getparent().remove(end_el)
-        if bm_start.getparent() is not None:
-            anchor = bm_start
-            while anchor.getparent() is not None and anchor.getparent() is not body:
-                anchor = anchor.getparent()
-            if anchor.getparent() is body:
-                body.insert(list(body).index(anchor), table._tbl)
-                body.remove(anchor)
+        bm_id = str(max(ids, default=0) + 1)
+        bm_start.set(f"{W}id", bm_id)
 
-        # Keep Spec_Table bookmark after <w:pPr> in cell(0, 0) so the bookmark remains valid
-        first_p = table.rows[0].cells[0].paragraphs[0]._p
-        pPr = first_p.find(f"{W}pPr")
-        insert_idx = (list(first_p).index(pPr) + 1) if pPr is not None else 0
-        new_start = OxmlElement("w:bookmarkStart")
-        new_start.set(qn("w:id"), str(bm_id))
-        new_start.set(qn("w:name"), "Spec_Table")
-        new_end = OxmlElement("w:bookmarkEnd")
-        new_end.set(qn("w:id"), str(bm_id))
-        first_p.insert(insert_idx, new_end)
-        first_p.insert(insert_idx, new_start)
+    # Remove only the end paired with this start. Bookmark ids may be reused by
+    # other marks (_Toc, _Hlk), so pairing by their order in the part keeps the
+    # ends of those bookmarks intact instead of tearing them all off.
+    same_id_starts = [el for el in doc_el.findall(f".//{W}bookmarkStart")
+                      if el.get(f"{W}id") == bm_id]
+    bm_ends = [el for el in doc_el.findall(f".//{W}bookmarkEnd")
+               if el.get(f"{W}id") == bm_id]
+    position = same_id_starts.index(bm_start)
+    bm_end = bm_ends[position] if position < len(bm_ends) else (bm_ends[-1] if bm_ends else None)
+    if bm_end is not None and bm_end.getparent() is not None:
+        bm_end.getparent().remove(bm_end)
+
+    # The anchor paragraph may share its space with other bookmarks. Relocate
+    # them into the first cell before removing the anchor, so the output never
+    # carries an unpaired bookmarkStart/bookmarkEnd.
+    first_p = table.rows[0].cells[0].paragraphs[0]._p
+    pPr = first_p.find(f"{W}pPr")
+    insert_idx = (list(first_p).index(pPr) + 1) if pPr is not None else 0
+    if anchor.tag == f"{W}p":
+        for el in list(anchor):
+            if el.tag in (f"{W}bookmarkStart", f"{W}bookmarkEnd") and el is not bm_start:
+                anchor.remove(el)
+                first_p.insert(insert_idx, el)
+                insert_idx += 1
+    body.insert(list(body).index(anchor), table._tbl)
+    body.remove(anchor)
+
+    # Keep Spec_Table bookmark after <w:pPr> in cell(0, 0) so the bookmark remains valid
+    new_start = OxmlElement("w:bookmarkStart")
+    new_start.set(qn("w:id"), str(bm_id))
+    new_start.set(qn("w:name"), "Spec_Table")
+    new_end = OxmlElement("w:bookmarkEnd")
+    new_end.set(qn("w:id"), str(bm_id))
+    first_p.insert(insert_idx, new_end)
+    first_p.insert(insert_idx, new_start)
 
     return table
 
@@ -870,6 +905,11 @@ def generate_tkp(
     excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
     template_path = template_path if template_path is not None else find_default_template(ROOT)
     output_path = Path(output_path) if output_path is not None else ROOT / "Технико-коммерческое предложение.docx"
+    # Never write the result over an input: the template or the source book.
+    resolved_output = output_path.resolve()
+    for source_path in (template_path, excel_source):
+        if isinstance(source_path, (str, Path)) and Path(source_path).resolve() == resolved_output:
+            raise WorkbookError("Выходной файл совпадает с входным; укажите другой путь для результата.")
     data = read_tkp_data(excel_source)
     # Check issues first: unresolved quantities are not proof of an empty book.
     if strict and data.issues:
@@ -891,8 +931,11 @@ def generate_tkp(
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
             wb = openpyxl.load_workbook(source, data_only=False)
-        populate_demo_workbook(wb)
-        data = read_tkp_data(wb)
+        try:
+            populate_demo_workbook(wb)
+            data = read_tkp_data(wb)
+        finally:
+            wb.close()
         data.demo = True
         if strict and data.issues:
             raise WorkbookError("Формулы не вычислены:\n  " + "\n  ".join(data.issues))
@@ -939,8 +982,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Книга: {excel}")
         data = generate_tkp(excel, args.template, args.output, use_demo_if_empty=args.demo,
                             strict=not args.allow_unresolved)
-    except (WorkbookError, TemplateError, OSError, BadZipFile) as exc:
+    except (WorkbookError, TemplateError, OSError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
+        return 2
+    except (BadZipFile, InvalidFileException, etree.XMLSyntaxError) as exc:
+        print(f"Ошибка: не удалось прочитать книгу или шаблон "
+              f"(повреждённый или неподдерживаемый файл): {exc}", file=sys.stderr)
         return 2
     for issue in data.issues:
         print(f"ВНИМАНИЕ: формула не вычислена — {issue}", file=sys.stderr)

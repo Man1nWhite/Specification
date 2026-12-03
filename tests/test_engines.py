@@ -1,6 +1,8 @@
 """Differential coverage for the VBA and Python specification engines."""
 
+import shutil
 import unittest
+import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,7 +13,9 @@ from pyopenvba.apps.excel import ExcelApplication
 from generate_tkp import (
     WorkbookError,
     build_preview_rows,
+    clean_text,
     demo_cells,
+    format_number,
     format_qty,
     generate_tkp,
     populate_demo_workbook,
@@ -183,3 +187,101 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(vba, python)
         self.assertEqual(self._zip_item_qty(python, article), 1)
         self.assertEqual(self._zip_item_qty(vba, article), 1)
+
+    # ------------------------------------------------------------------ #12
+    def test_proposal_number_normalisation_matches(self):
+        app = ExcelApplication.open(WORKBOOK)
+        for value in ("104/1", "№ 104/1", "№104/1", "№", "", "  12/3  ", "#REF!"):
+            vba = app.run("НомерПредложения", app.run("ЧистыйТекст", value))
+            self.assertEqual(vba, format_number(value), repr(value))
+
+    def test_clean_text_matches_across_value_kinds(self):
+        app = ExcelApplication.open(WORKBOOK)
+        values = (
+            True, False, "#REF!", "#N/A", "#VALUE!", "#A-100", "#1 Модуль",
+            "a\tb", "a\nb", "a\r\nb", " \u00a0 ", "A\u00a0B", "\u00a0Итого",
+            12.5, 42, 0.5, "  текст  ",
+        )
+        for value in values:
+            self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value), repr(value))
+
+    def test_tiny_positive_quantity_is_skipped_in_both_engines(self):
+        # 0 < qty < 5e-7 displays as "0"; neither engine emits a zero line.
+        cells = [
+            ("1", "C4", "Tiny"), ("1", "D4", "TINY-1"), ("1", "G4", 0.0000001),
+            ("1", "C5", "Normal"), ("1", "D5", "OK-1"), ("1", "G5", 2),
+        ]
+        vba, python, _ = rows_in_both(cells)
+        self.assertEqual(vba, python)
+        self.assertNotIn("TINY-1", [r[2] for r in python])
+        self.assertIn("OK-1", [r[2] for r in python])
+
+    def test_broken_description_with_empty_article_is_skipped(self):
+        # G > 0 but C is a broken #REF! lookup (or "0") and D is empty: the row is
+        # skipped and never opens an empty section heading.
+        cells = [
+            ("1", "C4", "#REF!"), ("1", "D4", ""), ("1", "G4", 3),
+            ("1", "C5", "0"), ("1", "D5", ""), ("1", "G5", 4),
+            ("1", "C6", "Real"), ("1", "D6", "R-1"), ("1", "G6", 1),
+        ]
+        vba, python, _ = rows_in_both(cells)
+        self.assertEqual(vba, python)
+        self.assertEqual([r[1] for r in python if r[5] == "I"], ["Real"])
+        # Exactly one section heading (for the real item), no empty heading.
+        self.assertEqual([r[1] for r in python if r[5] == "H"], ["Оборудование ПТК (шкаф 1)"])
+
+    def test_sheet_aliases_and_insat_caption_in_both_engines(self):
+        """Alias sheet names (ПО, Шкаф 1, ЗИП) and the ИнСАТ caption resolve alike."""
+        renames = {"SW(w.o.VAT)": "ПО", "1": "Шкаф 1", "Spare parts": "ЗИП"}
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            for old, new in renames.items():
+                wb[old].title = new
+            # Keep cross-sheet formulas valid after the rename so Calculate runs.
+            for ws in wb.worksheets:
+                for row in ws.iter_rows():
+                    for cell in row:
+                        if cell.data_type == "f" and isinstance(cell.value, str):
+                            formula = cell.value
+                            for old, new in renames.items():
+                                formula = formula.replace(f"'{old}'!", f"'{new}'!")
+                            cell.value = formula
+            wb["ПО"]["C14"], wb["ПО"]["D14"], wb["ПО"]["G14"] = "Лицензия ПО", "LIC-1", 2
+            wb["Шкаф 1"]["B18"] = "Спецификация оборудования ИнСАТ"
+            wb["Шкаф 1"]["C20"], wb["Шкаф 1"]["D20"], wb["Шкаф 1"]["G20"] = "Коммутатор", "SW-1", 3
+            spare = wb["ЗИП"]
+            for r in range(3, 55):
+                if spare[f"G{r}"].data_type == "f":
+                    spare[f"G{r}"] = None
+            spare["C3"], spare["D3"], spare["F3"], spare["G3"] = "Реле ЗИП", "ZIP-1", "шт.", 1
+            wb.save(book)
+            wb.close()
+
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+                formulas = openpyxl.load_workbook(book, data_only=False)
+            python = build_preview_rows(read_tkp_data(formulas).sections)
+            formulas.close()
+
+            app = ExcelApplication.open(book)
+            app.run("ОбновитьСпецификациюТКП")
+            preview = app.sheet("Спец_ТКП")
+            vba = []
+            for r in range(2, 30):
+                values = tuple(preview.value(f"{letter}{r}") for letter in "ABCDEF")
+                if values[0] is None:
+                    break
+                vba.append(values)
+
+        def normalise(rows):
+            return [(a, b, c or "", d, int(q) if isinstance(q, float) and q.is_integer() else q, m)
+                    for a, b, c, d, q, m in rows]
+
+        self.assertEqual(normalise(vba), normalise(python))
+        self.assertEqual([r[1] for r in python if r[5] == "H"], [
+            "Программное обеспечение",
+            "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
+            "ЗИП",
+        ])

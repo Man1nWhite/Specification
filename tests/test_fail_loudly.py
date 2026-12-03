@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import docx
 import openpyxl
 from lxml import etree
 
@@ -229,3 +230,111 @@ class FailLoudlyTests(unittest.TestCase):
         wb, sp = self._rollup_book("AB1")
         wb["1"]["G3"] = "=2+3"  # a quantity formula with no saved cache
         self.assertIs(_eval_cell(sp, sp, wb, wb, 3, 7), UNRESOLVED)
+
+    # ------------------------------------------------------------------ #7
+    @staticmethod
+    def _template_without_bookmark(tmp, name, part="word/document.xml"):
+        template = Path(tmp) / "broken.dotx"
+        with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info.filename)
+                if info.filename == part:
+                    root = etree.fromstring(data)
+                    for el in list(root.iter(f"{W}bookmarkStart")):
+                        if el.get(f"{W}name") == name:
+                            el.getparent().remove(el)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                dst.writestr(info, data)
+        return template
+
+    def test_spec_table_sharing_paragraph_keeps_other_bookmarks_paired(self):
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "shared.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        spec_start = next(el for el in root.iter(f"{W}bookmarkStart")
+                                          if el.get(f"{W}name") == "Spec_Table")
+                        paragraph = spec_start.getparent()
+                        ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart")
+                               if el.get(f"{W}id", "").isdigit()]
+                        keep_id = str(max(ids) + 1)
+                        start = etree.SubElement(paragraph, f"{W}bookmarkStart")
+                        start.set(f"{W}id", keep_id)
+                        start.set(f"{W}name", "_KeepMe")
+                        end = etree.SubElement(paragraph, f"{W}bookmarkEnd")
+                        end.set(f"{W}id", keep_id)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            with ZipFile(out) as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+        starts = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkStart")]
+        ends = [el.get(f"{W}id") for el in root.iter(f"{W}bookmarkEnd")]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(len(ends), len(set(ends)))
+        self.assertEqual(set(starts), set(ends))
+        names = [el.get(f"{W}name") for el in root.iter(f"{W}bookmarkStart")]
+        self.assertIn("_KeepMe", names)
+        self.assertIn("Spec_Table", names)
+
+    def test_missing_spec_table_never_replaces_existing_output(self):
+        with TemporaryDirectory() as tmp:
+            template = self._template_without_bookmark(tmp, "Spec_Table")
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_missing_header_num_never_replaces_existing_output(self):
+        with TemporaryDirectory() as tmp:
+            template = self._template_without_bookmark(tmp, "HeaderNum", part="word/header1.xml")
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "HeaderNum"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    # ------------------------------------------------------------------ #12
+    def test_cli_allow_unresolved_warns_and_builds(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "1"
+            ws["C4"], ws["D4"], ws["G4"] = "Module", "A-1", 2
+            ws["C5"], ws["D5"], ws["G5"] = "Other", "A-2", "=2+3"  # unresolved, no cache
+            wb.save(book)
+            wb.close()
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
+            self.assertEqual(code, 0)
+            self.assertIn("1!G5", err.getvalue())
+            self.assertTrue(out.exists())
+            table = docx.Document(out).tables[2]
+            self.assertIn("A-1", [c.text.strip() for c in table.rows[3].cells])
+
+    def test_output_cannot_clobber_an_input(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "book.xlsx"
+            shutil.copy(WORKBOOK, book)
+            with self.assertRaisesRegex(WorkbookError, "совпадает с входным"):
+                generate_tkp(book, output_path=book, use_demo_if_empty=True)
+
+    def test_corrupt_workbook_exits_cleanly(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "corrupt.xlsx"
+            book.write_bytes(b"this is not a zip")
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("Ошибка", err.getvalue())
+            self.assertFalse(out.exists())

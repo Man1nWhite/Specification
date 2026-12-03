@@ -199,13 +199,17 @@ class TKPTest(unittest.TestCase):
         cyrillic = re.compile(r"[Ѐ-ӿ]")
         latin = re.compile(r"[A-Za-z]")
         mixed = set()
-        for name in ("word/document.xml", "word/header1.xml", "word/header2.xml"):
-            with ZipFile(TEMPLATE) as archive:
+        with ZipFile(TEMPLATE) as archive:
+            names = ["word/document.xml", *sorted(
+                n for n in archive.namelist()
+                if re.match(r"word/(header|footer)\d+\.xml$", n)
+            )]
+            for name in names:
                 root = etree.fromstring(archive.read(name))
-            text = " ".join(t.text or "" for t in root.iter(f"{{{W}}}t"))
-            for token in re.findall(r"[^\W\d_]+", text):
-                if cyrillic.search(token) and latin.search(token):
-                    mixed.add((name, token))
+                text = " ".join(t.text or "" for t in root.iter(f"{{{W}}}t"))
+                for token in re.findall(r"[^\W\d_]+", text):
+                    if cyrillic.search(token) and latin.search(token):
+                        mixed.add((name, token))
         self.assertEqual(mixed, {("word/document.xml", "AЖ")})
 
     def test_template_uses_the_proofread_wording(self):
