@@ -125,9 +125,7 @@ def patch_template() -> None:
     """Update the single ТКП_шаблон.dotx file in place."""
     with ZipFile(TEMPLATE_DOTX) as archive:
         document = etree.fromstring(archive.read("word/document.xml"), XML_PARSER)
-        header_names = sorted(
-            n for n in archive.namelist() if re.match(r"word/header\d+\.xml$", n)
-        )
+        header_names = sorted(n for n in archive.namelist() if re.match(r"word/header\d+\.xml$", n))
         headers = {n: etree.fromstring(archive.read(n), XML_PARSER) for n in header_names}
         settings = etree.fromstring(archive.read("word/settings.xml"), XML_PARSER)
         styles = etree.fromstring(archive.read("word/styles.xml"), XML_PARSER)
@@ -138,8 +136,7 @@ def patch_template() -> None:
     # Inspect every header, not just header1: exactly one carries the running
     # title and gets the HeaderNum bookmark and REF field. Another header that
     # also repeats the title would silently miss the field, so refuse it.
-    running = [n for n, root in headers.items()
-               if "Технико-коммерческое предложение" in word_text(root)]
+    running = [n for n, root in headers.items() if "Технико-коммерческое предложение" in word_text(root)]
     if len(running) != 1:
         raise ValueError(f"Expected one running header, found {len(running)}")
     header_name = running[0]
@@ -150,9 +147,7 @@ def patch_template() -> None:
 
     body = document.find(".//w:body", NS)
     assert body is not None
-    note_paragraphs = [
-        p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)
-    ]
+    note_paragraphs = [p for p in body.findall("w:p", NS) if "римечания к Приложению" in word_text(p)]
     if len(note_paragraphs) != 1:
         raise ValueError("Could not locate the notes after Appendix 3")
     notes = note_paragraphs[0]
@@ -167,11 +162,7 @@ def patch_template() -> None:
         remove_bookmark(document, name)
     if document.xpath(".//w:bookmarkStart[@w:name='Subject']", namespaces=NS):
         remove_bookmark(document, "Subject")
-    if (
-        old_spec_paragraph is not notes
-        and not word_text(old_spec_paragraph)
-        and old_spec_paragraph.getparent() is body
-    ):
+    if old_spec_paragraph is not notes and not word_text(old_spec_paragraph) and old_spec_paragraph.getparent() is body:
         body.remove(old_spec_paragraph)
 
     _apply_title_and_header_bookmarks(body, header)
@@ -229,21 +220,15 @@ def preview_sheet_part(sheet_name: str = PREVIEW_SHEET) -> str:
         book = etree.fromstring(archive.read("xl/workbook.xml"), XML_PARSER)
         rels = etree.fromstring(archive.read("xl/_rels/workbook.xml.rels"), XML_PARSER)
 
-    sheets = book.xpath(
-        ".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name
-    )
+    sheets = book.xpath(".//x:sheet[@name=$name]", namespaces={"x": X_NS}, name=sheet_name)
     if len(sheets) != 1:
         raise ValueError(f"Expected one worksheet named {sheet_name!r}, found {len(sheets)}")
     rel_id = sheets[0].get(f"{{{R_NS}}}id")
-    targets = rels.xpath(
-        ".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id
-    )
+    targets = rels.xpath(".//r:Relationship[@Id=$rel_id]", namespaces={"r": PKG_REL_NS}, rel_id=rel_id)
     if len(targets) != 1:
         raise ValueError(f"No relationship {rel_id!r} for worksheet {sheet_name!r}")
     target = targets[0].get("Target").lstrip("/")
-    return posixpath.normpath(
-        target if target.startswith("xl/") else posixpath.join("xl", target)
-    )
+    return posixpath.normpath(target if target.startswith("xl/") else posixpath.join("xl", target))
 
 
 def preview_rows() -> list[etree._Element]:
@@ -390,13 +375,14 @@ def check_assets(*, template: bool = True, workbook: bool = True) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Synchronize the ТКП template, workbook and VBA.")
-    parser.add_argument("--check", action="store_true",
-                        help="Verify the committed assets are in sync; exit 1 on drift (no writes).")
+    parser.add_argument(
+        "--check", action="store_true", help="Verify the committed assets are in sync; exit 1 on drift (no writes)."
+    )
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--only-template", action="store_true",
-                       help="Sync only the .dotx template.")
-    scope.add_argument("--only-workbook", action="store_true",
-                       help="Sync only the Excel workbook (preview sheet and embedded VBA).")
+    scope.add_argument("--only-template", action="store_true", help="Sync only the .dotx template.")
+    scope.add_argument(
+        "--only-workbook", action="store_true", help="Sync only the Excel workbook (preview sheet and embedded VBA)."
+    )
     args = parser.parse_args(argv)
     template = not args.only_workbook
     workbook = not args.only_template

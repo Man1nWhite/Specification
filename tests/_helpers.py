@@ -44,10 +44,7 @@ def normalise_preview_rows(rows):
 
 def _preview_rows(app, last_row):
     preview = app.sheet("Спец_ТКП")
-    values = [
-        tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF")
-        for row in range(2, last_row)
-    ]
+    values = [tuple(preview.value(f"{letter}{row}") for letter in "ABCDEF") for row in range(2, last_row)]
     return [v for v in values if v[1] is not None]
 
 

@@ -62,29 +62,106 @@ RETIRED_SIZES = frozenset({"20", "22"})
 
 
 RPR_ORDER = (
-    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike",
-    "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid",
-    "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz",
-    "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign",
-    "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+    "rStyle",
+    "rFonts",
+    "b",
+    "bCs",
+    "i",
+    "iCs",
+    "caps",
+    "smallCaps",
+    "strike",
+    "dstrike",
+    "outline",
+    "shadow",
+    "emboss",
+    "imprint",
+    "noProof",
+    "snapToGrid",
+    "vanish",
+    "webHidden",
+    "color",
+    "spacing",
+    "w",
+    "kern",
+    "position",
+    "sz",
+    "szCs",
+    "highlight",
+    "u",
+    "effect",
+    "bdr",
+    "shd",
+    "fitText",
+    "vertAlign",
+    "rtl",
+    "cs",
+    "em",
+    "lang",
+    "eastAsianLayout",
+    "specVanish",
+    "oMath",
 )
 
 
 PPR_ORDER = (
-    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
-    "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
-    "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct",
-    "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
-    "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents",
-    "suppressOverlap", "jc", "textDirection", "textAlignment",
-    "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr",
+    "pStyle",
+    "keepNext",
+    "keepLines",
+    "pageBreakBefore",
+    "framePr",
+    "widowControl",
+    "numPr",
+    "suppressLineNumbers",
+    "pBdr",
+    "shd",
+    "tabs",
+    "suppressAutoHyphens",
+    "kinsoku",
+    "wordWrap",
+    "overflowPunct",
+    "topLinePunct",
+    "autoSpaceDE",
+    "autoSpaceDN",
+    "bidi",
+    "adjustRightInd",
+    "snapToGrid",
+    "spacing",
+    "ind",
+    "contextualSpacing",
+    "mirrorIndents",
+    "suppressOverlap",
+    "jc",
+    "textDirection",
+    "textAlignment",
+    "textboxTightWrap",
+    "outlineLvl",
+    "divId",
+    "cnfStyle",
+    "rPr",
+    "sectPr",
 )
 
 
 TCPR_ORDER = (
-    "cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd",
-    "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark",
-    "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange",
+    "cnfStyle",
+    "tcW",
+    "gridSpan",
+    "hMerge",
+    "vMerge",
+    "tcBorders",
+    "shd",
+    "noWrap",
+    "tcMar",
+    "textDirection",
+    "tcFitText",
+    "vAlign",
+    "hideMark",
+    "headers",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "tcPrChange",
 )
 
 
@@ -261,9 +338,7 @@ def remove_bookmark(root: etree._Element, name: str) -> None:
         raise ValueError(f"Expected one bookmark {name!r}, found {len(starts)}")
     start = starts[0]
     bm_id = start.get(W + "id")
-    same_id_starts = root.xpath(
-        ".//w:bookmarkStart[@w:id=$id]", namespaces=NS, id=bm_id
-    )
+    same_id_starts = root.xpath(".//w:bookmarkStart[@w:id=$id]", namespaces=NS, id=bm_id)
     ends = root.xpath(".//w:bookmarkEnd[@w:id=$id]", namespaces=NS, id=bm_id)
     position = same_id_starts.index(start)
     if ends:
@@ -293,10 +368,11 @@ def free_bookmark_id(root: etree._Element) -> int:
     used = set()
     for tag in ("bookmarkStart", "bookmarkEnd"):
         for element in root.iter(W + tag):
-            try:
-                used.add(int(element.get(W + "id")))
-            except (TypeError, ValueError):
-                continue
+            raw = element.get(W + "id")
+            # OOXML bookmark ids are unsigned decimal integers; skip anything
+            # else without a per-iteration try/except (PERF203).
+            if raw is not None and raw.isdecimal():
+                used.add(int(raw))
     return max(used, default=0) + 1
 
 
@@ -323,9 +399,7 @@ def add_empty_bookmark(paragraph: etree._Element, name: str, number: int) -> Non
     paragraph.extend((start, end))
 
 
-def insert_in_order(
-    parent: etree._Element, child: etree._Element, order: tuple[str, ...]
-) -> etree._Element:
+def insert_in_order(parent: etree._Element, child: etree._Element, order: tuple[str, ...]) -> etree._Element:
     """Insert `child` into `parent` where the OOXML content model expects it."""
     name = etree.QName(child).localname
     position = len(parent)
@@ -539,9 +613,7 @@ def sync_list_block(
         anchor = bullet
 
 
-def section_heading(
-    body: etree._Element, heading: str, legacy: str | None = None
-) -> etree._Element | None:
+def section_heading(body: etree._Element, heading: str, legacy: str | None = None) -> etree._Element | None:
     """Find a page-two section heading, renaming an earlier wording of it."""
     for paragraph in body.findall(W + "p"):
         text = word_text(paragraph).strip()
@@ -670,6 +742,7 @@ def group_row(example: etree._Element, text: str) -> etree._Element:
 
 def field_runs(instruction: str, cached: str, example: etree._Element | None) -> list[etree._Element]:
     """The runs of a Word field with `instruction` and the `cached` result."""
+
     def holder(child: etree._Element) -> etree._Element:
         result = etree.Element(W + "r")
         if example is not None:
@@ -733,26 +806,21 @@ def reword_opening(body: etree._Element, old: str, new: str) -> None:
 
 def is_appendix_label(paragraph: etree._Element) -> bool:
     """A «Приложение N» label: its number is a SEQ field, not typed in."""
-    return any(
-        "SEQ App" in (instruction.text or "")
-        for instruction in paragraph.iter(W + "instrText")
-    )
+    return any("SEQ App" in (instruction.text or "") for instruction in paragraph.iter(W + "instrText"))
 
 
 def appendix_number(body: etree._Element, target: etree._Element) -> str:
     """The number an appendix label at `target`'s place in the document shows."""
     position = body.index(target)
     before = sum(
-        1
-        for paragraph in body.findall(W + "p")
-        if is_appendix_label(paragraph) and body.index(paragraph) < position
+        1 for paragraph in body.findall(W + "p") if is_appendix_label(paragraph) and body.index(paragraph) < position
     )
     return str(before + 1)
 
 
 def cached_appendix_number(label: etree._Element) -> etree._Element:
     """The «w:t» of the label that holds the number until Word recalculates it."""
-    return [value for value in label.iter(W + "t")][-1]
+    return list(label.iter(W + "t"))[-1]
 
 
 def appendix_label(example: etree._Element, number: str) -> etree._Element:
@@ -832,10 +900,28 @@ def blank_paragraph_example(body: etree._Element) -> etree._Element | None:
 
 
 SECTPR_ORDER = (
-    "headerReference", "footerReference", "footnotePr", "endnotePr", "type",
-    "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols",
-    "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi",
-    "rtlGutter", "docGrid", "printerSettings", "sectPrChange",
+    "headerReference",
+    "footerReference",
+    "footnotePr",
+    "endnotePr",
+    "type",
+    "pgSz",
+    "pgMar",
+    "paperSrc",
+    "pgBorders",
+    "lnNumType",
+    "pgNumType",
+    "cols",
+    "formProt",
+    "vAlign",
+    "noEndnote",
+    "titlePg",
+    "textDirection",
+    "bidi",
+    "rtlGutter",
+    "docGrid",
+    "printerSettings",
+    "sectPrChange",
 )
 
 
@@ -919,9 +1005,7 @@ def is_inside(element: etree._Element, ancestor: etree._Element) -> bool:
     return False
 
 
-def raise_text_sizes(
-    element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()
-) -> int:
+def raise_text_sizes(element: etree._Element, *, keep_inside: tuple[etree._Element, ...] = ()) -> int:
     """Bring every 10 pt / 11 pt run up to the 12 pt house size.
 
     Everything below `keep_inside` keeps its own size: the calendar-plan table
@@ -971,4 +1055,3 @@ def preview_columns() -> etree._Element:
             attributes["hidden"] = "1"
         etree.SubElement(columns, X + "col", **attributes)
     return columns
-

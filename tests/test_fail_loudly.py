@@ -85,8 +85,10 @@ class FailLoudlyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.docx"
             out.write_bytes(b"previous")
-            with (patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
-                  self.assertRaises(PermissionError)):
+            with (
+                patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
+                self.assertRaises(PermissionError),
+            ):
                 generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
             self.assertEqual(out.read_bytes(), b"previous")
             self.assertEqual(list(Path(tmp).iterdir()), [out])
@@ -169,6 +171,7 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("демонстрационных данных", err.getvalue())
             with ZipFile(TEMPLATE) as src, ZipFile(out) as dst:
+
                 def headers(z):
                     return sorted(n for n in z.namelist() if n.startswith("word/header") and n.endswith(".xml"))
 
@@ -256,11 +259,15 @@ class FailLoudlyTests(unittest.TestCase):
                     data = src.read(info.filename)
                     if info.filename == "word/document.xml":
                         root = etree.fromstring(data)
-                        spec_start = next(el for el in root.iter(f"{W}bookmarkStart")
-                                          if el.get(f"{W}name") == "Spec_Table")
+                        spec_start = next(
+                            el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Spec_Table"
+                        )
                         paragraph = spec_start.getparent()
-                        ids = [int(el.get(f"{W}id")) for el in root.iter(f"{W}bookmarkStart")
-                               if el.get(f"{W}id", "").isdigit()]
+                        ids = [
+                            int(el.get(f"{W}id"))
+                            for el in root.iter(f"{W}bookmarkStart")
+                            if el.get(f"{W}id", "").isdigit()
+                        ]
                         keep_id = str(max(ids) + 1)
                         start = etree.SubElement(paragraph, f"{W}bookmarkStart")
                         start.set(f"{W}id", keep_id)
@@ -319,8 +326,9 @@ class FailLoudlyTests(unittest.TestCase):
             self.assertIn("1!G5", err.getvalue())
             self.assertTrue(out.exists())
             doc = docx.Document(out)
-            table = next(t for t in doc.tables
-                         if "Наименование и техническая характеристика" in t.rows[0].cells[1].text)
+            table = next(
+                t for t in doc.tables if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
             self.assertIn("A-1", [c.text.strip() for c in table.rows[3].cells])
 
     def test_output_cannot_clobber_an_input(self):

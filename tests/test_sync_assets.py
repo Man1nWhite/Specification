@@ -83,6 +83,7 @@ class SyncAssetsTest(unittest.TestCase):
         legacy «Диаграмма Ганта:» heading and caption left the old chart behind
         and the document ended up with two charts.
         """
+
         def make_legacy(body, document):
             plan = ox.find_table(body, tc.GANTT_ANCHOR)
             old_chart = next(t for t in body.findall(f"{W}tbl") if ox.is_gantt_table(t))
@@ -114,6 +115,7 @@ class SyncAssetsTest(unittest.TestCase):
     # ------------------------------------------------------------------ #2
     def test_parameter_notes_are_rewritten_in_place_not_duplicated(self):
         """Edited travel notes and legend are brought back to the constants once."""
+
         def make_legacy(body, document):
             set_paragraph(body, tc.TRAVEL_NOTE_PREFIX, "Командировочные расходы: [старая формулировка монтажа].")
             # A second, accidental copy right after the first one.
@@ -143,17 +145,20 @@ class SyncAssetsTest(unittest.TestCase):
     # ------------------------------------------------------------------ #11
     def test_full_legacy_template_migration_is_clean(self):
         """A template of the previous revision is brought to the current content."""
+
         def make_legacy(body, document):
             # Page-two headings of the earlier revision.
             set_paragraph(body, tc.BASIS_HEADING, tc.LEGACY_NOTE_HEADING)
             set_paragraph(body, tc.EXCLUSIONS_HEADING, tc.LEGACY_EXCLUSIONS_HEADING)
             # The legacy introduction was a plain paragraph (not a bullet).
             ox.find_paragraph(body, tc.LEGACY_EXCLUSIONS_HEADING).addnext(
-                ox.note_paragraph("В объём и стоимость настоящего предложения не входят:"))
+                ox.note_paragraph("В объём и стоимость настоящего предложения не входят:")
+            )
             # A «Обязательства Заказчика» block that the review cut.
             warranty = ox.find_paragraph(body, "Гарантийные обязательства:")
-            duties = ox.paragraph_text_of(ox.find_paragraph(body, tc.LEGACY_EXCLUSIONS_HEADING),
-                                          tc.LEGACY_DUTIES_HEADING, bold=True)
+            duties = ox.paragraph_text_of(
+                ox.find_paragraph(body, tc.LEGACY_EXCLUSIONS_HEADING), tc.LEGACY_DUTIES_HEADING, bold=True
+            )
             warranty.addprevious(duties)
             item = ox.bullet_paragraph("подготовить площадку к монтажу;")
             duties.addnext(item)
@@ -194,8 +199,12 @@ class SyncAssetsTest(unittest.TestCase):
         text = body_text(body)
         # No legacy heading survives as a paragraph of its own.
         for legacy in (
-            tc.LEGACY_NOTE_HEADING, tc.LEGACY_EXCLUSIONS_HEADING, tc.LEGACY_DUTIES_HEADING,
-            tc.LEGACY_SITE_READINESS_HEADING, tc.LEGACY_GANTT_HEADING, tc.LEGACY_GANTT_CAPTION,
+            tc.LEGACY_NOTE_HEADING,
+            tc.LEGACY_EXCLUSIONS_HEADING,
+            tc.LEGACY_DUTIES_HEADING,
+            tc.LEGACY_SITE_READINESS_HEADING,
+            tc.LEGACY_GANTT_HEADING,
+            tc.LEGACY_GANTT_CAPTION,
         ):
             self.assertNotIn(legacy, texts, legacy)
         self.assertNotIn(tc.LEGACY_INFORMATION_GROUP, text)
@@ -327,8 +336,7 @@ class SyncAssetsTest(unittest.TestCase):
     def test_check_assets_detects_module_drift(self):
         with TemporaryDirectory() as tmp:
             bas = Path(tmp) / "Module1.bas"
-            bas.write_text((ROOT / "Module1.bas").read_text(encoding="utf-8") + "\n' drift\n",
-                           encoding="utf-8")
+            bas.write_text((ROOT / "Module1.bas").read_text(encoding="utf-8") + "\n' drift\n", encoding="utf-8")
             original = sa.MODULE_BAS
             sa.MODULE_BAS = bas
             try:
@@ -443,10 +451,12 @@ class OoxmlHelperTests(unittest.TestCase):
         nr = etree.SubElement(note, f"{W}r")
         nt = etree.SubElement(nr, f"{W}t")
         nt.text = tc.MOUNTING_NOTE
-        with patch.object(tc, "MOUNTING_ANCHOR", "Anchor"), \
-             patch.object(tc, "MOUNTING_FIRST_WORK", "First work"), \
-             patch.object(tc, "MOUNTING_EXTRA_WORKS", ("Extra work",)), \
-             patch.object(tc, "MOUNTING_NOTE", tc.MOUNTING_NOTE):
+        with (
+            patch.object(tc, "MOUNTING_ANCHOR", "Anchor"),
+            patch.object(tc, "MOUNTING_FIRST_WORK", "First work"),
+            patch.object(tc, "MOUNTING_EXTRA_WORKS", ("Extra work",)),
+            patch.object(tc, "MOUNTING_NOTE", tc.MOUNTING_NOTE),
+        ):
             tc.add_mounting_scope(body)
         labels = [ox.row_label(tr) for tr in tbl.findall(f"{W}tr")]
         self.assertIn("First work", labels)

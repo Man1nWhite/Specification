@@ -44,17 +44,30 @@ class EngineTests(unittest.TestCase):
             ("1", "B18", "Спецификация оборудования НВТ"),
             ("1", "B24", "Спецификация оборудования НВТ"),
             ("1", "B58", "Спецификация оборудования Эксара"),
-            ("1", "C4", "First"), ("1", "D4", "A"), ("1", "G4", 1),
-            ("1", "C20", "Second"), ("1", "D20", "B"), ("1", "G20", 2),
-            ("1", "C25", "Third"), ("1", "D25", "C"), ("1", "G25", 3),
-            ("1", "C59", "Fourth"), ("1", "D59", "D"), ("1", "G59", 4),
+            ("1", "C4", "First"),
+            ("1", "D4", "A"),
+            ("1", "G4", 1),
+            ("1", "C20", "Second"),
+            ("1", "D20", "B"),
+            ("1", "G20", 2),
+            ("1", "C25", "Third"),
+            ("1", "D25", "C"),
+            ("1", "G25", 3),
+            ("1", "C59", "Fourth"),
+            ("1", "D59", "D"),
+            ("1", "G59", 4),
         ]
         vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
-        self.assertEqual([r[1] for r in python if r[5] == "H"], [
-            "Шкафное оборудование ПТК (шкаф 1)", "Оборудование ПТК (шкаф 1)",
-            "Оборудование ПТК (шкаф 1)", "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
-        ])
+        self.assertEqual(
+            [r[1] for r in python if r[5] == "H"],
+            [
+                "Шкафное оборудование ПТК (шкаф 1)",
+                "Оборудование ПТК (шкаф 1)",
+                "Оборудование ПТК (шкаф 1)",
+                "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
+            ],
+        )
         self.assertEqual([r[1] for r in python if r[5] == "I"], ["First", "Second", "Third", "Fourth"])
 
     def test_text_quantities_and_articles(self):
@@ -63,19 +76,21 @@ class EngineTests(unittest.TestCase):
         articles = ("0441504", "1-2", "=article")
         for row, value in zip(range(20, 29), values, strict=True):
             article = articles[(row - 20) % len(articles)]
-            cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article),
-                          ("1", f"G{row}", value)])
+            cells.extend([("1", f"C{row}", f"Item {row}"), ("1", f"D{row}", article), ("1", f"G{row}", value)])
         vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
         self.assertEqual([r[4] for r in python if r[5] == "I"], [3.5, 3.5, 4, 0.5])
-        self.assertEqual([r[2] for r in python if r[5] == "I"],
-                         ["0441504", "1-2", "=article", "=article"])
+        self.assertEqual([r[2] for r in python if r[5] == "I"], ["0441504", "1-2", "=article", "=article"])
 
     def test_unknown_caption_clears_vba_preview_and_rejects_python(self):
         app = ExcelApplication.open(WORKBOOK)
         wb = load_workbook_quiet(WORKBOOK)
-        cells = [("1", "C4", "first"), ("1", "D4", "A"), ("1", "G4", 2),
-                 ("1", "B18", "Спецификация оборудования 3-х поставшиков")]
+        cells = [
+            ("1", "C4", "first"),
+            ("1", "D4", "A"),
+            ("1", "G4", 2),
+            ("1", "B18", "Спецификация оборудования 3-х поставшиков"),
+        ]
         for sheet, ref, value in cells:
             app.sheet(sheet).set_value(ref, value)
             wb[sheet][ref] = value
@@ -98,8 +113,9 @@ class EngineTests(unittest.TestCase):
             output = Path(tmp) / "result.docx"
             generate_tkp(wb, output_path=output)
             doc = docx.Document(output)
-            table = next(t for t in doc.tables
-                         if "Наименование и техническая характеристика" in t.rows[0].cells[1].text)
+            table = next(
+                t for t in doc.tables if "Наименование и техническая характеристика" in t.rows[0].cells[1].text
+            )
             row = next(r for r in table.rows if r.cells[2].text.strip() == "АРКС400-ДВ-32")
             self.assertEqual(row.cells[4].text.strip(), "2,5")
 
@@ -126,10 +142,14 @@ class EngineTests(unittest.TestCase):
         """
         article = "АРКС400-ЦП-01"
         cells = [
-            ("1", "D3", article), ("1", "G3", 4),
-            ("2", "D3", article), ("2", "G3", 3),
-            ("3", "D3", article), ("3", "G3", 4),
-            ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
+            ("1", "D3", article),
+            ("1", "G3", 4),
+            ("2", "D3", article),
+            ("2", "G3", 3),
+            ("3", "D3", article),
+            ("3", "G3", 4),
+            ("Spare parts", "D3", article),
+            ("Spare parts", "F3", "шт."),
         ]
         vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
@@ -157,9 +177,12 @@ class EngineTests(unittest.TestCase):
         """
         article = "TRIM-ART"
         cells = [
-            ("1", "D3", article + " "), ("1", "G3", 25),
-            ("1", "D4", article), ("1", "G4", 10),
-            ("Spare parts", "D3", article), ("Spare parts", "F3", "шт."),
+            ("1", "D3", article + " "),
+            ("1", "G3", 25),
+            ("1", "D4", article),
+            ("1", "G4", 10),
+            ("Spare parts", "D3", article),
+            ("Spare parts", "F3", "шт."),
         ]
         vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(data.issues, [])
@@ -177,9 +200,23 @@ class EngineTests(unittest.TestCase):
     def test_clean_text_matches_across_value_kinds(self):
         app = ExcelApplication.open(WORKBOOK)
         values = (
-            True, False, "#REF!", "#N/A", "#VALUE!", "#A-100", "#1 Модуль",
-            "a\tb", "a\nb", "a\r\nb", " \u00a0 ", "A\u00a0B", "\u00a0Итого",
-            12.5, 42, 0.5, "  текст  ",
+            True,
+            False,
+            "#REF!",
+            "#N/A",
+            "#VALUE!",
+            "#A-100",
+            "#1 Модуль",
+            "a\tb",
+            "a\nb",
+            "a\r\nb",
+            " \u00a0 ",
+            "A\u00a0B",
+            "\u00a0Итого",
+            12.5,
+            42,
+            0.5,
+            "  текст  ",
         )
         for value in values:
             self.assertEqual(app.run("ЧистыйТекст", value), clean_text(value), repr(value))
@@ -187,8 +224,12 @@ class EngineTests(unittest.TestCase):
     def test_tiny_positive_quantity_is_skipped_in_both_engines(self):
         # 0 < qty < 5e-7 displays as "0"; neither engine emits a zero line.
         cells = [
-            ("1", "C4", "Tiny"), ("1", "D4", "TINY-1"), ("1", "G4", 0.0000001),
-            ("1", "C5", "Normal"), ("1", "D5", "OK-1"), ("1", "G5", 2),
+            ("1", "C4", "Tiny"),
+            ("1", "D4", "TINY-1"),
+            ("1", "G4", 0.0000001),
+            ("1", "C5", "Normal"),
+            ("1", "D5", "OK-1"),
+            ("1", "G5", 2),
         ]
         vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
@@ -199,9 +240,15 @@ class EngineTests(unittest.TestCase):
         # G > 0 but C is a broken #REF! lookup (or "0") and D is empty: the row is
         # skipped and never opens an empty section heading.
         cells = [
-            ("1", "C4", "#REF!"), ("1", "D4", ""), ("1", "G4", 3),
-            ("1", "C5", "0"), ("1", "D5", ""), ("1", "G5", 4),
-            ("1", "C6", "Real"), ("1", "D6", "R-1"), ("1", "G6", 1),
+            ("1", "C4", "#REF!"),
+            ("1", "D4", ""),
+            ("1", "G4", 3),
+            ("1", "C5", "0"),
+            ("1", "D5", ""),
+            ("1", "G5", 4),
+            ("1", "C6", "Real"),
+            ("1", "D6", "R-1"),
+            ("1", "G6", 1),
         ]
         vba, python, _ = run_both_engines(cells_map(cells), last_row=1000)
         self.assertEqual(vba, python)
@@ -241,8 +288,11 @@ class EngineTests(unittest.TestCase):
             vba, python, _ = run_both_engines(book=book, last_row=30)
 
         self.assertEqual(vba, python)
-        self.assertEqual([r[1] for r in python if r[5] == "H"], [
-            "Программное обеспечение",
-            "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
-            "ЗИП",
-        ])
+        self.assertEqual(
+            [r[1] for r in python if r[5] == "H"],
+            [
+                "Программное обеспечение",
+                "Телекоммуникационное оборудование для АСУ ТП (шкаф 1)",
+                "ЗИП",
+            ],
+        )
