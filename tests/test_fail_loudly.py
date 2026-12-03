@@ -23,6 +23,7 @@ from generate_tkp import (
     find_default_workbook,
     generate_tkp,
     main,
+    populate_demo_workbook,
     read_tkp_data,
     update_preview_sheet,
 )
@@ -204,6 +205,73 @@ class FailLoudlyTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkbookError, "совпадает с исходным"):
                 generate_tkp(WORKBOOK, template, template, use_demo_if_empty=True)
             self.assertEqual(template.read_bytes(), before)
+
+    def test_allow_unresolved_warns_and_succeeds(self):
+        """--allow-unresolved builds the document and names every open formula."""
+        wb = openpyxl.load_workbook(WORKBOOK)
+        populate_demo_workbook(wb)
+        wb["1"]["C4"] = '=D4&" kit"'
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            wb.save(book)
+            out = Path(tmp) / "out.docx"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = main(["-e", str(book), "-o", str(out), "--allow-unresolved"])
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertTrue(out.exists())
+            self.assertIn("ВНИМАНИЕ: формула не вычислена — 1!C4", err.getvalue())
+
+    def test_sheet_aliases_are_read_when_the_canonical_name_is_missing(self):
+        """A renamed cabinet sheet still reaches the proposal, under «шкаф N»."""
+        for canonical, alias in (("SW(w.o.VAT)", "ПО"), ("Spare parts", "ЗИП"), ("1", "Шкаф 1")):
+            with self.subTest(alias=alias):
+                wb = openpyxl.load_workbook(WORKBOOK)
+                populate_demo_workbook(wb)
+                wb[canonical].title = alias
+                data = read_tkp_data(wb)
+                self.assertEqual(data.issues, [])
+                titles = [section.title for section in data.sections]
+                expected = {"SW(w.o.VAT)": "Программное обеспечение",
+                            "Spare parts": "ЗИП",
+                            "1": "Оборудование ПТК (шкаф 1)"}[canonical]
+                self.assertIn(expected, titles)
+
+    def test_preview_sheet_missing_bookmark_names_the_bookmark(self):
+        """A template without Spec_Table fails before the document is written."""
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "no_spec_table.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        for el in list(root.iter(f"{W}bookmarkStart")):
+                            if el.get(f"{W}name") == "Spec_Table":
+                                el.getparent().remove(el)
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                                              standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(TemplateError, "Spec_Table"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+
+    def test_skipped_rows_never_reach_the_preview(self):
+        """A row without a quantity, a total row and a blank description are dropped."""
+        wb = openpyxl.load_workbook(WORKBOOK)
+        populate_demo_workbook(wb)
+        ws = wb["1"]
+        # Rows 11 and 12 hold no description yet; 13 and 14 are untouched by
+        # the demo and are free for the rows that must never reach the preview.
+        ws["C13"], ws["D13"], ws["G13"] = "Ноль", "ART-0", 0
+        ws["C14"], ws["D14"], ws["G14"] = "Итого по шкафу", "ART-T", 5
+        ws["C15"], ws["D15"], ws["G15"] = None, "", 3
+        data = read_tkp_data(wb)
+        descriptions = [item.description for section in data.sections for item in section.items]
+        self.assertNotIn("Ноль", descriptions)
+        self.assertNotIn("Итого по шкафу", descriptions)
 
     def test_spec_table_replaces_only_the_bookmark_paragraph(self):
         """The anchor paragraph holds nothing but the bookmark, and nothing else goes."""

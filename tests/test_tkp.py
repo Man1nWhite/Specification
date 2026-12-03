@@ -777,6 +777,41 @@ class TKPTest(unittest.TestCase):
         self.assertLess(start, field)
         self.assertLess(field, end)
 
+    def test_every_header_and_footer_part_is_covered(self):
+        """The number is written to the running head wherever it lives.
+
+        The template ships two headers and one footer; a template with another
+        set must still take the number, which is why the parts are scanned
+        dynamically instead of by name.
+        """
+        with ZipFile(TEMPLATE) as archive:
+            header_parts = sorted(
+                name for name in archive.namelist()
+                if name.startswith("word/header") and name.endswith(".xml")
+            )
+        self.assertGreaterEqual(len(header_parts), 2)
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.docx"
+            generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
+            with ZipFile(out) as built:
+                written = [
+                    name for name in built.namelist()
+                    if name.startswith("word/header") and name.endswith(".xml")
+                ]
+                self.assertEqual(sorted(header_parts), sorted(written))
+                for name in written:
+                    root = etree.fromstring(built.read(name))
+                    for start in root.iter(f"{{{W}}}bookmarkStart"):
+                        if start.get(f"{{{W}}}name") == "HeaderNum":
+                            self.assertTrue(element_text(start.getparent()).strip())
+                names = {
+                    start.get(f"{{{W}}}name")
+                    for name in written for start in etree.fromstring(built.read(name)).iter(
+                        f"{{{W}}}bookmarkStart"
+                    )
+                }
+                self.assertIn("HeaderNum", names)
+
     def test_number_keeps_a_single_sign(self):
         """The head reads «…предложение № 104/1…», never «№ № 104/1»."""
         self.assertEqual(format_number("104/1 от 16.10.2026"), "№ 104/1 от 16.10.2026")
