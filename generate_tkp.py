@@ -213,6 +213,56 @@ def _looks_numeric(text: str) -> bool:
     return _NUMERIC_CRITERION_RE.fullmatch(text.strip()) is not None
 
 
+# The article lookup on every spec sheet: =IFERROR(INDEX(PriceBook_PLC!$C$5:$C$77,
+# MATCH(D3,PriceBook_PLC!$B$5:$B$77,0)),""). Only this exact range is evaluated,
+# so a book whose price book has been resized keeps falling back to the cache
+# instead of silently reading the wrong rows.
+_PRICEBOOK_NAME_RE = re.compile(
+    r"^=IFERROR\(INDEX\(PriceBook_PLC!\$C\$5:\$C\$77,MATCH\(D(\d+),PriceBook_PLC!\$B\$5:\$B\$77,0\)\),\"\"\)$",
+    re.I,
+)
+
+
+def _pricebook_lookup(
+    raw: str,
+    row: int,
+    ws_val: Worksheet | None,
+    ws_fml: Worksheet | None,
+    wb_val: Workbook | None,
+    wb_fml: Workbook | None,
+    col: int,
+    seen: frozenset[tuple[str, int, int]],
+) -> object:
+    """Evaluate the article → name lookup against the shipped price book.
+
+    Returns the matched name, or `""` when the article is missing or unknown
+    (the IFERROR branch), matching pyOpenVBA. `article` is also the value the
+    caller is about to hand the Python engine, so reading it here keeps both
+    engines on the same input.
+    """
+    match = _PRICEBOOK_NAME_RE.match(raw.strip())
+    if not match:
+        return UNRESOLVED
+    if wb_fml is None or "PriceBook_PLC" not in wb_fml.sheetnames:
+        return UNRESOLVED
+    article = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
+    if article is UNRESOLVED:
+        return UNRESOLVED
+    if article is None or article == "":
+        return ""
+    if not isinstance(article, str):
+        return UNRESOLVED  # MATCH on a non-text criteria is outside this form
+    book = wb_fml["PriceBook_PLC"]
+    for candidate_row in range(5, 78):
+        if book.cell(candidate_row, 2).value != article:
+            continue
+        name = book.cell(candidate_row, 3).value
+        if name is None:
+            return 0  # INDEX of an empty cell is 0, exactly like Excel
+        return name
+    return ""
+
+
 def _zip_rollup_sheets(formula: str, row: int) -> list[str] | None:
     compact = re.sub(r"\s+", "", formula)
     head, tail = "=ROUNDUP((", ")/10,0)"
@@ -250,6 +300,12 @@ def _eval_cell(
     # Only the exact broken lookup in the shipped book has a known empty result.
     if re.fullmatch(r'=IFERROR\(INDEX\(#REF!,MATCH\(D[0-9]+,#REF!,0\)\),""\)', raw, re.I):
         return ""
+    # The shipped price book carries articles and names but no prices; the
+    # lookups now point at it instead of #REF!, so a blank or unknown article
+    # still resolves to "" rather than stopping the build.
+    priced = _pricebook_lookup(raw, row, ws_val, ws_fml, wb_val, wb_fml, col, seen)
+    if priced is not UNRESOLVED:
+        return priced
     match = _SHEET_REF_RE.match(raw.strip())
     if match and wb_fml is not None and match.group(1) in wb_fml.sheetnames:
         target, letters, digits = match.groups()

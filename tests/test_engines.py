@@ -119,6 +119,27 @@ class EngineTests(unittest.TestCase):
             row = next(r for r in table.rows if r.cells[2].text.strip() == "АРКС400-ДВ-32")
             self.assertEqual(row.cells[4].text.strip(), "2,5")
 
+    def test_pricebook_lookup_matches_both_engines(self):
+        """A blank or unknown article resolves to "" through the price book.
+
+        Regression: the shipped lookups used to be broken INDEX(#REF!) formulas
+        with a known empty result. They now point at PriceBook_PLC, whose price
+        columns are empty until the owner pastes them back, so a lookup must
+        never stop the build — and both engines must agree on every branch.
+        """
+        article = "АРКС400.P410"
+        # Only D (article) and G (quantity) are written; C keeps the workbook's
+        # own lookup formula, which is what this test is about.
+        cells = [("1", "D4", article), ("1", "G4", 1), ("1", "D5", "NO-SUCH-ARTICLE"), ("1", "G5", 2)]
+        vba, python, data = run_both_engines(cells_map(cells), last_row=1000)
+        self.assertEqual(data.issues, [])
+        self.assertEqual(vba, python)
+        # D4 names come from the price book, D5 has no match and falls back to
+        # the article (the engines' established behaviour for a blank name).
+        by_article = {row[2]: row[1] for row in python if row[5] == "I"}
+        self.assertTrue(by_article[article].startswith("Процессорный модуль"))
+        self.assertEqual(by_article["NO-SUCH-ARTICLE"], "NO-SUCH-ARTICLE")
+
     # ------------------------------------------------------------------ #10
     @staticmethod
     def _zip_item_qty(rows, article):
