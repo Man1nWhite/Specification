@@ -139,9 +139,20 @@ class WordMacroTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             app, word = self._open(tmp)
             self._seed(app)
-            word.documents.fail_on_add = error(5, "Word could not open the template")
+            word.documents.fail_on_add = error(5981, "Application-defined or object-defined error")
             app.run("СформироватьТКП")
-            self.assertIn("Не удалось сформировать ТКП", app.dialogs[-1][1])
+            message = app.dialogs[-1][1]
+            self.assertIn("Не удалось сформировать ТКП", message)
+            # The failing step and the original Word error number are named, so
+            # the bare "Application-defined or object-defined error" is no longer
+            # the whole report.
+            self.assertIn("создание документа из шаблона", message)
+            self.assertIn("код 5981", message)
+            # The Protected-View cause and the one-click fix are spelled out.
+            self.assertIn("Защищённый просмотр", message)
+            self.assertIn("РазблокироватьШаблонТКП", message)
+            self.assertIn("Разблокировать", message)
+            self.assertIn("Application-defined or object-defined error", message)
             self.assertEqual(len(word.documents.added), 0)
             self.assertEqual(word.quit_calls, 1)
             self.assertEqual(word.quit_args, [False])
