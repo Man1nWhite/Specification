@@ -13,12 +13,13 @@ Public Sub ОбновитьСпецификациюТКП()
     MsgBox "Лист 'Спец_ТКП' обновлен. Позиций: " & itemCount & ".", vbInformation
     Exit Sub
 Failed:
-    Dim errorText As String
+    Dim errorText As String, errorNumber As Long
     errorText = Err.Description
+    errorNumber = Err.Number
     On Error Resume Next
     ОчиститьПредпросмотр
     On Error GoTo 0
-    MsgBox "Не удалось обновить спецификацию: " & errorText, vbExclamation
+    MsgBox "Не удалось обновить спецификацию (код " & CStr(errorNumber) & "): " & errorText, vbExclamation
 End Sub
 
 Public Sub СформироватьТКП()
@@ -31,10 +32,13 @@ Public Sub СформироватьТКП()
     Dim number As String, subjectText As String, headers As Variant, errorText As String
     Dim createdWord As Boolean, specBuilt As Boolean, wordScreenUpdating As Boolean
     Dim missing As String, bm As Variant
+    Dim stage As String, errorNumber As Long
 
     On Error GoTo Failed
+    stage = "подготовка"
 
     Application.Calculate
+    stage = "сборка спецификации"
     itemCount = СобратьСпецификацию()
     ' The preview is now rebuilt: a later failure (template, Word COM) must not
     ' erase it. Only a specification-build failure clears the preview.
@@ -47,6 +51,7 @@ Public Sub СформироватьТКП()
     If Len(ThisWorkbook.Path) = 0 Then
         Err.Raise vbObjectError + 1000, "СформироватьТКП", "Сначала сохраните генератор на диск."
     End If
+    stage = "поиск шаблона"
     templatePath = НайтиШаблонТКП(ThisWorkbook.Path)
     If Len(templatePath) = 0 Then
         Err.Raise vbObjectError + 1001, "СформироватьТКП", _
@@ -54,6 +59,7 @@ Public Sub СформироватьТКП()
                   ThisWorkbook.Path & Application.PathSeparator & "ТКП_шаблон.dotx"
     End If
 
+    stage = "запуск Word"
     On Error Resume Next
     Set wd = GetObject(, "Word.Application")
     On Error GoTo Failed
@@ -64,8 +70,10 @@ Public Sub СформироватьТКП()
     ' Remember the user's setting so both exits restore it, not a hard-coded True.
     wordScreenUpdating = wd.ScreenUpdating
     wd.Visible = True
-    Set doc = wd.Documents.Add(templatePath)
+    stage = "создание документа из шаблона"
+    Set doc = СоздатьДокументТКП(wd, templatePath)
 
+    stage = "заполнение реквизитов"
     Set info = НайтиЛист("Наценки-Скидки")
     If info Is Nothing Then
         Err.Raise vbObjectError + 1003, "СформироватьТКП", "Не найден лист 'Наценки-Скидки'."
@@ -96,6 +104,7 @@ Public Sub СформироватьТКП()
 
     ' Building the table cell by cell is slow with the screen repainting; freeze
     ' it and restore before the normal exit and in the failure handler.
+    stage = "построение таблицы"
     wd.ScreenUpdating = False
     Set spec = НайтиЛист("Спец_ТКП")
     lastRow = spec.Cells(spec.Rows.Count, "A").End(xlUp).Row
@@ -164,6 +173,7 @@ Public Sub СформироватьТКП()
 
 Failed:
     errorText = Err.Description
+    errorNumber = Err.Number
     On Error Resume Next
     If Not wd Is Nothing Then wd.ScreenUpdating = wordScreenUpdating
     If Not doc Is Nothing Then doc.Close False
@@ -173,7 +183,47 @@ Failed:
     ' False = wdDoNotSaveChanges: the half-built document is discarded.
     If createdWord And Not wd Is Nothing Then wd.Quit False
     On Error GoTo 0
-    MsgBox "Не удалось сформировать ТКП: " & errorText, vbExclamation
+    ' The stage and the error number turn a bare "Application-defined or
+    ' object-defined error" into a report that names the failing step.
+    MsgBox "Не удалось сформировать ТКП [" & stage & ", код " & CStr(errorNumber) & "]: " & errorText, vbExclamation
+End Sub
+
+Public Sub РазблокироватьШаблонТКП()
+    ' One-click fix for the most common cause of "Не удалось сформировать ТКП
+    ' [создание документа из шаблона, код 5981]: Application-defined or
+    ' object-defined error". A template downloaded from the internet carries
+    ' the Mark of the Web (the NTFS Zone.Identifier stream); Word opens such
+    ' files in Protected View and Documents.Add fails. Deleting the stream is
+    ' exactly what the file's Properties -> "Unblock" checkbox does.
+    ' Run once via Alt+F8, then run СформироватьТКП again.
+    Dim templatePath As String, ads As String
+    On Error GoTo Failed
+    If Len(ThisWorkbook.Path) = 0 Then
+        MsgBox "Сначала сохраните генератор на диск.", vbExclamation
+        Exit Sub
+    End If
+    templatePath = НайтиШаблонТКП(ThisWorkbook.Path)
+    If Len(templatePath) = 0 Then
+        MsgBox "Шаблон ТКП_шаблон.dotx не найден рядом с генератором.", vbExclamation
+        Exit Sub
+    End If
+    ads = templatePath & ":Zone.Identifier"
+    On Error Resume Next
+    Kill ads ' error 53 when the stream is absent (file was never blocked)
+    If Err.Number <> 0 Then
+        Err.Clear
+        On Error GoTo 0
+        MsgBox "Автоматически снять блокировку не удалось (возможно, диск не NTFS " & _
+               "или файл уже разблокирован)." & vbCrLf & _
+               "Проверьте вручную: правой кнопкой по " & templatePath & _
+               " -> Свойства -> галочка «Разблокировать» -> ОК.", vbExclamation
+        Exit Sub
+    End If
+    On Error GoTo 0
+    MsgBox "Блокировка с шаблона снята. Запустите СформироватьТКП ещё раз.", vbInformation
+    Exit Sub
+Failed:
+    MsgBox "Не удалось снять блокировку: " & Err.Description, vbExclamation
 End Sub
 
 Private Sub ОчиститьПредпросмотр()
@@ -188,6 +238,31 @@ Private Function НайтиШаблонТКП(ByVal baseFolder As String) As Str
     Dim fullPath As String
     fullPath = baseFolder & Application.PathSeparator & "ТКП_шаблон.dotx"
     If Len(Dir$(fullPath)) > 0 Then НайтиШаблонТКП = fullPath
+End Function
+
+Private Function СоздатьДокументТКП(ByVal wd As Object, ByVal templatePath As String) As Object
+    ' Documents.Add raises the bare "Application-defined or object-defined
+    ' error" (Word error 5981) when the template carries the Mark of the Web:
+    ' a file downloaded from the internet opens in Protected View, which
+    ' automation cannot accept. Re-raise with the original number but a
+    ' description that names the cause and every way to fix it, instead of
+    ' leaving the user with the cryptic default text.
+    Dim originalNumber As Long, originalText As String
+    On Error GoTo AddFailed
+    Set СоздатьДокументТКП = wd.Documents.Add(templatePath)
+    Exit Function
+AddFailed:
+    originalNumber = Err.Number
+    originalText = Err.Description
+    Err.Raise originalNumber, "СформироватьТКП", _
+        "Word не смог создать документ из шаблона. Обычно это Защищённый просмотр: " & _
+        "файл скачан из интернета и заблокирован Windows. Снимите блокировку одним из способов: " & _
+        "(1) запустите макрос РазблокироватьШаблонТКП (Alt+F8); " & _
+        "(2) правой кнопкой по шаблону -> Свойства -> галочка «Разблокировать» -> ОК; " & _
+        "(3) откройте шаблон в Word и нажмите «Разрешить редактирование»; " & _
+        "(4) добавьте папку генератора в надёжные расположения Word " & _
+        "(Файл -> Параметры -> Центр управления безопасностью -> Надёжные расположения). " & _
+        "Шаблон: " & templatePath & ". Исходная ошибка: " & originalText
 End Function
 
 Private Function НайтиЛист(ByVal primaryName As String, Optional ByVal altName As String = "") As Worksheet
