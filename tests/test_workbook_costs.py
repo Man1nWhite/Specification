@@ -32,6 +32,69 @@ class WorkbookCostTests(unittest.TestCase):
         self.assertIn("J68", ws["J51"].value)
         self.assertIn("J51", ws["J88"].value)
 
+    def test_exara_costs_default_to_sixty_percent_project_profit(self):
+        wb = load_formulas()
+        ws = wb["Сводная спецификация"]
+        self.assertEqual(ws["J40"].value, "=ROUND(K40*0.4,2)")
+        self.assertEqual(ws["J41"].value, "=ROUND(K41*0.4,2)")
+
+        app = ExcelApplication.open(WORKBOOK)
+        app.sheet("1").set_value("D14", "EX-1")
+        app.sheet("1").set_value("G14", 2)
+        app.sheet("1").set_value("H14", 61000)
+        app.sheet("Spare parts").set_value("D19", "EX-1")
+        app.sheet("Spare parts").set_value("H19", 61000)
+        app.application.Calculate()
+
+        summary = app.sheet("Сводная спецификация")
+        self.assertAlmostEqual(summary.value("K40"), 100000.0, places=2)
+        self.assertAlmostEqual(summary.value("J40"), 40000.0, places=2)
+        self.assertAlmostEqual(summary.value("O40"), 0.6, places=4)
+        self.assertAlmostEqual(summary.value("K41"), 50000.0, places=2)
+        self.assertAlmostEqual(summary.value("J41"), 20000.0, places=2)
+        self.assertAlmostEqual(summary.value("O41"), 0.6, places=4)
+
+        # Applying a customer discount keeps cost fixed and lowers margin honestly.
+        app.sheet("Наценки-Скидки").set_value("I4", 0.2)
+        app.application.Calculate()
+        self.assertAlmostEqual(summary.value("J40"), 40000.0, places=2)
+        self.assertAlmostEqual(summary.value("M40"), 80000.0, places=2)
+        self.assertAlmostEqual(summary.value("O40"), 0.5, places=4)
+        self.assertAlmostEqual(summary.value("J41"), 20000.0, places=2)
+        self.assertAlmostEqual(summary.value("M41"), 40000.0, places=2)
+        self.assertAlmostEqual(summary.value("O41"), 0.5, places=4)
+
+    def test_pricebook_aio3_descriptions_match_channel_counts_and_signals(self):
+        wb = load_formulas()
+        book = wb["PriceBook_PLC"]
+        by_article = {
+            book.cell(row, 2).value: book.cell(row, 3).value
+            for row in range(5, 78)
+            if book.cell(row, 2).value is not None
+        }
+        base_expected = {
+            "АРКС400.AIO.3.00/6.CLU2": (
+                "Модуль аналогового ввода-вывода, 0 каналов ввода, "
+                "6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
+                "в комплекте с клеммным модулем АРКС400.CLU2"
+            ),
+            "АРКС400.AIO.3.12/4.CLU2": (
+                "Модуль аналогового ввода-вывода, до 12 каналов ввода в 6 гальванически развязанных группах, "
+                "в каждой: по 2 канала (ТП, мВ, 0…20 мА, 4…20 мА, 0…5 мА) или 1 канал ТСП/NTC/Rп; "
+                "4 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
+                "в комплекте с клеммным модулем АРКС400.CLU2"
+            ),
+            "АРКС400.AIO.3.12/6.CLU2": (
+                "Модуль аналогового ввода-вывода, до 12 каналов ввода в 6 гальванически развязанных группах, "
+                "в каждой: по 2 канала (ТП, мВ, 0…20 мА, 4…20 мА, 0…5 мА) или 1 канал ТСП/NTC/Rп; "
+                "6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
+                "в комплекте с клеммным модулем АРКС400.CLU2"
+            ),
+        }
+        for article, expected in base_expected.items():
+            self.assertEqual(by_article[article], expected)
+            self.assertEqual(by_article[f"{article}`"], f"{expected}; имеет влагозащитное покрытие")
+
     def test_discounted_cabinet_and_license_references(self):
         wb = load_formulas()
         self.assertEqual(wb["3"]["H55"].value, "=K48")
