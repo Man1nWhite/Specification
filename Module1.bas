@@ -231,7 +231,22 @@ Private Sub ОчиститьПредпросмотр()
     Set dst = НайтиЛист("Спец_ТКП")
     If dst Is Nothing Then Exit Sub
     lastRow = dst.Cells(dst.Rows.Count, "A").End(xlUp).Row
-    If lastRow >= 2 Then dst.Range("A2:F" & CStr(lastRow)).ClearContents
+    If lastRow >= 2 Then
+        ПодготовитьДиапазонПредпросмотра dst.Range("A2:F" & CStr(lastRow))
+        dst.Range("A2:F" & CStr(lastRow)).ClearContents
+    End If
+End Sub
+
+Private Sub ПодготовитьДиапазонПредпросмотра(ByVal target As Range)
+    ' ClearContents raises 1004 "Cannot change part of a merged cell" when the
+    ' range only partly covers a merged area. A sheet left over from an older
+    ' revision, or a hand-merged header, would make every run of the macro fail
+    ' before it writes anything, so the merges are dissolved first. UnMerge
+    ' only drops the areas it touches and is a no-op on an unmerged range, so
+    ' merges outside the preview are preserved.
+    On Error Resume Next
+    target.UnMerge
+    On Error GoTo 0
 End Sub
 
 Private Function НайтиШаблонТКП(ByVal baseFolder As String) As String
@@ -292,6 +307,9 @@ Private Function СобратьСпецификацию() As Long
         Err.Raise vbObjectError + 1005, "СобратьСпецификацию", "Не найден лист 'Спец_ТКП'."
     End If
     oldLastRow = dst.Cells(dst.Rows.Count, "A").End(xlUp).Row
+    ' Dissolve any merges the preview range only partly covers before clearing
+    ' it: ClearContents refuses to touch part of a merged cell (Excel 1004).
+    ПодготовитьДиапазонПредпросмотра dst.Range("A1:F" & CStr(Application.Max(oldLastRow, 1)))
     With dst.Range("A1:F" & CStr(Application.Max(oldLastRow, 1)))
         .ClearContents
         .Font.Bold = False

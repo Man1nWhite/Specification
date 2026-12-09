@@ -618,3 +618,100 @@ class CliScopeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreviewMergeTests(unittest.TestCase):
+    """The preview must never ship merges that only partly cover A1:F.
+
+    Regression for the state a re-uploaded workbook arrives in: header cells
+    merged A3:A4 … E3:E4 make Range.ClearContents raise Excel error 1004
+    ("Cannot change part of a merged cell") in both macro entry points, and the
+    merged cells cannot hold the generated rows.
+    """
+
+    def _patched(self, mutate):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            mutate(book)
+            sa.patch_preview_sheet(book, force=True)
+            part = sa.preview_sheet_part(path=book)
+            with ZipFile(book) as archive:
+                return etree.fromstring(archive.read(part))
+
+    def test_header_merges_over_the_preview_are_dissolved(self):
+        def mutate(book):
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            preview = wb["Спец_ТКП"]
+            preview.merge_cells("A3:E4")
+            preview.merge_cells("I3:K3")
+            wb.save(book)
+            wb.close()
+
+        root = self._patched(mutate)
+        refs = [m.get("ref") for m in root.iter(f"{ox.X}mergeCell")]
+        # A merge reaching into A1:F is gone; the shipped helper-column merges
+        # to the right of the preview (I3:K3, L3:N3) survive.
+        self.assertEqual(refs, ["I3:K3", "L3:N3"])
+
+    def test_merge_count_matches_the_kept_merges(self):
+        def mutate(book):
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            preview = wb["Спец_ТКП"]
+            preview.merge_cells("A3:C4")
+            preview.merge_cells("D3:F4")
+            preview.merge_cells("L3:N3")
+            wb.save(book)
+            wb.close()
+
+        root = self._patched(mutate)
+        merges = root.find(f"{ox.X}mergeCells")
+        self.assertIsNotNone(merges)
+        kept = [m.get("ref") for m in merges.findall(f"{ox.X}mergeCell")]
+        # The two A1:F merges are gone; the shipped helper merges remain.
+        self.assertEqual(kept, ["I3:K3", "L3:N3"])
+        self.assertEqual(merges.get("count"), str(len(kept)))
+
+    def test_all_merges_removed_drops_the_container(self):
+        def mutate(book):
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            preview = wb["Спец_ТКП"]
+            for ref in ("I3:K3", "L3:N3"):
+                preview.unmerge_cells(ref)
+            preview.merge_cells("A3:E4")
+            wb.save(book)
+            wb.close()
+
+        root = self._patched(mutate)
+        # No merge survives, so the now-empty container is dropped rather than
+        # left behind with count="0".
+        self.assertIsNone(root.find(f"{ox.X}mergeCells"))
+
+    def test_shipped_workbook_has_no_merges_over_the_preview(self):
+        part = sa.preview_sheet_part()
+        with ZipFile(WORKBOOK) as archive:
+            root = etree.fromstring(archive.read(part))
+        for merge in root.iter(f"{ox.X}mergeCell"):
+            area = sa._preview_merge_area(merge.get("ref"))
+            if area is not None:
+                self.assertGreater(area[0], sa.PREVIEW_LAST_COLUMN, merge.get("ref"))
+
+
+class ForcePreviewTests(unittest.TestCase):
+    def test_force_discards_generated_rows(self):
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            wb["Спец_ТКП"]["B2"] = "stale generated row"
+            wb.save(book)
+            wb.close()
+            with self.assertRaisesRegex(ValueError, "not empty"):
+                sa.patch_preview_sheet(book)
+            sa.patch_preview_sheet(book, force=True)
+            part = sa.preview_sheet_part(path=book)
+            with ZipFile(book) as archive:
+                root = etree.fromstring(archive.read(part))
+            values = {c.get("r"): c for c in root.iter(f"{ox.X}c")}
+            self.assertNotIn("B2", values)
+            self.assertEqual(root.find(f"{ox.X}dimension").get("ref"), "A1:G3")

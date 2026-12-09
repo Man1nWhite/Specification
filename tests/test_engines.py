@@ -319,3 +319,88 @@ class EngineTests(unittest.TestCase):
                 "ЗИП",
             ],
         )
+
+
+class PriceBookRangeTests(unittest.TestCase):
+    """The article lookup must track the price book's real extent.
+
+    Regression: `_PRICEBOOK_NAME_RE` hard-coded `$C$5:$C$77`. When the price
+    book grew to $79 (two 160k licences), every lookup stopped matching the
+    pattern, resolved to UNRESOLVED, and a clean `--demo` build aborted with
+    "Формулы не вычислены" on three cells that were actually fine.
+    """
+
+    def test_shipped_lookup_range_matches_the_price_book(self):
+        from generate_tkp import _pricebook_last_row
+
+        wb = load_workbook_quiet(WORKBOOK)
+        book = wb["PriceBook_PLC"]
+        expected = _pricebook_last_row(book)
+        wb.close()
+        self.assertGreaterEqual(expected, 5)
+        # Every spec sheet's INDEX/MATCH must point at exactly that row on both
+        # sides of the lookup, otherwise the generator refuses to evaluate it.
+        wb = load_workbook_quiet(WORKBOOK)
+        for name in ("1", "17", "Spare parts", "SW(w.o.VAT)"):
+            formula = wb[name]["C3"].value
+            self.assertIn(f"$C$5:$C${expected}", formula, name)
+            self.assertIn(f"$B$5:$B${expected}", formula, name)
+        wb.close()
+
+    def test_a_resized_price_book_row_is_still_resolved(self):
+        from generate_tkp import _pricebook_last_row
+
+        wb = load_workbook_quiet(WORKBOOK)
+        book = wb["PriceBook_PLC"]
+        last = _pricebook_last_row(book)
+        new_article, new_name = "TEST.160k", "Тестовая лицензия 160 000 тегов"
+        book.cell(last + 1, 2, new_article)
+        book.cell(last + 1, 3, new_name)
+        for name in ("1", "Spare parts"):
+            sheet = wb[name]
+            for row in range(3, 8):
+                if sheet.cell(row, 3).value:
+                    sheet.cell(row, 3).value = (
+                        f"=IFERROR(INDEX(PriceBook_PLC!$C$5:$C${last + 1},"
+                        f'MATCH(D{row},PriceBook_PLC!$B$5:$B${last + 1},0)),"")'
+                    )
+        sheet = wb["1"]
+        sheet["D3"], sheet["G3"] = new_article, 1
+        data = read_tkp_data(wb)
+        wb.close()
+        self.assertEqual(data.issues, [])
+        names = [item.description for section in data.sections for item in section.items]
+        self.assertIn(new_name, names)
+
+    def test_a_formula_for_a_different_row_is_not_evaluated(self):
+        """A lookup that searches another row's article defers to the cache."""
+        wb = load_workbook_quiet(WORKBOOK)
+        sheet = wb["1"]
+        # D3 is the article; the formula searches D4 instead, which is not the
+        # shipped shape, so it must stay UNRESOLVED rather than guess.
+        sheet["C3"].value = '=IFERROR(INDEX(PriceBook_PLC!$C$5:$C$79,MATCH(D4,PriceBook_PLC!$B$5:$B$79,0)),"")'
+        sheet["D3"], sheet["G3"] = "АРКС400.P410", 1
+        data = read_tkp_data(wb)
+        wb.close()
+        self.assertTrue(any("1!C3" in issue for issue in data.issues), data.issues)
+
+
+class DemoBuildTests(unittest.TestCase):
+    def test_demo_build_produces_the_complete_specification(self):
+        """`--demo` on the shipped workbook must build, not abort on lookups."""
+        wb = load_workbook_quiet(WORKBOOK)
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "demo.docx"
+            data = generate_tkp(wb, output_path=out, use_demo_if_empty=True)
+            wb.close()
+            self.assertTrue(data.demo)
+            self.assertEqual(data.issues, [])
+            self.assertEqual(data.total_items, 16)
+            self.assertTrue(out.exists())
+
+            document = docx.Document(out)
+            table = next(t for t in document.tables if len(t.columns) == 5)
+            rows = [[cell.text.strip() for cell in row.cells] for row in table.rows[2:]]
+            # The article fallback for a row whose name lookup is blank must not
+            # drop the row: this exact line vanished from the demo document.
+            self.assertIn(["1.", "АРКС400-ЦП-01", "АРКС400-ЦП-01", "шт.", "2"], rows)

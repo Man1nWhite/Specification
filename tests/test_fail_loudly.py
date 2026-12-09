@@ -1,6 +1,7 @@
 """Regression tests for incomplete workbooks and damaged templates."""
 
 import contextlib
+import copy
 import io
 import shutil
 import unittest
@@ -89,7 +90,10 @@ class FailLoudlyTests(unittest.TestCase):
                 patch("generate_tkp.os.replace", side_effect=PermissionError("locked")),
                 self.assertRaises(PermissionError),
             ):
-                generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True)
+                # The demo-overwrite guard is a separate concern; this test is
+                # about os.replace failing, so replacing the existing file is
+                # explicitly allowed here.
+                generate_tkp(WORKBOOK, output_path=out, use_demo_if_empty=True, allow_overwrite_demo=True)
             self.assertEqual(out.read_bytes(), b"previous")
             self.assertEqual(list(Path(tmp).iterdir()), [out])
 
@@ -463,6 +467,57 @@ class FailLoudlyTests(unittest.TestCase):
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 code = main(["-e", str(book), "-o", str(out)])
-            self.assertEqual(code, 2)
+            # A corrupt input is reported as EXIT_CORRUPT (3), distinct from the
+            # EXIT_INPUT (2) an empty or misconfigured book produces, so a caller
+            # can tell "fill in the sheet" from "this file is damaged".
+            self.assertEqual(code, 3)
             self.assertIn("Ошибка", err.getvalue())
+            self.assertFalse(out.exists())
+
+
+class DemoOverwriteTests(unittest.TestCase):
+    def test_demo_refuses_to_replace_an_existing_proposal(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "proposal.docx"
+            out.write_bytes(b"PREVIOUS GOOD PROPOSAL")
+            wb = openpyxl.Workbook()
+            wb.active.title = "1"
+            with self.assertRaisesRegex(WorkbookError, "уже существует"):
+                generate_tkp(wb, output_path=out, use_demo_if_empty=True)
+            self.assertEqual(out.read_bytes(), b"PREVIOUS GOOD PROPOSAL")
+
+    def test_force_replaces_it(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "proposal.docx"
+            out.write_bytes(b"PREVIOUS")
+            wb = openpyxl.Workbook()
+            wb.active.title = "1"
+            generate_tkp(wb, output_path=out, use_demo_if_empty=True, allow_overwrite_demo=True)
+            self.assertNotEqual(out.read_bytes()[:4], b"PREV")
+
+
+class DuplicateBookmarkTests(unittest.TestCase):
+    def test_duplicate_bookmark_name_is_refused(self):
+        """Two «Num» marks used to fill the first and leave a shadow duplicate."""
+        with TemporaryDirectory() as tmp:
+            template = Path(tmp) / "dup.dotx"
+            with ZipFile(TEMPLATE) as src, ZipFile(template, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "word/document.xml":
+                        root = etree.fromstring(data)
+                        start = next(el for el in root.iter(f"{W}bookmarkStart") if el.get(f"{W}name") == "Num")
+                        bm_id = start.get(f"{W}id")
+                        clone_start = copy.deepcopy(start)
+                        clone_start.set(f"{W}id", "9999")
+                        clone_end = etree.Element(f"{W}bookmarkEnd")
+                        clone_end.set(f"{W}id", "9999")
+                        start.getparent().append(clone_start)
+                        start.getparent().append(clone_end)
+                        self.assertEqual(bm_id, start.get(f"{W}id"))
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    dst.writestr(info, data)
+            out = Path(tmp) / "out.docx"
+            with self.assertRaisesRegex(TemplateError, "повторяющиеся имена: Num"):
+                generate_tkp(WORKBOOK, template, out, use_demo_if_empty=True)
             self.assertFalse(out.exists())

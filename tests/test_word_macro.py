@@ -209,3 +209,45 @@ class WordMacroTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergedPreviewTests(unittest.TestCase):
+    """The macro must survive a preview sheet left with merges from an old file.
+
+    Regression: Gen_TKP.xlsm shipped with A3:A4 … E3:E4 and F3:H3 merged, so
+    Range.ClearContents raised Excel 1004 "Cannot change part of a merged cell"
+    in both СобратьСпецификацию and ОчиститьПредпросмотр — every macro run
+    failed on a fresh checkout.
+    """
+
+    def test_macro_clears_a_merged_preview(self):
+        import openpyxl
+        from pyopenvba import ExcelFile
+        from pyopenvba.apps.excel import ExcelApplication
+
+        from tests._helpers import WORKBOOK
+
+        with TemporaryDirectory() as tmp:
+            book = Path(tmp) / "Gen_TKP.xlsm"
+            shutil.copy(WORKBOOK, book)
+            wb = openpyxl.load_workbook(book, keep_vba=True)
+            preview = wb["Спец_ТКП"]
+            for ref in ("I3:K3", "L3:N3"):
+                preview.unmerge_cells(ref)
+            preview.merge_cells("A3:E4")
+            preview["A3"] = "старый заголовок"
+            wb.save(book)
+            wb.close()
+
+            source = (Path(__file__).resolve().parents[1] / "Module1.bas").read_text(encoding="utf-8")
+            with ExcelFile(book) as workbook:
+                workbook.set_module("Module1", source.replace("\n", "\r\n"))
+                workbook.save(allow_protected=True)
+
+            app = ExcelApplication.open(book)
+            app.run("ОбновитьСпецификациюТКП")
+            sheet = app.sheet("Спец_ТКП")
+            self.assertEqual(sheet.value("A1"), "№ п/п")
+            self.assertEqual(sheet.value("E1"), "Кол-во")
+            # The merge that covered the preview is gone.
+            self.assertFalse([a for a in sheet.sheet.merged_areas if a.left <= 6])
