@@ -213,14 +213,26 @@ def _looks_numeric(text: str) -> bool:
     return _NUMERIC_CRITERION_RE.fullmatch(text.strip()) is not None
 
 
-# The article lookup on every spec sheet: =IFERROR(INDEX(PriceBook_PLC!$C$5:$C$77,
-# MATCH(D3,PriceBook_PLC!$B$5:$B$77,0)),""). Only this exact range is evaluated,
-# so a book whose price book has been resized keeps falling back to the cache
-# instead of silently reading the wrong rows.
+# The article lookup on every spec sheet:
+# =IFERROR(INDEX(PriceBook_PLC!$C$5:$C$<last>,MATCH(D3,PriceBook_PLC!$B$5:$B$<last>,0)),"").
+# The end row is the price book's own last article row, not a constant: the list
+# grows (it went from $77 to $79 when two 160k licences were added), and a
+# hard-coded bound silently stops recognising the lookup, which makes every
+# article resolve to UNRESOLVED and aborts a clean build. Requiring the same
+# bound on both INDEX and MATCH keeps a half-edited formula out of scope: the
+# lookup is only evaluated when it reads exactly the shipped price book extent.
 _PRICEBOOK_NAME_RE = re.compile(
-    r"^=IFERROR\(INDEX\(PriceBook_PLC!\$C\$5:\$C\$77,MATCH\(D(\d+),PriceBook_PLC!\$B\$5:\$B\$77,0\)\),\"\"\)$",
+    r"^=IFERROR\(INDEX\(PriceBook_PLC!\$C\$5:\$C\$(\d+),MATCH\(D(\d+),PriceBook_PLC!\$B\$5:\$B\$\1,0\)\),\"\"\)$",
     re.I,
 )
+
+
+def _pricebook_last_row(book: Worksheet) -> int:
+    """Last row of the price book that actually holds an article."""
+    for row in range(book.max_row or 0, 5 - 1, -1):
+        if book.cell(row, 2).value not in (None, ""):
+            return row
+    return 4
 
 
 def _pricebook_lookup(
@@ -245,6 +257,15 @@ def _pricebook_lookup(
         return UNRESOLVED
     if wb_fml is None or "PriceBook_PLC" not in wb_fml.sheetnames:
         return UNRESOLVED
+    book = wb_fml["PriceBook_PLC"]
+    last_row, lookup_row = int(match.group(1)), int(match.group(2))
+    # Only the exact shipped extent is evaluated, and only for a lookup that
+    # searches its own row: a formula pointing somewhere other than the book's
+    # real last article row is treated as unknown and falls back to Excel's
+    # cache, so a resized or hand-edited range can never make the Python engine
+    # read rows Excel would not.
+    if last_row != _pricebook_last_row(book) or lookup_row != row:
+        return UNRESOLVED
     article = _eval_cell(ws_val, ws_fml, wb_val, wb_fml, row, 4, seen)
     if article is UNRESOLVED:
         return UNRESOLVED
@@ -252,8 +273,7 @@ def _pricebook_lookup(
         return ""
     if not isinstance(article, str):
         return UNRESOLVED  # MATCH on a non-text criteria is outside this form
-    book = wb_fml["PriceBook_PLC"]
-    for candidate_row in range(5, 78):
+    for candidate_row in range(5, last_row + 1):
         if book.cell(candidate_row, 2).value != article:
             continue
         name = book.cell(candidate_row, 3).value
@@ -503,22 +523,32 @@ def _collect_sheet_sections(
     return sections
 
 
-def read_tkp_data(excel_source: str | Path | Workbook) -> TKPData:
+def read_tkp_data(excel_source: str | Path | Workbook | BytesIO) -> TKPData:
     """Read title metadata and Appendix 3 specification sections from Excel.
 
     Passing an in-memory ``openpyxl.Workbook`` disables the cached-formula
     fallback (``wb_val is wb_fml``): there is no second, data-only copy to read
     saved values from. Callers whose workbook still holds formulas should pass a
-    file path so the reader can fall back to the values Excel cached on save.
+    file path or an in-memory ``BytesIO`` so the reader can fall back to the
+    values Excel cached on save.
     """
     if isinstance(excel_source, Workbook):
         return _read_workbook(excel_source, excel_source)
-    path = Path(excel_source)
+    source: str | Path | BytesIO = excel_source
+    if isinstance(excel_source, Path):
+        source = excel_source
+    if isinstance(excel_source, BytesIO):
+        # A file-like object is consumed by the first load, so each pass needs
+        # its own stream over the same bytes.
+        payload = excel_source.getvalue()
+        sources: list[str | Path | BytesIO] = [BytesIO(payload), BytesIO(payload)]
+    else:
+        sources = [source, source]
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-        wb_val = openpyxl.load_workbook(path, data_only=True)
+        wb_val = openpyxl.load_workbook(sources[0], data_only=True)
         try:
-            wb_fml = openpyxl.load_workbook(path, data_only=False)
+            wb_fml = openpyxl.load_workbook(sources[1], data_only=False)
         except BaseException:
             # The second load can fail (corrupt part, OOM); do not leak the first.
             wb_val.close()
@@ -648,6 +678,10 @@ def set_bookmark_text(root: etree._Element, name: str, text: str) -> bool:
     starts = [el for el in root.findall(f".//{W}bookmarkStart") if el.get(f"{W}name") == name]
     if not starts:
         return False
+    if len(starts) > 1:
+        # Word repairs a part whose bookmark names repeat; refuse instead of
+        # filling the first one and leaving a duplicate that shadows it.
+        raise TemplateError(f"В шаблоне повторяется закладка «{name}» ({len(starts)} раз).")
 
     start = starts[0]
     bm_id = start.get(f"{W}id")
@@ -749,7 +783,7 @@ def _set_row_repeat_header(row) -> None:
         trPr.append(OxmlElement("w:tblHeader"))
 
 
-def _assert_bookmarks_valid(root: etree._Element) -> None:
+def _assert_bookmarks_valid(root: etree._Element, *, allow_shared_ids: bool = False) -> None:
     """Fail loudly on unpaired, duplicate-id or duplicate-name bookmarks.
 
     Word offers to repair a part whose bookmarkStart/bookmarkEnd are unbalanced or
@@ -761,12 +795,29 @@ def _assert_bookmarks_valid(root: etree._Element) -> None:
     start_ids = [el.get(f"{W}id") for el in starts]
     end_ids = [el.get(f"{W}id") for el in ends]
     names = [el.get(f"{W}name") for el in starts]
-    if len(start_ids) != len(set(start_ids)) or len(end_ids) != len(set(end_ids)):
+    if not allow_shared_ids and (len(start_ids) != len(set(start_ids)) or len(end_ids) != len(set(end_ids))):
         raise TemplateError("Закладки документа имеют повторяющиеся идентификаторы.")
-    if set(start_ids) != set(end_ids):
-        raise TemplateError("Закладки документа не закрыты: bookmarkStart без парного bookmarkEnd.")
-    if len(names) != len(set(names)):
-        raise TemplateError("Закладки документа имеют повторяющиеся имена.")
+    repeated = sorted({name for name in names if names.count(name) > 1 and name})
+    if repeated:
+        raise TemplateError("Закладки документа имеют повторяющиеся имена: " + ", ".join(repeated) + ".")
+    # Name the actual marks: "bookmarkStart 17 has no matching bookmarkEnd" tells
+    # the user which bookmark to repair, where a generic message would not.
+    paired_end_ids = set(end_ids)
+    stray_starts = sorted(
+        {el.get(f"{W}name") or el.get(f"{W}id", "?") for el in starts if el.get(f"{W}id") not in paired_end_ids}
+    )
+    if stray_starts:
+        raise TemplateError(
+            "Закладки документа не закрыты (bookmarkStart без парного bookmarkEnd): "
+            + ", ".join(str(name) for name in stray_starts)
+            + "."
+        )
+    paired_start_ids = set(start_ids)
+    stray_ends = sorted({el.get(f"{W}id", "?") for el in ends if el.get(f"{W}id") not in paired_start_ids})
+    if stray_ends:
+        raise TemplateError(
+            "Закладки документа не закрыты (bookmarkEnd без парного bookmarkStart): " + ", ".join(stray_ends) + "."
+        )
 
 
 def populate_spec_table(doc: DocxDocument, sections: Iterable[SpecSection]) -> docx.table.Table:
@@ -1013,6 +1064,7 @@ def generate_tkp(
     *,
     use_demo_if_empty: bool = False,
     strict: bool = True,
+    allow_overwrite_demo: bool = False,
 ) -> TKPData:
     """Generate a proposal, refusing unresolved formulas and empty inputs by default."""
     excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
@@ -1050,14 +1102,53 @@ def generate_tkp(
             wb = openpyxl.load_workbook(source, data_only=False)
         try:
             populate_demo_workbook(wb)
-            data = read_tkp_data(wb)
+            # Read the private copy through the same two-workbook path as a real
+            # file. A single Workbook would set wb_val is wb_fml and disable the
+            # cached-value fallback, so the demo would not exercise the same code
+            # path as a real build.
+            demo_source = BytesIO()
+            wb.save(demo_source)
+            demo_source.seek(0)
         finally:
             wb.close()
+        data = read_tkp_data(demo_source)
         data.demo = True
         if strict and data.issues:
             raise WorkbookError("Формулы не вычислены:\n  " + "\n  ".join(data.issues))
 
     doc = open_word_template(template_path)
+    headers = [
+        rel.target_part.element for rel in doc.part.rels.values() if rel.reltype == RT.HEADER and not rel.is_external
+    ]
+
+    # Validate the template before touching the output path, so a template that
+    # Word would ask to repair fails loudly and an existing result survives.
+    # Missing bookmarks are named first (that is the actionable message), then
+    # structural damage — an unpaired mark or a duplicate name — is reported.
+    def _has_bookmark(root: etree._Element, name: str) -> bool:
+        return any(el.get(f"{W}name") == name for el in root.iter(f"{W}bookmarkStart"))
+
+    missing_bookmarks = [name for name in ("Num", "Customer", "Object") if not _has_bookmark(doc.element, name)]
+    if not any(_has_bookmark(header, "HeaderNum") for header in headers):
+        missing_bookmarks.append("HeaderNum")
+    if not _has_bookmark(doc.element, "Spec_Table"):
+        missing_bookmarks.append("Spec_Table")
+    if missing_bookmarks:
+        raise TemplateError("В шаблоне нет закладок: " + ", ".join(missing_bookmarks))
+    # Only what cannot be repaired is refused here: duplicate ids are legal input
+    # (_Toc/_Hlk marks reuse ids) and populate_spec_table reallocates them, so the
+    # stricter id check runs on the finished document instead.
+    _assert_bookmarks_valid(doc.element, allow_shared_ids=True)
+    for header in headers:
+        _assert_bookmarks_valid(header, allow_shared_ids=True)
+    # A demo build must not clobber a real proposal. The default output name is
+    # the same as a normal build's, so `--demo` on an empty book used to replace
+    # the previous document with placeholder data, warning only after the fact.
+    if use_demo_if_empty and not allow_overwrite_demo and output_path.exists():
+        raise WorkbookError(
+            f"Файл «{output_path}» уже существует. Демонстрационная сборка не перезаписывает "
+            "готовый документ: укажите другой путь через --output."
+        )
     number = format_number(data.metadata.number)
     missing = [
         name
@@ -1070,9 +1161,6 @@ def generate_tkp(
     ]
     if data.metadata.subject:
         set_bookmark_text(doc.element, "Subject", data.metadata.subject)
-    headers = [
-        rel.target_part.element for rel in doc.part.rels.values() if rel.reltype == RT.HEADER and not rel.is_external
-    ]
     found = False
     for header in headers:
         found = set_bookmark_text(header, "HeaderNum", number) or found
@@ -1092,12 +1180,56 @@ def generate_tkp(
     return data
 
 
+# Exit codes, so a caller can tell a bad input from a corrupt file.
+EXIT_OK = 0
+EXIT_INPUT = 2  # the book has no positions, or an output path collides with an input
+EXIT_CORRUPT = 3  # the .xlsm/.dotx cannot be read (bad ZIP, unparsable XML)
+DEFAULT_OUTPUT = ROOT / "Технико-коммерческое предложение.docx"
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Сборка ТКП из книги Gen_TKP.")
-    parser.add_argument("-e", "--excel", type=Path, default=None)
-    parser.add_argument("-t", "--template", type=Path, default=None)
-    parser.add_argument("-o", "--output", type=Path, default=ROOT / "Технико-коммерческое предложение.docx")
+    parser = argparse.ArgumentParser(
+        description="Сборка ТКП из книги Gen_TKP.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Коды возврата:\n"
+            "  0  документ сохранён\n"
+            f"  {EXIT_INPUT}  книга пуста или путь результата совпадает с входным файлом\n"
+            f"  {EXIT_CORRUPT}  книгу или шаблон не удалось прочитать (повреждённый файл)\n"
+            "\nПо умолчанию результат пишется в "
+            f"«{DEFAULT_OUTPUT.name}» рядом с генератором и перезаписывает его."
+        ),
+    )
+    parser.add_argument(
+        "-e",
+        "--excel",
+        type=Path,
+        default=None,
+        metavar="КНИГА",
+        help="книга .xlsm/.xlsx (по умолчанию Gen_TKP.xlsm рядом с генератором)",
+    )
+    parser.add_argument(
+        "-t",
+        "--template",
+        type=Path,
+        default=None,
+        metavar="ШАБЛОН",
+        help="шаблон .dotx (по умолчанию ТКП_шаблон.dotx рядом с генератором)",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        metavar="ФАЙЛ",
+        help=f"куда сохранить .docx (по умолчанию «{DEFAULT_OUTPUT.name}», перезаписывается)",
+    )
     parser.add_argument("--demo", action="store_true", help="Использовать демонстрационные данные для пустой книги")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Разрешить --demo перезаписать существующий файл результата",
+    )
     parser.add_argument(
         "--allow-unresolved", action="store_true", help="Предупреждать вместо остановки на невычисленных формулах"
     )
@@ -1106,23 +1238,28 @@ def main(argv: list[str] | None = None) -> int:
         excel = args.excel or find_default_workbook(ROOT)
         print(f"Книга: {excel}")
         data = generate_tkp(
-            excel, args.template, args.output, use_demo_if_empty=args.demo, strict=not args.allow_unresolved
+            excel,
+            args.template,
+            args.output,
+            use_demo_if_empty=args.demo,
+            strict=not args.allow_unresolved,
+            allow_overwrite_demo=args.force,
         )
     except (WorkbookError, TemplateError, OSError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_INPUT
     except (BadZipFile, InvalidFileException, etree.XMLSyntaxError) as exc:
         print(
             f"Ошибка: не удалось прочитать книгу или шаблон (повреждённый или неподдерживаемый файл): {exc}",
             file=sys.stderr,
         )
-        return 2
+        return EXIT_CORRUPT
     for issue in data.issues:
         print(f"ВНИМАНИЕ: формула не вычислена — {issue}", file=sys.stderr)
     if data.demo:
         print("ВНИМАНИЕ: документ собран на демонстрационных данных.", file=sys.stderr)
     print(f"Документ сохранен: {args.output} (разделов: {len(data.sections)}, позиций: {data.total_items})")
-    return 0
+    return EXIT_OK
 
 
 if __name__ == "__main__":

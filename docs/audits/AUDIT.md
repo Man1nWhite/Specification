@@ -1,5 +1,9 @@
 # Repository audit — Генератор ТКП (Приложение 3 «Спецификация оборудования»)
 
+> **Исторический документ (2026-10-19).** Отчёт описывает репозиторий на эту дату
+> и не является текущим списком дефектов или текущим статусом CI. Актуальное
+> состояние — зелёный прогон в GitHub Actions; см. `README.md`.
+
 Audit date: 2026-10-19
 Scope: `generate_tkp.py`, `Module1.bas`, `tools/sync_assets.py`, `tests/test_tkp.py`,
 `.github/workflows/tests.yml`, `README.md`, `requirements-dev.txt`, and the two binary

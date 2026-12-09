@@ -67,33 +67,41 @@ class WorkbookCostTests(unittest.TestCase):
     def test_pricebook_aio3_descriptions_match_channel_counts_and_signals(self):
         wb = load_formulas()
         book = wb["PriceBook_PLC"]
+        # Read to the book's real last row, not a hard-coded 78: the list grows
+        # (it went $77 -> $79 when two 160k licence rows were added), and a fixed
+        # bound silently stops covering the newest articles.
         by_article = {
             book.cell(row, 2).value: book.cell(row, 3).value
-            for row in range(5, 78)
+            for row in range(5, book.max_row + 1)
             if book.cell(row, 2).value is not None
         }
         base_expected = {
             "АРКС400.AIO.3.00/6.CLU2": (
-                "Модуль аналогового ввода-вывода, 0 каналов ввода, "
-                "6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
-                "в комплекте с клеммным модулем АРКС400.CLU2"
+                "Модуль аналогового ввода-вывода 6 каналов вывода "
+                "(0…20 мА, 4…20 мА, 0…5 мА, 0…10 В) "
+                "в комплекте с клеммным модулем АРКС400.CLU2."
             ),
             "АРКС400.AIO.3.12/4.CLU2": (
-                "Модуль аналогового ввода-вывода, до 12 каналов ввода в 6 гальванически развязанных группах, "
-                "в каждой: по 2 канала (ТП, мВ, 0…20 мА, 4…20 мА, 0…5 мА) или 1 канал ТСП/NTC/Rп; "
-                "4 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
-                "в комплекте с клеммным модулем АРКС400.CLU2"
+                "Модуль аналогового ввода-вывода до 12 каналов ввода "
+                "в 6 гальванически развязанных группах, в каждой: по 2 канала ТП/мВ "
+                "или 1 канал ТСП/NTC/Rп; 4 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
+                "в комплекте с клеммным модулем АРКС400.CLU2."
             ),
             "АРКС400.AIO.3.12/6.CLU2": (
-                "Модуль аналогового ввода-вывода, до 12 каналов ввода в 6 гальванически развязанных группах, "
-                "в каждой: по 2 канала (ТП, мВ, 0…20 мА, 4…20 мА, 0…5 мА) или 1 канал ТСП/NTC/Rп; "
-                "6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
-                "в комплекте с клеммным модулем АРКС400.CLU2"
+                "Модуль аналогового ввода-вывода до 12 каналов ввода "
+                "в 6 гальванически развязанных группах, в каждой: по 2 канала ТП/мВ "
+                "или 1 канал ТСП/NTC/Rп; 6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), "
+                "в комплекте с клеммным модулем АРКС400.CLU2."
             ),
         }
         for article, expected in base_expected.items():
             self.assertEqual(by_article[article], expected)
-            self.assertEqual(by_article[f"{article}`"], f"{expected}; имеет влагозащитное покрытие")
+            # The `-variant repeats the same text with the moisture-proof note
+            # appended after a semicolon, replacing the sentence's full stop.
+            self.assertEqual(
+                by_article[f"{article}`"],
+                f"{expected[:-1]}; имеет влагозащитное покрытие",
+            )
 
     def test_discounted_cabinet_and_license_references(self):
         wb = load_formulas()

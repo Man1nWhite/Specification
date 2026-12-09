@@ -21,6 +21,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 from lxml import etree
+from openpyxl.utils import column_index_from_string
 from pyopenvba import ExcelFile
 
 # Support both `python tools/sync_assets.py` and `python -m tools.sync_assets`:
@@ -97,6 +98,21 @@ def sanitize_workbook_metadata(path: Path | None = None) -> None:
     clean = _clear_author_metadata(core)
     if clean != core:
         replace_zip_part(path, {"docProps/core.xml": clean})
+
+
+# A1:F — the five specification columns plus the hidden group-marker column.
+PREVIEW_LAST_COLUMN = 6
+_MERGE_REF_RE = re.compile(r"^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$")
+
+
+def _preview_merge_area(ref: str) -> tuple[int, int] | None:
+    """Right-most column number of a merged area, or None for a malformed ref."""
+    match = _MERGE_REF_RE.match(ref.strip().upper())
+    if not match:
+        return None
+    first, last = match.group(1), match.group(3)
+    right = column_index_from_string(first) if len(first) >= len(last) else column_index_from_string(last)
+    return (min(column_index_from_string(first), column_index_from_string(last)), right)
 
 
 def _set_document_title(parts: dict[str, bytes]) -> None:
@@ -252,7 +268,7 @@ def preview_rows() -> list[etree._Element]:
     return rows
 
 
-def patch_preview_sheet(path: Path | None = None) -> None:
+def patch_preview_sheet(path: Path | None = None, *, force: bool = False) -> None:
     """Initialize the preview and keep its helper marker column hidden.
 
     The documented workflow clears A2:F before synchronizing. Excel often keeps
@@ -261,6 +277,12 @@ def patch_preview_sheet(path: Path | None = None) -> None:
     current dimension: once A2:F is verified empty, its stale cells and the empty
     rows below the hints are removed and the header, hints, widths and dimension
     are rebuilt. Real data in A2:F still refuses the build.
+
+    `force` clears whatever A2:F holds instead of refusing. The sheet is a
+    generated preview, never an input, so a stale copy pasted from an older
+    workbook (which is what a re-uploaded asset usually carries) must not block
+    packaging: the scheduler can reproduce it with
+    ``Alt+F8 → ОбновитьСпецификациюТКП`` at any time.
     """
     path = WORKBOOK if path is None else path
     part = preview_sheet_part(path=path)
@@ -272,11 +294,16 @@ def patch_preview_sheet(path: Path | None = None) -> None:
 
     # Refuse to package real data: no cell in A2:F* may hold a formula, a value
     # or a non-empty inline string, whatever the worksheet dimension says.
-    for row in data.findall(X + "row"):
-        for cell in row.findall(X + "c"):
-            match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
-            if match and int(match.group(2)) >= 2 and not _preview_cell_is_empty(cell):
-                raise ValueError("The preview sheet is not empty; clear A2:F before synchronizing")
+    # `force` overrides the refusal — the cells are dropped below either way.
+    if not force:
+        for row in data.findall(X + "row"):
+            for cell in row.findall(X + "c"):
+                match = _PREVIEW_CELL_RE.match(cell.get("r", ""))
+                if match and int(match.group(2)) >= 2 and not _preview_cell_is_empty(cell):
+                    raise ValueError(
+                        "The preview sheet is not empty; clear A2:F before synchronizing "
+                        "(or pass --force-preview to discard the generated rows)"
+                    )
 
     # A2:F is empty. Drop its stale cells and the empty rows below the hints,
     # keeping any non-empty row (the G hints, or anything outside the preview).
@@ -297,6 +324,28 @@ def patch_preview_sheet(path: Path | None = None) -> None:
     for offset, row in enumerate(preview_rows()):
         data.insert(offset, row)
     dimension.set("ref", "A1:G3")
+
+    # The preview is a plain five-column table: drop every merge that reaches
+    # into A1:F. A merged area left over the preview from an older revision is a
+    # trap twice over — Range.ClearContents then fails with Excel error 1004
+    # ("Cannot change part of a merged cell"), which aborts both macro entry
+    # points, and the merged cells cannot hold the generated rows. Merges that
+    # only cover helper columns to the right are kept.
+    merges = root.find(X + "mergeCells")
+    if merges is not None:
+        kept = []
+        for merge in merges.findall(X + "mergeCell"):
+            area = _preview_merge_area(merge.get("ref", ""))
+            if area is None or area[1] > PREVIEW_LAST_COLUMN:
+                kept.append(merge)
+        if not kept:
+            root.remove(merges)
+        else:
+            for merge in list(merges.findall(X + "mergeCell")):
+                merges.remove(merge)
+            for merge in kept:
+                merges.append(merge)
+            merges.set("count", str(len(kept)))
 
     sheet_format = root.find(X + "sheetFormatPr")
     assert sheet_format is not None
@@ -326,7 +375,7 @@ def _zip_snapshot(path: Path) -> dict[str, bytes]:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
-def check_assets(*, template: bool = True, workbook: bool = True) -> int:
+def check_assets(*, template: bool = True, workbook: bool = True, force: bool = False) -> int:
     """Run the sync steps against temporary copies and report any drift.
 
     This is the CI guard for the committed assets: it exits 1 when the template
@@ -349,7 +398,7 @@ def check_assets(*, template: bool = True, workbook: bool = True) -> int:
             if template:
                 patch_template(template_copy)
             if workbook:
-                patch_preview_sheet(workbook_copy)
+                patch_preview_sheet(workbook_copy, force=force)
                 embed_macro(workbook_copy)
                 sanitize_workbook_metadata(workbook_copy)
             template_after = _zip_snapshot(template_copy)
@@ -384,6 +433,11 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="Verify the committed assets are in sync; exit 1 on drift (no writes)."
     )
     scope = parser.add_mutually_exclusive_group()
+    parser.add_argument(
+        "--force-preview",
+        action="store_true",
+        help="Discard generated rows left on Спец_ТКП instead of refusing to package the workbook.",
+    )
     scope.add_argument("--only-template", action="store_true", help="Sync only the .dotx template.")
     scope.add_argument(
         "--only-workbook", action="store_true", help="Sync only the Excel workbook (preview sheet and embedded VBA)."
@@ -392,11 +446,11 @@ def main(argv: list[str] | None = None) -> int:
     template = not args.only_workbook
     workbook = not args.only_template
     if args.check:
-        return check_assets(template=template, workbook=workbook)
+        return check_assets(template=template, workbook=workbook, force=args.force_preview)
     if template:
         patch_template()
     if workbook:
-        patch_preview_sheet()
+        patch_preview_sheet(force=args.force_preview)
         embed_macro()
         sanitize_workbook_metadata()
     if template and workbook:
