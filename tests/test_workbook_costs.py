@@ -53,11 +53,13 @@ class WorkbookCostTests(unittest.TestCase):
         self.assertAlmostEqual(cab1.value("O14"), 40000.0, places=2)
         self.assertAlmostEqual(cab1.value("H53"), 40000.0, places=2)
         self.assertAlmostEqual(cab1.value("H54"), 100000.0, places=2)
-        # Delivery = 1% of Exara/НВТ/3-х cost = 400 w/o VAT, 488 w/ VAT; Итого = 122000 + 488 = 122488.
+        # Delivery cost = 1% of cost = 400; customer delivery = ROUND(400/0.65,2) = 615.38 (w/ VAT 751.76).
         self.assertAlmostEqual(cab1.value("H57"), 400.0, places=2)
         self.assertAlmostEqual(cab1.value("J57"), 488.0, places=2)
-        self.assertAlmostEqual(cab1.value("H58"), 60400.0, places=2)
-        self.assertAlmostEqual(cab1.value("J59"), 122488.0, places=2)
+        self.assertAlmostEqual(cab1.value("H58"), 615.38, places=2)
+        self.assertAlmostEqual(cab1.value("J58"), 750.76, places=2)
+        self.assertAlmostEqual(cab1.value("H59"), 60215.38, places=2)
+        self.assertAlmostEqual(cab1.value("J60"), 122750.76, places=2)
 
         summary = app.sheet("Сводная спецификация")
         self.assertAlmostEqual(summary.value("K40"), 100000.0, places=2)
@@ -139,6 +141,8 @@ class WorkbookCostTests(unittest.TestCase):
             self.assertEqual(ws["D19"].value, "Позиция", sname)
             self.assertEqual([ws[f"{col}13"].value for col in nvt_headers], expected_headers, sname)
             self.assertEqual(ws["H14"].value, "=ROUND(0/1.22,2)", sname)
+            self.assertEqual(ws["I14"].value, '=IFERROR(G14*H14,"")', sname)
+            self.assertEqual(ws["I20"].value, '=IFERROR(G20*H20,"")', sname)
             self.assertEqual(ws["N14"].value, "=ROUND(H14*0.4,2)", sname)
             self.assertIsNone(ws["J16"].value, sname)
             self.assertEqual(ws["C53"].value, "Итоговая СЕБЕСТОИМОСТЬ оборудования Эксара для Эксары", sname)
@@ -148,23 +152,32 @@ class WorkbookCostTests(unittest.TestCase):
             self.assertEqual(ws["C57"].value, "Доставка", sname)
             self.assertEqual(ws["H57"].value, "=ROUND((H51+H53+H55)*K57,2)", sname)
             self.assertEqual(ws["K57"].value, "='Сводная спецификация'!H45", sname)
-            self.assertEqual(ws["H58"].value, "=(H52-H51)+(H54-H53)+(H56-H55)+H57", sname)
-            self.assertEqual(ws["J59"].value, "=ROUND(J52+J54+J56+J57,2)", sname)
+            self.assertEqual(ws["C58"].value, "Доставка для Заказчика", sname)
+            self.assertEqual(ws["H59"].value, "=(H52-H51)+(H54-H53)+(H56-H55)+(H58-H57)", sname)
+            self.assertEqual(ws["J60"].value, "=ROUND(J52+J54+J56+J58,2)", sname)
 
         sp = wb["Spare parts"]
         self.assertEqual([sp[f"{col}18"].value for col in nvt_headers], expected_headers)
         self.assertEqual(sp["H19"].value, "=ROUND(0/1.22,2)")
+        self.assertEqual(sp["I19"].value, '=IFERROR(G19*H19,"")')
+        self.assertEqual(sp["I25"].value, '=IFERROR(G25*H25,"")')
         self.assertEqual(sp["N19"].value, "=ROUND(H19*0.4,2)")
         self.assertIsNone(sp["J21"].value)
         self.assertEqual(sp["H50"].value, "=O21")
         self.assertEqual(sp["H51"].value, "=K21")
         self.assertEqual(sp["H54"].value, "=ROUND((H48+H50+H52)*K54,2)")
         self.assertEqual(sp["K54"].value, "='Сводная спецификация'!H45")
-        self.assertEqual(sp["J56"].value, "=ROUND(J49+J51+J53+J54,2)")
+        self.assertEqual(sp["C55"].value, "Доставка для Заказчика")
+        self.assertEqual(sp["H56"].value, "=(H49-H48)+(H51-H50)+(H53-H52)+(H55-H54)")
+        self.assertEqual(sp["J57"].value, "=ROUND(J49+J51+J53+J55,2)")
 
         sw = wb["SW(w.o.VAT)"]
         self.assertEqual([sw[f"{col}13"].value for col in nvt_headers], expected_headers)
+        self.assertEqual(sw["I14"].value, '=IFERROR(G14*H14,"")')
+        self.assertEqual(sw["I25"].value, '=IFERROR(G25*H25,"")')
         self.assertEqual(sw["J14"].value, "='Наценки-Скидки'!$I$7")
+        for r in range(48, 54):
+            self.assertEqual(sw[f"I{r}"].value, 0.22)
         self.assertEqual(sw["H50"].value, "=O21")
         self.assertEqual(sw["H51"].value, "=K21")
         self.assertEqual(sw["H54"].value, "=(H49-H48)+(H51-H50)+(H53-H52)")
@@ -178,6 +191,8 @@ class WorkbookCostTests(unittest.TestCase):
         self.assertEqual(sv["N51"].value, "=IFERROR(SUM(N52,N56,N60,N64,N68,N72,N76,N80,N84),0)")
         self.assertEqual(sv["L89"].value, "=SUM(L37,L47,L51)*0.22")
         self.assertEqual(sv["N89"].value, "=SUM(N37,N47,N51)*0.22")
+        for r in range(37, 91):
+            self.assertEqual(sv[f"O{r}"].value, f"=IF(M{r}=0,0,($M{r}-$J{r})/$M{r})")
 
     def test_workbook_requests_full_recalculation(self):
         wb = load_formulas()
