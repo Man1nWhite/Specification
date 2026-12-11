@@ -66,6 +66,7 @@ class WorkbookCostTests(unittest.TestCase):
         self.assertAlmostEqual(summary.value("K41"), 50000.0, places=2)
         self.assertAlmostEqual(summary.value("J41"), 20000.0, places=2)
         self.assertAlmostEqual(summary.value("O41"), 0.6, places=4)
+        self.assertAlmostEqual(summary.value("J45"), 600.0, places=2)
 
         # Applying a customer discount keeps cost fixed and lowers margin honestly.
         app.sheet("Наценки-Скидки").set_value("I4", 0.2)
@@ -172,6 +173,8 @@ class WorkbookCostTests(unittest.TestCase):
         sv = wb["Сводная спецификация"]
         self.assertNotIn("/1.22", sv["K40"].value)
         self.assertEqual(sv["K41"].value, "='Spare parts'!I21")
+        expected_j45 = "=" + "\n+".join([f"'{i}'!$H$57" for i in range(1, 18)] + ["'Spare parts'!$H$54"])
+        self.assertEqual(sv["J45"].value, expected_j45)
         self.assertEqual(sv["N51"].value, "=IFERROR(SUM(N52,N56,N60,N64,N68,N72,N76,N80,N84),0)")
         self.assertEqual(sv["L89"].value, "=SUM(L37,L47,L51)*0.22")
         self.assertEqual(sv["N89"].value, "=SUM(N37,N47,N51)*0.22")
