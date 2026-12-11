@@ -43,25 +43,29 @@ class WorkbookCostTests(unittest.TestCase):
         app.sheet("1").set_value("G14", 2)
         app.sheet("1").set_value("H14", 61000)
         app.sheet("Spare parts").set_value("D19", "EX-1")
+        app.sheet("Spare parts").set_value("G19", 2)
         app.sheet("Spare parts").set_value("H19", 61000)
         app.application.Calculate()
 
         summary = app.sheet("Сводная спецификация")
-        self.assertAlmostEqual(summary.value("K40"), 100000.0, places=2)
-        self.assertAlmostEqual(summary.value("J40"), 40000.0, places=2)
+        # H14 is entered without VAT now, so K40 adds the rows up as they are.
+        self.assertAlmostEqual(summary.value("K40"), 122000.0, places=2)
+        self.assertAlmostEqual(summary.value("J40"), 48800.0, places=2)
         self.assertAlmostEqual(summary.value("O40"), 0.6, places=4)
-        self.assertAlmostEqual(summary.value("K41"), 50000.0, places=2)
-        self.assertAlmostEqual(summary.value("J41"), 20000.0, places=2)
+        # The spare-parts block mirrors the equipment sheets: H19 is entered
+        # without VAT, so K41 no longer divides by 1.22.
+        self.assertAlmostEqual(summary.value("K41"), 122000.0, places=2)
+        self.assertAlmostEqual(summary.value("J41"), 48800.0, places=2)
         self.assertAlmostEqual(summary.value("O41"), 0.6, places=4)
 
         # Applying a customer discount keeps cost fixed and lowers margin honestly.
         app.sheet("Наценки-Скидки").set_value("I4", 0.2)
         app.application.Calculate()
-        self.assertAlmostEqual(summary.value("J40"), 40000.0, places=2)
-        self.assertAlmostEqual(summary.value("M40"), 80000.0, places=2)
+        self.assertAlmostEqual(summary.value("J40"), 48800.0, places=2)
+        self.assertAlmostEqual(summary.value("M40"), 97600.0, places=2)
         self.assertAlmostEqual(summary.value("O40"), 0.5, places=4)
-        self.assertAlmostEqual(summary.value("J41"), 20000.0, places=2)
-        self.assertAlmostEqual(summary.value("M41"), 40000.0, places=2)
+        self.assertAlmostEqual(summary.value("J41"), 48800.0, places=2)
+        self.assertAlmostEqual(summary.value("M41"), 97600.0, places=2)
         self.assertAlmostEqual(summary.value("O41"), 0.5, places=4)
 
     def test_pricebook_aio3_descriptions_match_channel_counts_and_signals(self):
@@ -105,7 +109,7 @@ class WorkbookCostTests(unittest.TestCase):
 
     def test_discounted_cabinet_and_license_references(self):
         wb = load_formulas()
-        self.assertEqual(wb["3"]["H55"].value, "=K48")
+        self.assertEqual(wb["3"]["H56"].value, "=K48")
         license_sheet = wb["Конфигуратор лицензии"]
         self.assertEqual(license_sheet["G4"].value, "=G12*(1-$F$3)")
         for row in range(5, 11):
@@ -121,7 +125,7 @@ class WorkbookCostTests(unittest.TestCase):
         cached = load_workbook_quiet(WORKBOOK, data_only=True)
         # Old total is not presented to a non-recalculating reader as a current price.
         self.assertIsNone(cached["Сводная спецификация"]["J88"].value)
-        self.assertIsNone(cached["3"]["H55"].value)
+        self.assertIsNone(cached["3"]["H56"].value)
 
     def test_recalculate_cost_scenarios_with_actual_formulas(self):
         source = load_formulas()
@@ -145,8 +149,8 @@ class WorkbookCostTests(unittest.TestCase):
         for addr in ("J37", "J47", "K37", "K47", "L37", "L47", "M37", "M47", "N37", "N47"):
             summary[addr] = 0
         cab = wb.create_sheet("3")
-        cab["I48"], cab["K48"], cab["I55"] = 1000, 800, 0.22
-        for addr in ("H55", "J55"):
+        cab["I48"], cab["K48"], cab["I56"] = 1000, 800, 0.22
+        for addr in ("H56", "J56"):
             cab[addr] = source["3"][addr].value
         lic = wb.create_sheet("Конфигуратор лицензии")
         lic["F3"], lic["G12"] = 0.1, 100
@@ -170,7 +174,7 @@ class WorkbookCostTests(unittest.TestCase):
             app.sheet("Наценки-Скидки").set_value("F7", 0.35)
             app.sheet("Наценки-Скидки").set_value("I9", 0)
             app.sheet("3").set_value("K48", 800)
-            app.sheet("3").set_value("I55", 0.22)
+            app.sheet("3").set_value("I56", 0.22)
             app.sheet(lic.title).set_value("F3", 0.1)
             app.sheet(lic.title).set_value("G12", 100)
             for row in range(5, 11):
@@ -183,8 +187,8 @@ class WorkbookCostTests(unittest.TestCase):
             self.assertEqual(result.value("J88"), sum(costs))
             self.assertAlmostEqual(result.value("K68"), 461538.46, places=2)
             self.assertAlmostEqual(result.value("L52"), 53.85, places=2)
-            self.assertEqual(app.sheet("3").value("H55"), 800)
-            self.assertAlmostEqual(app.sheet("3").value("J55"), 976, places=2)
+            self.assertEqual(app.sheet("3").value("H56"), 800)
+            self.assertAlmostEqual(app.sheet("3").value("J56"), 976, places=2)
             self.assertAlmostEqual(app.sheet(lic.title).value("G4"), 90, places=2)
             for row in range(5, 11):
                 self.assertAlmostEqual(app.sheet(lic.title).value(f"G{row}"), 72, places=2)
