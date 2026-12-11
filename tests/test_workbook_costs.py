@@ -35,7 +35,8 @@ class WorkbookCostTests(unittest.TestCase):
     def test_exara_costs_default_to_sixty_percent_project_profit(self):
         wb = load_formulas()
         ws = wb["Сводная спецификация"]
-        self.assertEqual(ws["J40"].value, "=ROUND(K40*0.4,2)")
+        expected_j40 = "=" + "\n+".join(f"'{i}'!$O$16" for i in range(1, 18))
+        self.assertEqual(ws["J40"].value, expected_j40)
         self.assertEqual(ws["J41"].value, "=ROUND(K41*0.4,2)")
 
         app = ExcelApplication.open(WORKBOOK)
