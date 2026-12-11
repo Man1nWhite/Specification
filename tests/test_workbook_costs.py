@@ -37,7 +37,7 @@ class WorkbookCostTests(unittest.TestCase):
         ws = wb["Сводная спецификация"]
         expected_j40 = "=" + "\n+".join(f"'{i}'!$O$16" for i in range(1, 18))
         self.assertEqual(ws["J40"].value, expected_j40)
-        self.assertEqual(ws["J41"].value, "=ROUND(K41*0.4,2)")
+        self.assertEqual(ws["J41"].value, "='Spare parts'!$O$21")
 
         app = ExcelApplication.open(WORKBOOK)
         app.sheet("1").set_value("D14", "EX-1")
