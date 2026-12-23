@@ -1,6 +1,10 @@
 __pycache__/
 *.py[cod]
 /Технико-коммерческое предложение.docx
+/project/signal-register.xlsx
+/project/io-with-positions.xlsx
+/project/ТКП_полный.docx
+/project/filled/
 
 # Local virtual environment
 .venv/
@@ -15,3 +19,4 @@ __pycache__/
 # Editor and OS noise
 .DS_Store
 Thumbs.db
+node_modules/

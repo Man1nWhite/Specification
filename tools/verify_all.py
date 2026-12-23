@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""T19: один вход для всех проверок T1–T25 (локальный gate объединённого инструмента).
+
+Запускает по порядку все фикстурные/регрессионные проверки и падает на первой
+ошибке. Для CI остаются отдельные джобы `.github/workflows/merged-ci.yml`.
+
+Команда:
+    python3 tools/verify_all.py
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STEPS = [
+    ("T16 cp1251 Module1.bas", ["python3", "io-vba/tools/restore-bas.py", "--check"]),
+    ("T16 io-vba check-all", ["python3", "io-vba/tools/check-all.py", "--quiet"]),
+    ("T13 PDF → TZ", ["python3", "tools/anonymise_tz.py", "--check"]),
+    ("T22 приёмка загруженного ТЗ", ["python3", "tools/ingest_tz.py", "--check"]),
+    ("T9 TZ → входы", ["python3", "tools/extract_tz.py", "--check"]),
+    ("T10 Excel IO/расположение", ["python3", "tools/write_positions.py", "--check"]),
+    ("T11 привязка сигналов", ["python3", "tools/build_signal_map.py", "--check"]),
+    ("T12/T15/T21 Word ТКП", ["python3", "tools/build_tkp_full.py", "--check"]),
+    ("T14/T20 настоящие .xlsm", ["python3", "tools/fill_books.py", "--check"]),
+    (
+        "T17 реестр сигналов Excel",
+        ["python3", "tools/write_signal_register.py", "--check"],
+    ),
+    ("T1–T8 фикстуры", ["python3", "roadmap/tools/verify_roadmap.py"]),
+    ("T1–T8 приёмка", ["node", "--test", "tests/acceptance.test.js"]),
+    ("T1–T25 Structural-Scheme + UI", ["npm", "test"]),
+    ("T1–T25 детерминизм генераторов", ["python3", "tools/check_determinism.py"]),
+]
+
+
+def main() -> int:
+    for title, cmd in STEPS:
+        proc = subprocess.run(
+            cmd, check=False, cwd=ROOT, capture_output=True, text=True
+        )
+        out = (proc.stdout + proc.stderr).strip().splitlines()
+        tail = [ln for ln in out if ln.strip()]
+        if proc.returncode != 0:
+            print(f"FAIL {title} ({' '.join(cmd)})", file=sys.stderr)
+            for ln in tail[-25:]:
+                print(ln, file=sys.stderr)
+            return proc.returncode
+        last = next(
+            (
+                ln
+                for ln in reversed(tail)
+                if "PASS" in ln or "пройдены" in ln or "# pass" in ln
+            ),
+            tail[-1] if tail else "",
+        )
+        print(f"ok   {title}: {last}", flush=True)
+    print(f"VERIFY-ALL PASS: {len(STEPS)}/{len(STEPS)} gates (T1–T25)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,975 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Man1nWhite/Structural-Scheme/main/schema/project.schema.json",
+  "title": "Merged ASU TP project file (Structural-Scheme host)",
+  "description": "Single source of truth for signals, cabinets, placement, links, specification and ТКП work inputs. Every input value carries source and status.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "meta",
+    "sources",
+    "catalog",
+    "signal_classes",
+    "signals_answer_key",
+    "cabinets",
+    "placement",
+    "links",
+    "specification",
+    "tkp",
+    "scheme"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "merged-asutp-project"
+    },
+    "version": {
+      "const": 1
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "project_code",
+        "customer",
+        "object",
+        "revision",
+        "date",
+        "anonymised",
+        "anonymisation_map"
+      ],
+      "properties": {
+        "project_code": {
+          "$ref": "#/$defs/inputString"
+        },
+        "customer": {
+          "$ref": "#/$defs/inputString"
+        },
+        "object": {
+          "$ref": "#/$defs/inputString"
+        },
+        "revision": {
+          "$ref": "#/$defs/inputString"
+        },
+        "date": {
+          "$ref": "#/$defs/inputString"
+        },
+        "anonymised": {
+          "const": true
+        },
+        "anonymisation_map": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sourceDocument"
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "required": [
+        "articles",
+        "join_issues",
+        "only_service",
+        "only_pricebook",
+        "described_differently",
+        "backtick_articles"
+      ],
+      "properties": {
+        "articles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "article",
+              "service",
+              "pricebook"
+            ],
+            "properties": {
+              "article": {
+                "type": "string"
+              },
+              "service": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/$defs/catalogEntry"
+                }
+              },
+              "pricebook": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/$defs/catalogEntry"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "join_issues": {
+          "$ref": "#/$defs/inputString"
+        },
+        "only_service": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "only_pricebook": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "described_differently": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "backtick_articles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signal_classes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/signalClass"
+      }
+    },
+    "signals_answer_key": {
+      "type": "object",
+      "required": [
+        "path",
+        "rows",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "const": "roadmap/data/signals_answer_key.csv"
+        },
+        "rows": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cabinets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/cabinet"
+      }
+    },
+    "placement": {
+      "type": "object",
+      "required": [
+        "source",
+        "status",
+        "total_items",
+        "controller_pairs"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "total_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "controller_pairs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/placementGroup"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
+    "specification": {
+      "type": "object",
+      "required": [
+        "source",
+        "status",
+        "total_rows",
+        "total_quantity",
+        "rows"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "total_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_quantity": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/specificationRow"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "tkp": {
+      "type": "object",
+      "required": [
+        "G10",
+        "G12",
+        "G13",
+        "G14",
+        "G15",
+        "G16",
+        "G18",
+        "work_lines"
+      ],
+      "properties": {
+        "G10": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G12": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G13": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G14": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G15": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G16": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "G18": {
+          "$ref": "#/$defs/inputNumber"
+        },
+        "work_lines": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/workLine"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheme": {
+      "type": "object",
+      "required": [
+        "format",
+        "version",
+        "project",
+        "opItems",
+        "racks",
+        "netCabs",
+        "autoCabs"
+      ],
+      "properties": {
+        "format": {
+          "const": "structural-scheme"
+        },
+        "version": {
+          "const": 2
+        },
+        "project": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/inputValue"
+          }
+        },
+        "opItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/inputValue"
+            }
+          }
+        },
+        "racks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/inputValue"
+            }
+          }
+        },
+        "netCabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/inputValue"
+            }
+          }
+        },
+        "autoCabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/inputValue"
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "status": {
+      "enum": [
+        "stated",
+        "assumed",
+        "ask_customer",
+        "derived"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "document",
+        "locator"
+      ],
+      "properties": {
+        "document": {
+          "type": "string"
+        },
+        "page": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ]
+        },
+        "locator": {
+          "type": "string"
+        },
+        "section": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputValue": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "value": {},
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputString": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputInteger": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputNumber": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sourceDocument": {
+      "type": "object",
+      "required": [
+        "id",
+        "filename",
+        "role",
+        "pages",
+        "sha256_or_note"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sha256_or_note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "catalogEntry": {
+      "type": "object",
+      "required": [
+        "row",
+        "description"
+      ],
+      "properties": {
+        "row": {
+          "type": "integer"
+        },
+        "channels": {},
+        "width": {},
+        "description": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gostAttributes": {
+      "type": "object",
+      "required": [
+        "8.1.2_measured_value",
+        "8.1.2_unit",
+        "8.1.2_range",
+        "8.1.2_accuracy",
+        "8.1.2_periodicity",
+        "8.1.2_signal_type",
+        "8.1.2_bit_width",
+        "8.1.2_da_net_source",
+        "8.1.2_da_net_semantics",
+        "8.2.2_presentation",
+        "8.2.2_users"
+      ],
+      "properties": {
+        "8.1.2_measured_value": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_unit": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_range": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_accuracy": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_periodicity": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_signal_type": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_bit_width": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_da_net_source": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.1.2_da_net_semantics": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.2.2_presentation": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "8.2.2_users": {
+          "$ref": "#/$defs/inputValue"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ioAttributes": {
+      "type": "object",
+      "required": [
+        "sensor",
+        "exi",
+        "hart",
+        "wiring",
+        "voltage",
+        "column"
+      ],
+      "properties": {
+        "sensor": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "exi": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "hart": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "wiring": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "voltage": {
+          "$ref": "#/$defs/inputValue"
+        },
+        "column": {
+          "$ref": "#/$defs/inputValue"
+        }
+      },
+      "additionalProperties": false
+    },
+    "signalClass": {
+      "type": "object",
+      "required": [
+        "id",
+        "kp",
+        "direction",
+        "gost_section",
+        "description",
+        "count",
+        "gost",
+        "io"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kp": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ]
+        },
+        "gost_section": {
+          "enum": [
+            "8.1.2",
+            "8.2.2"
+          ]
+        },
+        "reserve": {
+          "type": "boolean"
+        },
+        "description": {
+          "$ref": "#/$defs/inputString"
+        },
+        "count": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "gost": {
+          "$ref": "#/$defs/gostAttributes"
+        },
+        "io": {
+          "$ref": "#/$defs/ioAttributes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cabinet": {
+      "type": "object",
+      "required": [
+        "id",
+        "kp",
+        "cabinet_no",
+        "controller_count",
+        "rail_count",
+        "signal_totals",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kp": {
+          "type": "string"
+        },
+        "cabinet_no": {
+          "type": "integer"
+        },
+        "controller_count": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "rail_count": {
+          "type": "integer"
+        },
+        "signal_totals": {
+          "type": "object",
+          "required": [
+            "di",
+            "do",
+            "ai",
+            "ao"
+          ],
+          "properties": {
+            "di": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "do": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "ai": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "ao": {
+              "$ref": "#/$defs/inputInteger"
+            }
+          },
+          "additionalProperties": false
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "placementGroup": {
+      "type": "object",
+      "required": [
+        "used_cabinets",
+        "cabinet_count",
+        "rail_count",
+        "total_items",
+        "items_per_cabinet",
+        "items",
+        "rails",
+        "controller_count",
+        "saved_D21",
+        "dialog",
+        "rail_length_mm",
+        "free_fraction"
+      ],
+      "properties": {
+        "used_cabinets": {
+          "type": "integer"
+        },
+        "cabinet_count": {
+          "type": "integer"
+        },
+        "rail_count": {
+          "type": "integer"
+        },
+        "total_items": {
+          "type": "integer"
+        },
+        "items_per_cabinet": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "idx",
+              "item",
+              "source_row",
+              "cabinet",
+              "rail",
+              "side",
+              "side_index",
+              "position_mm",
+              "width_mm",
+              "channels"
+            ],
+            "properties": {
+              "idx": {
+                "type": "integer"
+              },
+              "item": {
+                "type": "string"
+              },
+              "source_row": {
+                "type": "integer"
+              },
+              "cabinet": {
+                "type": "integer"
+              },
+              "rail": {
+                "type": "integer"
+              },
+              "side": {
+                "type": "string"
+              },
+              "side_index": {
+                "type": "integer"
+              },
+              "position_mm": {
+                "type": "number"
+              },
+              "width_mm": {
+                "type": "number"
+              },
+              "channels": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "rails": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "rail",
+              "cabinet",
+              "kind",
+              "side",
+              "side_index",
+              "used_mm",
+              "capacity_mm",
+              "physical_mm"
+            ],
+            "properties": {
+              "rail": {
+                "type": "integer"
+              },
+              "cabinet": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "side": {
+                "type": "string"
+              },
+              "side_index": {
+                "type": "integer"
+              },
+              "used_mm": {
+                "type": "number"
+              },
+              "capacity_mm": {
+                "type": "number"
+              },
+              "physical_mm": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "controller_count": {
+          "type": "integer"
+        },
+        "saved_D21": {
+          "type": "integer"
+        },
+        "dialog": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rail_length_mm": {
+          "type": "number"
+        },
+        "free_fraction": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "to",
+        "protocol",
+        "count",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "count": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "specificationRow": {
+      "type": "object",
+      "required": [
+        "kp",
+        "article",
+        "description",
+        "unit",
+        "quantity",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "kp": {
+          "type": "string"
+        },
+        "article": {
+          "$ref": "#/$defs/inputString"
+        },
+        "description": {
+          "$ref": "#/$defs/inputString"
+        },
+        "unit": {
+          "$ref": "#/$defs/inputString"
+        },
+        "quantity": {
+          "$ref": "#/$defs/inputInteger"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workLine": {
+      "type": "object",
+      "required": [
+        "cell",
+        "name",
+        "formula",
+        "status",
+        "source"
+      ],
+      "properties": {
+        "cell": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "formula": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "source": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

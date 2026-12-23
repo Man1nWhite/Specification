@@ -8,6 +8,7 @@ Can be used both as a library module and as a CLI script without Excel/Word COM.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import re
@@ -596,6 +597,67 @@ def _read_workbook(wb_val: Workbook, wb_fml: Workbook) -> TKPData:
     return TKPData(metadata=metadata, sections=sections, issues=issues)
 
 
+def _pv(value: object) -> object:
+    """Раскрыть обёртку {value, status, source} из общего файла проекта."""
+    if isinstance(value, dict) and {"value", "status", "source"} <= set(value):
+        return value["value"]
+    return value
+
+
+def read_project(project_source: str | Path | dict) -> TKPData:
+    """Прочитать спецификацию из общего файла проекта (merged-asutp-project).
+
+    Описания позиций берутся из канонического каталога: PriceBook_PLC по
+    артикулу без завершающего обратного апострофа, иначе Service (такие
+    описания помечаются в issues как ask_customer), иначе кэш спецификации.
+    """
+    raw = (
+        json.loads(Path(project_source).read_text(encoding="utf-8"))
+        if isinstance(project_source, (str, Path))
+        else project_source
+    )
+    if raw.get("format") != "merged-asutp-project":
+        raise ValueError("Файл не является общим проектом АСУ ТП (merged-asutp-project).")
+    catalog = {str(a["article"]).rstrip("`"): a for a in raw["catalog"]["articles"]}
+    rows = raw["specification"]["rows"]
+    sections: list[SpecSection] = []
+    issues: list[str] = []
+    for kp in sorted({_pv(r["kp"]) for r in rows}):
+        items: list[SpecItem] = []
+        for r in rows:
+            if _pv(r["kp"]) != kp:
+                continue
+            article = str(_pv(r["article"]))
+            unit = str(_pv(r["unit"]))
+            qty = float(_pv(r["quantity"]))
+            entry = catalog.get(article.rstrip("`")) or catalog.get(article)
+            desc = ""
+            if entry:
+                for pb in entry.get("pricebook", []):
+                    if pb.get("description"):
+                        desc = str(pb["description"])
+                        break
+                if not desc:
+                    for sv in entry.get("service", []):
+                        if sv.get("description"):
+                            desc = str(sv["description"])
+                            issues.append(f"{article}: описание только в Service (ask_customer)")
+                            break
+            if not desc:
+                desc = str(_pv(r["description"]) or article)
+                issues.append(f"{article}: описание не найдено в каталоге, взят кэш IO")
+            items.append(SpecItem(description=desc, article=article, unit=unit, qty=qty))
+        sections.append(SpecSection(title=f"{kp} — спецификация", items=items))
+    meta = raw.get("meta", {})
+    metadata = TKPMetadata(
+        number=str(_pv(meta.get("project_code", "")) or ""),
+        customer=str(_pv(meta.get("customer", "")) or ""),
+        object_name=str(_pv(meta.get("object", "")) or ""),
+        subject="Технико-коммерческое предложение",
+    )
+    return TKPData(metadata=metadata, sections=sections, issues=issues, demo=False)
+
+
 def build_preview_rows(sections: Iterable[SpecSection]) -> list[tuple[str, str, str, str, float | int, str]]:
     """Build the preview table rows matching sheet 'Спец_ТКП' (columns A..F)."""
     rows: list[tuple[str, str, str, str, float | int, str]] = []
@@ -1065,56 +1127,67 @@ def generate_tkp(
     use_demo_if_empty: bool = False,
     strict: bool = True,
     allow_overwrite_demo: bool = False,
+    project_source: str | Path | dict | None = None,
 ) -> TKPData:
     """Generate a proposal, refusing unresolved formulas and empty inputs by default."""
-    excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
+    if project_source is None:
+        excel_source = excel_source if excel_source is not None else find_default_workbook(ROOT)
     template_path = template_path if template_path is not None else find_default_template(ROOT)
     output_path = Path(output_path) if output_path is not None else ROOT / "Технико-коммерческое предложение.docx"
     # Never write the result over an input: the template or the source book.
     resolved_output = output_path.resolve()
     for source_path in (template_path, excel_source):
-        if isinstance(source_path, (str, Path)) and Path(source_path).resolve() == resolved_output:
+        if (
+            source_path is not None
+            and isinstance(source_path, (str, Path))
+            and Path(source_path).resolve() == resolved_output
+        ):
             raise WorkbookError("Выходной файл совпадает с входным; укажите другой путь для результата.")
-    data = read_tkp_data(excel_source)
-    # Check issues first: unresolved quantities are not proof of an empty book.
-    if strict and data.issues:
-        raise WorkbookError(
-            "Формулы не вычислены; откройте книгу в Excel, пересчитайте и сохраните:\n  " + "\n  ".join(data.issues)
-        )
-    if data.total_items == 0:
-        if data.issues and use_demo_if_empty:
-            raise WorkbookError(
-                "Нельзя считать книгу пустой: есть невычисленные формулы. "
-                "Пересчитайте и сохраните книгу перед запуском --demo."
-            )
-        if not use_demo_if_empty:
-            raise WorkbookError(
-                "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО."
-            )
-        if isinstance(excel_source, Workbook):
-            source = BytesIO()
-            excel_source.save(source)
-            source.seek(0)
-        else:
-            source = excel_source
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
-            wb = openpyxl.load_workbook(source, data_only=False)
-        try:
-            populate_demo_workbook(wb)
-            # Read the private copy through the same two-workbook path as a real
-            # file. A single Workbook would set wb_val is wb_fml and disable the
-            # cached-value fallback, so the demo would not exercise the same code
-            # path as a real build.
-            demo_source = BytesIO()
-            wb.save(demo_source)
-            demo_source.seek(0)
-        finally:
-            wb.close()
-        data = read_tkp_data(demo_source)
-        data.demo = True
+    if project_source is not None:
+        data = read_project(project_source)
+        if data.total_items == 0:
+            raise WorkbookError("Нет позиций с количеством больше нуля.")
+    else:
+        data = read_tkp_data(excel_source)
+        # Check issues first: unresolved quantities are not proof of an empty book.
         if strict and data.issues:
-            raise WorkbookError("Формулы не вычислены:\n  " + "\n  ".join(data.issues))
+            raise WorkbookError(
+                "Формулы не вычислены; откройте книгу в Excel, пересчитайте и сохраните:\n  " + "\n  ".join(data.issues)
+            )
+        if data.total_items == 0:
+            if data.issues and use_demo_if_empty:
+                raise WorkbookError(
+                    "Нельзя считать книгу пустой: есть невычисленные формулы. "
+                    "Пересчитайте и сохраните книгу перед запуском --demo."
+                )
+            if not use_demo_if_empty:
+                raise WorkbookError(
+                    "Нет позиций с количеством больше нуля. Заполните столбец G на листах оборудования, ЗИП или ПО."
+                )
+            if isinstance(excel_source, Workbook):
+                source = BytesIO()
+                excel_source.save(source)
+                source.seek(0)
+            else:
+                source = excel_source
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Data Validation extension is not supported")
+                wb = openpyxl.load_workbook(source, data_only=False)
+            try:
+                populate_demo_workbook(wb)
+                # Read the private copy through the same two-workbook path as a real
+                # file. A single Workbook would set wb_val is wb_fml and disable the
+                # cached-value fallback, so the demo would not exercise the same code
+                # path as a real build.
+                demo_source = BytesIO()
+                wb.save(demo_source)
+                demo_source.seek(0)
+            finally:
+                wb.close()
+            data = read_tkp_data(demo_source)
+            data.demo = True
+            if strict and data.issues:
+                raise WorkbookError("Формулы не вычислены:\n  " + "\n  ".join(data.issues))
 
     doc = open_word_template(template_path)
     headers = [
@@ -1224,6 +1297,14 @@ def main(argv: list[str] | None = None) -> int:
         metavar="ФАЙЛ",
         help=f"куда сохранить .docx (по умолчанию «{DEFAULT_OUTPUT.name}», перезаписывается)",
     )
+    parser.add_argument(
+        "-p",
+        "--project",
+        type=Path,
+        default=None,
+        metavar="JSON",
+        help="общий файл проекта (merged-asutp-project) вместо книги Gen_TKP",
+    )
     parser.add_argument("--demo", action="store_true", help="Использовать демонстрационные данные для пустой книги")
     parser.add_argument(
         "--force",
@@ -1235,8 +1316,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        excel = args.excel or find_default_workbook(ROOT)
-        print(f"Книга: {excel}")
+        excel = None if args.project else (args.excel or find_default_workbook(ROOT))
+        print(f"Проект: {args.project}" if args.project else f"Книга: {excel}")
         data = generate_tkp(
             excel,
             args.template,
@@ -1244,6 +1325,7 @@ def main(argv: list[str] | None = None) -> int:
             use_demo_if_empty=args.demo,
             strict=not args.allow_unresolved,
             allow_overwrite_demo=args.force,
+            project_source=args.project,
         )
     except (WorkbookError, TemplateError, OSError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)

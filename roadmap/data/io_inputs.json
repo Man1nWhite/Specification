@@ -1,0 +1,5130 @@
+{
+ "project": "TZ-ANON-001",
+ "anonymisation": "Заказчик A / Объект A; KP-1..KP-10, LSU-NOV",
+ "sheet": "1",
+ "rows": {
+  "headers": 4,
+  "signals": 8,
+  "reserve": 9,
+  "with_reserve": 10,
+  "item_start": 23,
+  "item_end": 56
+ },
+ "controller_pairs": {
+  "KP-1": {
+   "source_book": "project/KP-1.xlsm",
+   "E3": "KP-1",
+   "saved_D21": 3,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 3,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 136,
+     "reserve": 42,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 72,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 66,
+     "reserve": 14,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 752,
+     "reserve": 151,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 203,
+     "reserve": 41,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 79,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-2": {
+   "source_book": "project/KP-2.xlsm",
+   "E3": "KP-2",
+   "saved_D21": 3,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 3,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 101,
+     "reserve": 38,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 86,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 44,
+     "reserve": 9,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 625,
+     "reserve": 125,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 238,
+     "reserve": 48,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 61,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-3": {
+   "source_book": "project/KP-3.xlsm",
+   "E3": "KP-3",
+   "saved_D21": 4,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 4,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 161,
+     "reserve": 128,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 300,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 196,
+     "reserve": 57,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 378,
+     "reserve": 100,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 50,
+     "reserve": 10,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 16,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-4": {
+   "source_book": "project/KP-4.xlsm",
+   "E3": "KP-4",
+   "saved_D21": 2,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 2,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 23,
+     "reserve": 53,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 150,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 66,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 66,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 2,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-5": {
+   "source_book": "project/KP-5.xlsm",
+   "E3": "KP-5",
+   "saved_D21": 3,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 3,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 76,
+     "reserve": 65,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 230,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 117,
+     "reserve": 25,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 212,
+     "reserve": 46,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 90,
+     "reserve": 19,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 18,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-6": {
+   "source_book": "project/KP-6.xlsm",
+   "E3": "KP-6",
+   "saved_D21": 2,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 2,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 76,
+     "reserve": 59,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 201,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 99,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 217,
+     "reserve": 47,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 96,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 22,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-7": {
+   "source_book": "project/KP-7.xlsm",
+   "E3": "KP-7",
+   "saved_D21": 2,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 2,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 67,
+     "reserve": 51,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 172,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 70,
+     "reserve": 15,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 226,
+     "reserve": 47,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 103,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 21,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-8": {
+   "source_book": "project/KP-8.xlsm",
+   "E3": "KP-8",
+   "saved_D21": 2,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 2,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 48,
+     "reserve": 24,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 70,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 23,
+     "reserve": 5,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 228,
+     "reserve": 46,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 103,
+     "reserve": 21,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 27,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-9": {
+   "source_book": "project/KP-9.xlsm",
+   "E3": "KP-9",
+   "saved_D21": 2,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 2,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 116,
+     "reserve": 43,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 83,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 68,
+     "reserve": 15,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 389,
+     "reserve": 81,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 124,
+     "reserve": 26,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 57,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "KP-10": {
+   "source_book": "project/KP-10.xlsm",
+   "E3": "KP-10",
+   "saved_D21": 1,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 1,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 29,
+     "reserve": 11,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 22,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 7,
+     "reserve": 2,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 70,
+     "reserve": 14,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 36,
+     "reserve": 8,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 13,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  },
+  "LSU-NOV": {
+   "source_book": "project/LSU-NOV.xlsm",
+   "E3": "LSU-NOV",
+   "saved_D21": 1,
+   "params": {
+    "B11": "=$E$3",
+    "B12": "Описание",
+    "C12": "Резервирование контроллеров",
+    "D12": "Yes",
+    "C13": "Реле/Барьеры отдельно",
+    "D13": "No",
+    "C14": "Резервирование AI",
+    "D14": 1,
+    "C15": "Резервирование AO",
+    "D15": 1,
+    "C16": "Резервирование DI",
+    "D16": 1,
+    "C17": "Резервирование DO",
+    "D17": 1,
+    "B18": 1800,
+    "C18": "Количество DIN-реек на шкаф",
+    "D18": 8,
+    "C19": "Процент свободного места в шкафе",
+    "D19": 0.2,
+    "C20": "Процент сигналов с питанием от шкафа",
+    "D20": 0.25,
+    "C21": "Шкафов",
+    "D21": 1,
+    "C22": "Нагрузка, Вт",
+    "D22": "=D26*5.5+D33*1.5+SUM(D30:D32)*3+SUM(D28:D29)*2+D37*1.4+D36*3.3+SUM(D34:D35)*2+D27*3.4+D38*15+D39*5+D40*5+D49*0.07+D50*0.07+D51*0.571+D52*0.72+D53*1.8+D54*0.72+D55*0.72+D47*1+D48*5",
+    "B23": "ФПО",
+    "C23": "АРКС.конфигуратор.1.640",
+    "D23": 1,
+    "B24": "СРВ",
+    "C24": "АРКС.СРВ.1.w/l.640",
+    "D24": 1,
+    "B25": "БПО",
+    "C25": "АРКС.СРВ.1.lc/wc.640",
+    "D25": "=D26",
+    "B26": "CP",
+    "C26": "АРКС400.P410",
+    "D26": "=IF(D12=\"Yes\",2,1)*ROUNDUP(SUM(AE10)/VLOOKUP(C26,Service!$E$79:$F$79,2,0),0)",
+    "B27": "PS I/O",
+    "C27": "АРКС400.PS.4/24",
+    "D27": "=ROUNDUP(D20*SUM(L10:U10)/4,0)",
+    "B28": "module AI TC/RTD",
+    "C28": "АРКС400.AIO.2.32/0.CLU22",
+    "D28": "=MAX(0,ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2-D29*VLOOKUP(C29,Service!E11:F13,2,0)/D14)/VLOOKUP(C28,Service!$E$2:$F$4,2,FALSE),0)*D14)",
+    "B29": "module AI TC/RTD, AO (U,I) ",
+    "C29": "АРКС400.AIO.2.32/2.CLU22",
+    "D29": "=MAX(MIN(ROUNDUP((SUM($G$10:$H$10)+SUM($I$10:$J$10)*2)/VLOOKUP($C$29,Service!E11:F13,2,0),0)*D14,ROUNDUP((SUM($R$10:$U$10)-D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0)/$D$14)/VLOOKUP($C$29,Service!$E$25:$F$27,2,0)*D15,0)),0)",
+    "B30": "module AI (U,I)",
+    "C30": "АРКС400.AIO.1.16/0.CLU2",
+    "D30": "=MAX(IFERROR(ROUNDUP((SUM(L10:M10)-D31*VLOOKUP(C31,Service!$E$17:$F$19,2,0)/D14)/VLOOKUP(C30,Service!$E$8:$F$10,2,0), 0),0),\nROUNDUP((SUM(K10:Q10)-D31*VLOOKUP(C31,Service!$E$14:$F$16,2,0)/D14)/VLOOKUP(C30,Service!$E$5:$F$7,2,0),0),0)*D14",
+    "B31": "module AIO (U,I)",
+    "C31": "АРКС400.AIO.1.16/2.CLU2",
+    "D31": "=MIN(\n             MAX(\n                          D14*IFERROR(ROUNDUP(SUM(L10:M10)/VLOOKUP(C31,Service!E17:F19,2,0), 0),0),\n                          D14*ROUNDUP(SUM(K10:Q10)/VLOOKUP(C31,Service!E14:F16,2,0), 0),\n                         0),\n             D15*ROUNDUP(SUM($R$10:$U$10)/VLOOKUP(C31,Service!$E$20:$F$22,2,FALSE),0))",
+    "B32": "module AO",
+    "C32": "АРКС400.AIO.1.00/2.CLU2",
+    "D32": "=MAX(0,ROUNDUP((SUM($R$10:$U$10)*$D$15-(D29*VLOOKUP(C29,Service!$E$25:$F$27,2,0)+D31*VLOOKUP($C$31,Service!$E$20:$F$22,2,0))/$D$14)/VLOOKUP(C32,Service!$E$23:$F$24,2,FALSE),0))",
+    "B33": "module DI",
+    "C33": "АРКС400.DIO.64.CLD",
+    "D33": "=ROUNDUP(MAX(0,D34+D35-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0)\n                               +MAX(0,D36+D37-4*D26/IF(D12=\"Yes\",2,1))/VLOOKUP(C33,Service!E29:F30,2,0),0)",
+    "B34": "DI 220",
+    "C34": "АРКС400.KDI.8AC220",
+    "D34": "=D16*ROUNDUP(SUM(Y10)/VLOOKUP(C34,Service!$E$39:$F$44,2,0),0)",
+    "B35": "DI 24",
+    "C35": "АРКС400.KDI.8DC24",
+    "D35": "=D16*ROUNDUP(SUM(V10:X10,X10,AC10:AD10)/VLOOKUP(C35,Service!$E$39:$F$44,2,0),0)",
+    "B36": "DO 220",
+    "C36": "АРКС400.KDO.8R",
+    "D36": "=D17*ROUNDUP(SUM(Z10)/VLOOKUP(C36,Service!$E$39:$F$44,2,0),0)",
+    "B37": "DO 24",
+    "C37": "АРКС400.KDO.8SR",
+    "D37": "=D17*ROUNDUP(SUM(AA10:AB10)/VLOOKUP(C37,Service!$E$39:$F$44,2,0),0)",
+    "B38": "=Service!$D$56",
+    "C38": "YN-SI2700AE RM",
+    "D38": 0,
+    "B39": "=Service!D60",
+    "C39": "MGate 5111",
+    "D39": "=ROUNDUP(($AG$10)/VLOOKUP(C39,Service!E60:F62,2,FALSE),0)",
+    "B40": "=Service!D63",
+    "C40": "G0313",
+    "D40": "=ROUNDUP(($AH$10)/VLOOKUP(C40,Service!E63:F65,2,FALSE),0)",
+    "B41": "connector1",
+    "C41": "DS1016-40",
+    "D41": "=D26",
+    "B42": "connector2",
+    "C42": "DS1016-20",
+    "D42": "=D26*2+D33*IF(C33=\"АРКС400.DIO.32.CLD\",2,4)",
+    "B43": "connector3",
+    "C43": "DS1016-10",
+    "D43": "=D26*3+D35+D37+D36+D34",
+    "B44": "cable",
+    "C44": "FRC-10-30",
+    "D44": "=ROUNDUP(SUM(D34:D37)*2/30,0)*30",
+    "B45": "Power",
+    "C45": "NDR-120-24",
+    "D45": "=2*(D26+(D21-D26/IF(D12=\"Yes\",2,1)))",
+    "B46": "Diode",
+    "C46": "DRDN20-24",
+    "D46": "=D45/2",
+    "B47": "Hart Мультиплексор ",
+    "C47": "TREI S240HC-0",
+    "D47": "=ROUNDUP($P$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP($Q$10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(R10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)+ROUNDUP(S10/VLOOKUP(C47,Service!$E$131:$F$140,2,0),0)",
+    "B48": "Конвертер RS-485/Ethernet",
+    "C48": "tDS-718 CR",
+    "D48": "=ROUNDUP(($D$47)/VLOOKUP(C48,Service!$E$141:$F$150,2,0),0)",
+    "B49": "TC",
+    "C49": "ЛПА-350-110",
+    "D49": "=ROUNDUP($G$10/VLOOKUP(C49,Service!$E$151:$F$162,2,0),0)",
+    "B50": "RTD",
+    "C50": "БИ-004-Б",
+    "D50": "=ROUNDUP($I$10/VLOOKUP(C50,Service!$E$163:$F$174,2,0),0)",
+    "B51": "RTD>AI",
+    "C51": "ЛПА-151-111",
+    "D51": "=ROUNDUP(SUM(K10)/VLOOKUP(C51,Service!$E$175:$F$186,2,0),0)",
+    "B52": "AI/AO",
+    "C52": "ЛПА-310-100",
+    "D52": "=ROUNDUP(SUM(L10,N10,P10,R10,T10)/VLOOKUP(C52,Service!$E$187:$F$198,2,0),0)",
+    "B53": "DI/DO 24",
+    "C53": "ЛПА-340-100",
+    "D53": "=ROUNDUP(SUM(V10,AA10)/VLOOKUP(C53,Service!$E$199:$F$209,2,0),0)",
+    "B54": "NAMUR",
+    "C54": "ЛПА-340-100",
+    "D54": "=ROUNDUP(($X$10)/VLOOKUP(C54,Service!E210:F220,2,0),0)",
+    "B55": "FI",
+    "C55": "ЛПА-142-101",
+    "D55": "=ROUNDUP($AC$10/VLOOKUP(C55,Service!$E$221:$F$229,2,0),0)",
+    "C56": "6PK-214",
+    "D56": 1
+   },
+   "cols": {
+    "G": {
+     "header": [
+      "AI",
+      "TC",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(G8:G9)=0,\"0\",SUM(G8:G9))"
+    },
+    "H": {
+     "header": [
+      "AI",
+      "TC",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(H8:H9)=0,\"0\",SUM(H8:H9))"
+    },
+    "I": {
+     "header": [
+      "AI",
+      "RTD",
+      "Exi",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(I8:I9)=0,\"0\",SUM(I8:I9))"
+    },
+    "J": {
+     "header": [
+      "AI",
+      "RTD",
+      "",
+      "4-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(J8:J9)=0,\"0\",SUM(J8:J9))"
+    },
+    "K": {
+     "header": [
+      "AI",
+      "RTD > 4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(K8:K9)=0,\"0\",SUM(K8:K9))"
+    },
+    "L": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(L8:L9)=0,\"0\",SUM(L8:L9))"
+    },
+    "M": {
+     "header": [
+      "AI",
+      "0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(M8:M9)=0,\"0\",SUM(M8:M9))"
+    },
+    "N": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(N8:N9)=0,\"0\",SUM(N8:N9))"
+    },
+    "O": {
+     "header": [
+      "AI",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 38,
+     "reserve": 8,
+     "total_formula": "=IF(SUM(O8:O9)=0,\"0\",SUM(O8:O9))"
+    },
+    "P": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(P8:P9)=0,\"0\",SUM(P8:P9))"
+    },
+    "Q": {
+     "header": [
+      "AI HART",
+      "4-20 мА",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Q8:Q9)=0,\"0\",SUM(Q8:Q9))"
+    },
+    "R": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(R8:R9)=0,\"0\",SUM(R8:R9))"
+    },
+    "S": {
+     "header": [
+      "AO HART",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(S8:S9)=0,\"0\",SUM(S8:S9))"
+    },
+    "T": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(T8:T9)=0,\"0\",SUM(T8:T9))"
+    },
+    "U": {
+     "header": [
+      "AO",
+      "4-20 мА/ 0-10 В",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 3,
+     "reserve": 1,
+     "total_formula": "=IF(SUM(U8:U9)=0,\"0\",SUM(U8:U9))"
+    },
+    "V": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(V8:V9)=0,\"0\",SUM(V8:V9))"
+    },
+    "W": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 42,
+     "reserve": 9,
+     "total_formula": "=IF(SUM(W8:W9)=0,\"0\",SUM(W8:W9))"
+    },
+    "X": {
+     "header": [
+      "DI",
+      "NAMUR",
+      "",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(X8:X9)=0,\"0\",SUM(X8:X9))"
+    },
+    "Y": {
+     "header": [
+      "DI",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Y8:Y9)=0,\"0\",SUM(Y8:Y9))"
+    },
+    "Z": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "220V AC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(Z8:Z9)=0,\"0\",SUM(Z8:Z9))"
+    },
+    "AA": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "Exi",
+      "24V DC"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AA8:AA9)=0,\"0\",SUM(AA8:AA9))"
+    },
+    "AB": {
+     "header": [
+      "DO",
+      "сухой конт.",
+      "",
+      "24V DC"
+     ],
+     "signals": 21,
+     "reserve": 5,
+     "total_formula": "=IF(SUM(AB8:AB9)=0,\"0\",SUM(AB8:AB9))"
+    },
+    "AC": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "Exi",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AC8:AC9)=0,\"0\",SUM(AC8:AC9))"
+    },
+    "AD": {
+     "header": [
+      "FI ",
+      "частотно-импульсный",
+      "",
+      "2-х пров.сх."
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AD8:AD9)=0,\"0\",SUM(AD8:AD9))"
+    },
+    "AE": {
+     "header": [
+      "",
+      "",
+      "",
+      ""
+     ],
+     "signals": "=SUM(G8:AD8)",
+     "reserve": "=SUM(G9:AD9)",
+     "total_formula": "=IF(SUM(AE8:AE9)=0,\"0\",SUM(AE8:AE9))"
+    },
+    "AF": {
+     "header": [
+      "Ethernet ",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 6,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AF8:AF9)=0,\"0\",SUM(AF8:AF9))"
+    },
+    "AG": {
+     "header": [
+      "Profibus DP",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AG8:AG9)=0,\"0\",SUM(AG8:AG9))"
+    },
+    "AH": {
+     "header": [
+      "Foundation Fieldbus",
+      "",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AH8:AH9)=0,\"0\",SUM(AH8:AH9))"
+    },
+    "AI": {
+     "header": [
+      "Modbus",
+      "RS232",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AI8:AI9)=0,\"0\",SUM(AI8:AI9))"
+    },
+    "AJ": {
+     "header": [
+      "Modbus",
+      "RS485",
+      "",
+      "интерфейсов"
+     ],
+     "signals": 0,
+     "reserve": 0,
+     "total_formula": "=IF(SUM(AJ8:AJ9)=0,\"0\",SUM(AJ8:AJ9))"
+    }
+   }
+  }
+ }
+}

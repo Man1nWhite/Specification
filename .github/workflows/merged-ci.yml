@@ -1,0 +1,127 @@
+name: merged CI
+
+# Единственный корневой workflow объединённого репозитория.
+# При импорте IO-Distribution / Structural-Scheme / Specification в подпапки
+# их собственные .github/workflows не переносятся: GitHub запускает только
+# корневые workflow, и проверки в подпапках остановились бы без предупреждения.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  roadmap-gate:
+    name: ROADMAP fixtures (task 1 proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python3 roadmap/tools/verify_roadmap.py --task 1
+      - run: python3 roadmap/tools/verify_roadmap.py
+
+  node:
+    name: Structural-Scheme (Node.js ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  tkp:
+    name: ТКП generator (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: tkp/requirements-dev.txt
+      - run: python -m pip install -r tkp/requirements-dev.txt
+      - run: python -m ruff check tkp
+      - run: python -m ruff format --check tkp
+      - run: python tkp/tools/sync_assets.py --check
+      - run: PYTHONPATH=tkp python -m unittest discover -s tkp/tests -v
+
+  roadmap-t9-t25:
+    name: ROADMAP T9–T25 (PDF → ТЗ → Excel / signals / Word / UI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tkp/requirements.txt
+      - run: python -m pip install -r tkp/requirements.txt pypdf==7.4.2 ruff==0.17.1
+      - run: python3 tools/anonymise_tz.py --check
+      - run: python3 tools/ingest_tz.py --check
+      - run: python3 tools/extract_tz.py --check
+      - run: python3 tools/write_positions.py --check
+      - run: python3 tools/build_signal_map.py --check
+      - run: python3 tools/build_tkp_full.py --check
+      - run: python3 tools/fill_books.py --check
+      - run: python3 tools/write_signal_register.py --check
+      - run: python3 tools/check_determinism.py
+      - run: python3 -m ruff check tools
+
+  io-vba:
+    name: IO VBA (Windows-1251)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Восстановить Module1.bas из Example.xlsm при порче кодировки
+        run: python3 io-vba/tools/restore-bas.py && python3 io-vba/tools/restore-bas.py --check
+      - name: Статика Module1.bas (Windows-1251)
+        run: python3 io-vba/tools/vba-lint.py --encoding cp1251
+      - name: Разбор чисел из текста
+        run: python3 io-vba/tools/parse-spec.py
+      - name: Планировщик реек
+        run: python3 io-vba/tools/plan-spec.py
+      - name: Example.xlsm против Module1.bas, README и Service
+        run: python3 io-vba/tools/check-example.py
+      - name: Доменная модель и обещания README
+        run: python3 io-vba/tools/domain-spec.py
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm audit
