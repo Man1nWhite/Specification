@@ -1,0 +1,1543 @@
+{
+ "source": {
+  "document": "TZ-ANON-001",
+  "page": null,
+  "locator": "io-vba/Projects/2026-11-23/АСУ_ТП.pdf",
+  "section": "Приёмка загруженного ТЗ"
+ },
+ "status": "matched",
+ "pdf_pages": 55,
+ "located_pages": {
+  "47": 47,
+  "34": 34,
+  "54": 54
+ },
+ "mismatches": [],
+ "extracted": {
+  "source": {
+   "document": "TZ-ANON-001",
+   "page": 47,
+   "locator": "АСУ_ТП.pdf, анонимизированный (§0.2); страницы {47: 47, 34: 34, 54: 54}",
+   "section": "Приложения А, Д; 4.11"
+  },
+  "status": "derived",
+  "controller_pairs": {
+   "КП-1": {
+    "di": {
+     "value": 752,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 903,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 203,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 244,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 208,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 250,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 66,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 80,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 72,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 23,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 56,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-1, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-2": {
+    "di": {
+     "value": 625,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 750,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 238,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 286,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 187,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 225,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 44,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 53,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 86,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 135,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 37,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 24,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-2, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-3": {
+    "di": {
+     "value": 378,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 478,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 50,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 60,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 461,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 589,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 196,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 253,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 300,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 48,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 10,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 6,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-3, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-4": {
+    "di": {
+     "value": 66,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 87,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 173,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 226,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 66,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 87,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 150,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 2,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-4, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-5": {
+    "di": {
+     "value": 212,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 258,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 90,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 109,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 306,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 371,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 117,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 142,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 230,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 83,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 18,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-5, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-6": {
+    "di": {
+     "value": 217,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 264,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 96,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 117,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 277,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 336,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 99,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 120,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 201,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 87,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 18,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 4,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-6, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-7": {
+    "di": {
+     "value": 226,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 273,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 103,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 124,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 239,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 290,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 70,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 85,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 172,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 92,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 19,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 2,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-7, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-8": {
+    "di": {
+     "value": 228,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 274,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 103,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 124,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 118,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 142,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 23,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 28,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 70,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 66,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 14,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 13,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-8, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-9": {
+    "di": {
+     "value": 389,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 470,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 124,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 150,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 199,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 242,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 68,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 83,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 83,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 53,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 30,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 27,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-9, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "КП-10": {
+    "di": {
+     "value": 70,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 84,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 36,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 44,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 51,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 62,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 7,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 9,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 22,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 34,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 7,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 6,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, КП-10, other",
+      "section": "Приложение А"
+     }
+    }
+   },
+   "LSU-NOV": {
+    "di": {
+     "value": 42,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "di_reserve": {
+     "value": 51,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "do": {
+     "value": 21,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "do_reserve": {
+     "value": 26,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ai": {
+     "value": 38,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ai_reserve": {
+     "value": 46,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "ao": {
+     "value": 3,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, без резерва",
+      "section": "Приложение А"
+     }
+    },
+    "ao_reserve": {
+     "value": 4,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, с резервом",
+      "section": "Приложение А"
+     }
+    },
+    "hart": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, hart",
+      "section": "Приложение А"
+     }
+    },
+    "vibro": {
+     "value": 0,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, vibro",
+      "section": "Приложение А"
+     }
+    },
+    "drives": {
+     "value": 3,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, drives",
+      "section": "Приложение А"
+     }
+    },
+    "other": {
+     "value": 3,
+     "status": "stated",
+     "source": {
+      "document": "TZ-ANON-001",
+      "page": 47,
+      "locator": "Табл. А.2, LSU-NOV, other",
+      "section": "Приложение А"
+     }
+    }
+   }
+  },
+  "totals": {
+   "di": {
+    "value": 3205,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, без резерва",
+     "section": "Приложение А"
+    }
+   },
+   "di_reserve": {
+    "value": 3892,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, с резервом",
+     "section": "Приложение А"
+    }
+   },
+   "do": {
+    "value": 1064,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, без резерва",
+     "section": "Приложение А"
+    }
+   },
+   "do_reserve": {
+    "value": 1284,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, с резервом",
+     "section": "Приложение А"
+    }
+   },
+   "ai": {
+    "value": 2257,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, без резерва",
+     "section": "Приложение А"
+    }
+   },
+   "ai_reserve": {
+    "value": 2779,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, с резервом",
+     "section": "Приложение А"
+    }
+   },
+   "ao": {
+    "value": 759,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, без резерва",
+     "section": "Приложение А"
+    }
+   },
+   "ao_reserve": {
+    "value": 944,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, с резервом",
+     "section": "Приложение А"
+    }
+   },
+   "hart": {
+    "value": 1386,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, hart",
+     "section": "Приложение А"
+    }
+   },
+   "vibro": {
+    "value": 598,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, vibro",
+     "section": "Приложение А"
+    }
+   },
+   "drives": {
+    "value": 179,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, drives",
+     "section": "Приложение А"
+    }
+   },
+   "other": {
+    "value": 143,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.2, Итого, other",
+     "section": "Приложение А"
+    }
+   }
+  },
+  "anchors": {
+   "a1_channels_no_reserve": {
+    "value": 7285,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.1, Итого, Каналов",
+     "section": "Приложение А"
+    }
+   },
+   "a1_channels_with_reserve": {
+    "value": 8899,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 47,
+     "locator": "Табл. А.1, Итого, С резервом",
+     "section": "Приложение А"
+    }
+   },
+   "t411_cpu": {
+    "value": 22,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 34,
+     "locator": "Табл. 4.11, 22 ЦП + 3 ЗИП",
+     "section": "4.3.5.1"
+    }
+   },
+   "t411_hart_mux": {
+    "value": 92,
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 34,
+     "locator": "Табл. 4.11, HART-мультиплексоры по 16 каналов",
+     "section": "4.3.5.1"
+    }
+   },
+   "d1_6_pulse_to_monitoring": {
+    "value": "вне поставки (D9)",
+    "status": "stated",
+    "source": {
+     "document": "TZ-ANON-001",
+     "page": 54,
+     "locator": "Табл. Д.1 №6; решение D9: система мониторинга заказчика",
+     "section": "Приложение Д"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Проверка детерминизма всех 8 генераторов инструмента (T9–T25, A13).
+
+Шесть генераторов поддерживают `--out`: каждый запускается дважды в независимые
+временные каталоги; сравнивается не байт ZIP (openpyxl записывает в
+`docProps/core.xml` время сохранения), а содержимое — имена листов, все
+ячейки (координата + значение/формула), `xl/vbaProject.bin`, XML Word,
+а для JSON/TXT — байты. Два генератора с фиксированным путём вывода
+(`extract_tz.py`, `build_signal_map.py`) запускаются дважды с проверкой,
+ что выход байт-в-байт не меняется.
+
+Команда:
+    python3 tools/check_determinism.py
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import warnings
+import zipfile
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+ROOT = Path(__file__).resolve().parents[1]
+PY = sys.executable
+
+BOOKS = {
+    "KP-1": "КП-1.xlsm",
+    "KP-2": "КП-2.xlsm",
+    "KP-3": "КП-3.xlsm",
+    "KP-4": "КП-4.xlsm",
+    "KP-5": "КП-5.xlsm",
+    "KP-6": "КП-6.xlsm",
+    "KP-7": "КП-7.xlsm",
+    "KP-8": "КП-8.xlsm",
+    "KP-9": "КП-9.xlsm",
+    "KP-10": "КП-10.xlsm",
+    "LSU-NOV": "ЛСУ_НОВ.xlsm",
+}
+SUFFIX = {
+    "tools/anonymise_tz.py": "tz_text.txt",
+    "tools/ingest_tz.py": "tz_ingest_report.json",
+    "tools/write_signal_register.py": "signal-register.xlsx",
+    "tools/write_positions.py": "io-with-positions.xlsx",
+    "tools/fill_books.py": "filled",
+    "tools/build_tkp_full.py": "ТКП_полный.docx",
+}
+DOCX_PARTS = (
+    "word/document.xml",
+    "word/header1.xml",
+    "word/header2.xml",
+    "word/footer1.xml",
+)
+# (название, команда, вид сравнения)
+ISOLATED = [
+    ("T13 PDF → TZ", ["tools/anonymise_tz.py"], "raw"),
+    ("T22 приёмка загруженного ТЗ", ["tools/ingest_tz.py"], "raw"),
+    ("T17 реестр сигналов", ["tools/write_signal_register.py"], "xlsx"),
+    ("T10 IO + расположение", ["tools/write_positions.py"], "xlsx"),
+    ("T14/T20 11 книг .xlsm", ["tools/fill_books.py"], "books"),
+    ("T12/T15/T21/T23 Word ТКП", ["tools/build_tkp_full.py"], "docx"),
+]
+INPLACE = [
+    (
+        "T9 TZ → входы",
+        ["tools/extract_tz.py"],
+        ROOT / "roadmap" / "data" / "tz_extraction.json",
+    ),
+    (
+        "T11 привязка сигналов",
+        ["tools/build_signal_map.py"],
+        ROOT / "project" / "signal_map.json",
+    ),
+]
+
+
+def run(cmd: list[str], args: list[str]) -> None:
+    proc = subprocess.run(
+        [PY, str(ROOT / cmd[0]), *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (cmd, proc.stdout, proc.stderr)
+
+
+def xlsx_content(path: Path) -> dict:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = load_workbook(path, data_only=False, keep_vba=True)
+    try:
+        sheets = {
+            name: [(c.coordinate, c.value) for row in wb[name].iter_rows() for c in row]
+            for name in wb.sheetnames
+        }
+    finally:
+        wb.close()
+    with zipfile.ZipFile(path) as z:
+        vba = (
+            z.read("xl/vbaProject.bin") if "xl/vbaProject.bin" in z.namelist() else None
+        )
+    return {"sheets": sheets, "vba": vba}
+
+
+def docx_content(path: Path) -> dict:
+    with zipfile.ZipFile(path) as z:
+        parts = {n: z.read(n) for n in DOCX_PARTS if n in z.namelist()}
+        assert "word/document.xml" in parts
+    return parts
+
+
+def generate(out: Path, cmd: list[str], kind: str):
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / SUFFIX[cmd[0]]
+    run(cmd, ["--out", str(target)])
+    if kind == "raw":
+        return target.read_bytes()
+    if kind == "xlsx":
+        return xlsx_content(target)
+    if kind == "books":
+        return {k: xlsx_content(target / v) for k, v in BOOKS.items()}
+    if kind == "docx":
+        return docx_content(target)
+    raise ValueError(kind)
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for title, cmd, kind in ISOLATED:
+            a = generate(root / "a", cmd, kind)
+            b = generate(root / "b", cmd, kind)
+            assert a == b, f"недетерминированный выход: {title}"
+            print(f"ok   {title}: два прогона идентичны", flush=True)
+    for title, cmd, path in INPLACE:
+        before = path.read_bytes()
+        run(cmd, [])
+        middle = path.read_bytes()
+        run(cmd, [])
+        after = path.read_bytes()
+        assert before == middle == after, f"недетерминированный выход: {title}"
+        print(f"ok   {title}: два прогона байт-в-байт", flush=True)
+    print(
+        "DETERMINISM PASS: 8/8 generators (6 isolated + 2 in-place); "
+        "sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
+        "(только docProps/core.xml modified зависит от времени)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,2491 @@
+{
+ "source": {
+  "document": "roadmap/data/catalog_diff.json",
+  "page": null,
+  "locator": "Service!E ↔ PriceBook_PLC!B",
+  "section": null
+ },
+ "status": "derived",
+ "join_key": "article (Service!E ↔ PriceBook_PLC!B), exact and with trailing backtick stripped",
+ "canonical_articles": [
+  {
+   "article": "DRDN20-24",
+   "raw_articles": [
+    "DRDN20-24"
+   ],
+   "service": [
+    {
+     "row": 127,
+     "description": "Вспомогательный модуль блок резервирования питания, вход: 19-29 VDC выход: 24VDC,20A",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "DS1016-10",
+   "raw_articles": [
+    "DS1016-10"
+   ],
+   "service": [
+    {
+     "row": 113,
+     "description": "Разъем IDC-10F",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "DS1016-20",
+   "raw_articles": [
+    "DS1016-20"
+   ],
+   "service": [
+    {
+     "row": 112,
+     "description": "Разъем IDC-20F",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "DS1016-40",
+   "raw_articles": [
+    "DS1016-40"
+   ],
+   "service": [
+    {
+     "row": 111,
+     "description": "Разъем IDC-40F",
+     "channels": null,
+     "width": null,
+     "category": "connector"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "EDR-150-24",
+   "raw_articles": [
+    "EDR-150-24"
+   ],
+   "service": [
+    {
+     "row": 75,
+     "description": "Блок питания",
+     "channels": 156,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "FRC-10-30",
+   "raw_articles": [
+    "FRC-10-30"
+   ],
+   "service": [
+    {
+     "row": 51,
+     "description": "Шлейф",
+     "channels": null,
+     "width": null,
+     "category": "wires"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "G0313",
+   "raw_articles": [
+    "G0313"
+   ],
+   "service": [
+    {
+     "row": 63,
+     "description": "",
+     "channels": 1,
+     "width": null,
+     "category": "Foundation Fieldbus"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "GM010-ISW-24L-C01",
+   "raw_articles": [
+    "GM010-ISW-24L-C01"
+   ],
+   "service": [
+    {
+     "row": 56,
+     "description": "",
+     "channels": 24,
+     "width": null,
+     "category": "Ethernet"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "HPW2405G",
+   "raw_articles": [
+    "HPW2405G"
+   ],
+   "service": [
+    {
+     "row": 117,
+     "description": "Блок питания, вход: 85–264 В перем. тока, выход 24 В пост. тока, 5 А",
+     "channels": 5,
+     "width": null,
+     "category": "PS I/O"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "HPW2410G",
+   "raw_articles": [
+    "HPW2410G"
+   ],
+   "service": [
+    {
+     "row": 118,
+     "description": "Блок питания, вход: 85–264 В перем. тока, выход 24 В пост. тока, 10 А",
+     "channels": 10,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "HPW2420G",
+   "raw_articles": [
+    "HPW2420G"
+   ],
+   "service": [
+    {
+     "row": 119,
+     "description": "Блок питания, вход: 85–264 В перем. тока, выход 24 В пост. тока, 20 А",
+     "channels": 20,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "KR-HART-MUX8.M3",
+   "raw_articles": [
+    "KR-HART-MUX8.M3"
+   ],
+   "service": [
+    {
+     "row": 131,
+     "description": "",
+     "channels": 8,
+     "width": 23,
+     "category": "Hart Мультиплексор"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MDR-100-24",
+   "raw_articles": [
+    "MDR-100-24"
+   ],
+   "service": [
+    {
+     "row": 73,
+     "description": "Блок питания",
+     "channels": 96,
+     "width": null,
+     "category": "Power"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MGate 5111",
+   "raw_articles": [
+    "MGate 5111"
+   ],
+   "service": [
+    {
+     "row": 60,
+     "description": "",
+     "channels": 1,
+     "width": null,
+     "category": "Profibus DP"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MOXA NPORT 5232I",
+   "raw_articles": [
+    "MOXA NPORT 5232I"
+   ],
+   "service": [
+    {
+     "row": 141,
+     "description": "",
+     "channels": 2,
+     "width": 67,
+     "category": "Конвертер RS-485/Ethernet"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.1000",
+   "raw_articles": [
+    "MasterPLC.1000"
+   ],
+   "service": [
+    {
+     "row": 85,
+     "description": "",
+     "channels": 1000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.1000.R",
+   "raw_articles": [
+    "MasterPLC.1000.R"
+   ],
+   "service": [
+    {
+     "row": 89,
+     "description": "",
+     "channels": 1000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.10000",
+   "raw_articles": [
+    "MasterPLC.10000"
+   ],
+   "service": [
+    {
+     "row": 83,
+     "description": "",
+     "channels": 10000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.10000.R",
+   "raw_articles": [
+    "MasterPLC.10000.R"
+   ],
+   "service": [
+    {
+     "row": 92,
+     "description": "",
+     "channels": 10000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.2500",
+   "raw_articles": [
+    "MasterPLC.2500"
+   ],
+   "service": [
+    {
+     "row": 86,
+     "description": "",
+     "channels": 2500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.2500.R",
+   "raw_articles": [
+    "MasterPLC.2500.R"
+   ],
+   "service": [
+    {
+     "row": 90,
+     "description": "",
+     "channels": 2500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.500",
+   "raw_articles": [
+    "MasterPLC.500"
+   ],
+   "service": [
+    {
+     "row": 84,
+     "description": "",
+     "channels": 500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.500.R",
+   "raw_articles": [
+    "MasterPLC.500.R"
+   ],
+   "service": [
+    {
+     "row": 88,
+     "description": "",
+     "channels": 500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.5000",
+   "raw_articles": [
+    "MasterPLC.5000"
+   ],
+   "service": [
+    {
+     "row": 87,
+     "description": "",
+     "channels": 5000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "MasterPLC.5000.R",
+   "raw_articles": [
+    "MasterPLC.5000.R"
+   ],
+   "service": [
+    {
+     "row": 91,
+     "description": "",
+     "channels": 5000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "NDR-120-24",
+   "raw_articles": [
+    "NDR-120-24"
+   ],
+   "service": [
+    {
+     "row": 74,
+     "description": "Блок питания",
+     "channels": 120,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "NDR-240-24",
+   "raw_articles": [
+    "NDR-240-24"
+   ],
+   "service": [
+    {
+     "row": 76,
+     "description": "Блок питания",
+     "channels": 240,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "NDR-480-24",
+   "raw_articles": [
+    "NDR-480-24"
+   ],
+   "service": [
+    {
+     "row": 77,
+     "description": "Блок питания",
+     "channels": 480,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "OptiPower DR-120-24-1",
+   "raw_articles": [
+    "OptiPower DR-120-24-1"
+   ],
+   "service": [
+    {
+     "row": 121,
+     "description": "Блок питания, вход: 230 В перем. тока, выход 24 В пост. тока, 5 А",
+     "channels": 5,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "OptiPower DR-75-24-1",
+   "raw_articles": [
+    "OptiPower DR-75-24-1"
+   ],
+   "service": [
+    {
+     "row": 120,
+     "description": "Блок питания, вход: 230 В перем. тока, выход 24 В пост. тока, 3.2 А",
+     "channels": 3.2,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "OptiPower DRP-240-24-1",
+   "raw_articles": [
+    "OptiPower DRP-240-24-1"
+   ],
+   "service": [
+    {
+     "row": 122,
+     "description": "Блок питания, вход: 230 В перем. тока, выход 24 В пост. тока, 10 А",
+     "channels": 10,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "TDR-960-24",
+   "raw_articles": [
+    "TDR-960-24"
+   ],
+   "service": [
+    {
+     "row": 78,
+     "description": "Блок питания",
+     "channels": 960,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "TREI S240HC-0",
+   "raw_articles": [
+    "TREI S240HC-0"
+   ],
+   "service": [
+    {
+     "row": 132,
+     "description": "",
+     "channels": 16,
+     "width": 112,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "YN-SI1300A-8FE-T2-PR",
+   "raw_articles": [
+    "YN-SI1300A-8FE-T2-PR"
+   ],
+   "service": [
+    {
+     "row": 57,
+     "description": "",
+     "channels": 8,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "YN-SI2700A-4GX-8GP",
+   "raw_articles": [
+    "YN-SI2700A-4GX-8GP"
+   ],
+   "service": [
+    {
+     "row": 58,
+     "description": "",
+     "channels": 8,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "YN-SI2700AE RM",
+   "raw_articles": [
+    "YN-SI2700AE RM"
+   ],
+   "service": [
+    {
+     "row": 59,
+     "description": "",
+     "channels": 8,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "YR2eDIODE",
+   "raw_articles": [
+    "YR2eDIODE"
+   ],
+   "service": [
+    {
+     "row": 125,
+     "description": "",
+     "channels": null,
+     "width": null,
+     "category": "Diode"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "tDS-718 CR",
+   "raw_articles": [
+    "tDS-718 CR"
+   ],
+   "service": [
+    {
+     "row": 142,
+     "description": "",
+     "channels": 1,
+     "width": 90,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "АРКС.СРВ.1.lc.10k",
+   "raw_articles": [
+    "АРКС.СРВ.1.lc.10k"
+   ],
+   "service": [
+    {
+     "row": 80,
+     "description": "число тегов 25 000 - система реального времени для контроллеров под Linux (lc)",
+     "channels": 25000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 17,
+     "description": "Базовое ПО для контроллера на 10 000 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.lc/wc.2,5k",
+   "raw_articles": [
+    "АРКС.СРВ.1.lc/wc.2,5k"
+   ],
+   "service": [
+    {
+     "row": 81,
+     "description": "число тегов 2500 - система реального времени для: контроллеров под Linux (lc), WindowCE (wc)",
+     "channels": 2500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 18,
+     "description": "Базовое ПО для контроллера на 2 500 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.lc/wc.640",
+   "raw_articles": [
+    "АРКС.СРВ.1.lc/wc.640"
+   ],
+   "service": [
+    {
+     "row": 82,
+     "description": "число тегов 640 - система реального времени для: для контроллеров под Linux (lc), WindowCE (wc)",
+     "channels": 640,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 19,
+     "description": "Базовое ПО для контроллера на 640 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.n",
+   "raw_articles": [
+    "АРКС.СРВ.1.n"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 21,
+     "description": "сетевая версия системы реального времени, обеспечивающая только контроль и представление информации для просматривающего АРМ (на неограниченное число пользователей)",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.v",
+   "raw_articles": [
+    "АРКС.СРВ.1.v"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 20,
+     "description": "система реального времени для просматривающего АРМ (для каждого) до 320k тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.10k",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.10k"
+   ],
+   "service": [
+    {
+     "row": 96,
+     "description": "число тегов 10 000 - система реального времени для: АРМ под Windows (w); АРМ под Linux (l); число тегов 25 000 - система реального времени для контроллеров под Linux (lc)",
+     "channels": 10000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 14,
+     "description": "Система реального времени для: АРМ под Windows (w); АРМ под Linux (l), число тегов 10 000",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.160k",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.160k"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 12,
+     "description": "Система реального времени для АРМ под Windows или Linux, число тегов 160 000",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.2,5k",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.2,5k"
+   ],
+   "service": [
+    {
+     "row": 97,
+     "description": "число тегов 2500 - система реального времени для: АРМ под Windows (w); АРМ под Linux (l); контроллеров под Linux (lc), WindowCE (wc)",
+     "channels": 2500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 15,
+     "description": "Система реального времени для: АРМ под Windows (w); АРМ под Linux (l), число тегов 2500",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.320k",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.320k"
+   ],
+   "service": [
+    {
+     "row": 94,
+     "description": "число тегов 320 000 - система реального времени для АРМ под Windows или Linux",
+     "channels": 32000,
+     "width": null,
+     "category": "Com"
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 11,
+     "description": "Система реального времени для АРМ под Windows или Linux, число тегов 320 000",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.40k",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.40k"
+   ],
+   "service": [
+    {
+     "row": 95,
+     "description": "число тегов 40 000 - система реального времени для: АРМ под Windows (w); АРМ под Linux (l)",
+     "channels": 40000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 13,
+     "description": "число тегов 40 000 - система реального времени для: АРМ под Windows (w); АРМ под Linux (l)",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.СРВ.1.w/l.640",
+   "raw_articles": [
+    "АРКС.СРВ.1.w/l.640"
+   ],
+   "service": [
+    {
+     "row": 98,
+     "description": "число тегов 640 - система реального времени для: АРМ под Windows (w); АРМ под Linux (l); контроллеров под Linux (lc), WindowCE (wc)",
+     "channels": 640,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 16,
+     "description": "Система реального времени для: АРМ под Windows (w); АРМ под Linux (l), число тегов 640",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.10k",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.10k"
+   ],
+   "service": [
+    {
+     "row": 70,
+     "description": "сетевая, число тегов 10 000 - ПО для разработки распределенных АСУТП и программирования контроллеров.",
+     "channels": 10000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 8,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 10 000 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.160k",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.160k"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 6,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 160 000 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.2,5k",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.2,5k"
+   ],
+   "service": [
+    {
+     "row": 71,
+     "description": "сетевая, число тегов 2500 - ПО для разработки распределенных АСУТП и программирования контроллеров.",
+     "channels": 2500,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 9,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 2500 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.320k",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.320k"
+   ],
+   "service": [
+    {
+     "row": 68,
+     "description": "сетевая, число тегов 320 000 - ПО для разработки распределенных АСУТП и программирования контроллеров.",
+     "channels": 320000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 5,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 320 000 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.40k",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.40k"
+   ],
+   "service": [
+    {
+     "row": 69,
+     "description": "сетевая, число тегов 40 000 - ПО для разработки распределенных АСУТП и программирования контроллеров.",
+     "channels": 40000,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 7,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 40 000 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС.конфигуратор.1.640",
+   "raw_articles": [
+    "АРКС.конфигуратор.1.640"
+   ],
+   "service": [
+    {
+     "row": 72,
+     "description": "упрощенный вариант, число тегов 640 - ПО для разработки распределенных АСУТП.",
+     "channels": 640,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [
+    {
+     "row": 10,
+     "description": "Функциональное ПО АРКС.конфигуратор.1 на 640 тегов",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": true,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.1.00/2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.1.00/2.CLU2",
+    "АРКС400.AIO.1.00/2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 37,
+     "description": "Модуль аналогового ввода-вывода 0 каналов ввода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), 2 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), гальваническая развязка - индивидуальна, CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.1.08/0.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.1.08/0.CLU2",
+    "АРКС400.AIO.1.08/0.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 38,
+     "description": "Модуль аналогового ввода-вывода 8 каналов ввода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), 0 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), гальваническая развязка - индивидуальна, CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.1.08/2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.1.08/2.CLU2",
+    "АРКС400.AIO.1.08/2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 39,
+     "description": "Модуль аналогового ввода-вывода 8 каналов ввода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), 2 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), гальваническая развязка - индивидуальна, CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.1.16/0.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.1.16/0.CLU2",
+    "АРКС400.AIO.1.16/0.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 40,
+     "description": "Модуль аналогового ввода-вывода 16 каналов ввода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), 0 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), гальваническая развязка - индивидуальна, CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.1.16/2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.1.16/2.CLU2",
+    "АРКС400.AIO.1.16/2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 41,
+     "description": "Модуль аналогового ввода-вывода 16 каналов ввода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), 2 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), гальваническая развязка - индивидуальна, CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.08/0.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.2.08/0.CLU2",
+    "АРКС400.AIO.2.08/0.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 53,
+     "description": "Модуль аналогового ввода-вывода 8 каналов ввода, из них: 4 группы по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 0 каналов вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.08/2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.2.08/2.CLU2",
+    "АРКС400.AIO.2.08/2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 54,
+     "description": "Модуль аналогового ввода-вывода 8 каналов ввода, из них: 4 группы по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 2 канала вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.16/0.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.2.16/0.CLU2",
+    "АРКС400.AIO.2.16/0.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 55,
+     "description": "Модуль аналогового ввода-вывода 16 каналов ввода, из них: 8 групп по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 0 каналов вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.16/2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.2.16/2.CLU2",
+    "АРКС400.AIO.2.16/2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 56,
+     "description": "Модуль аналогового ввода-вывода 16 каналов ввода, из них: 8 групп по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 2 канала вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.32/0.CLU22",
+   "raw_articles": [
+    "АРКС400.AIO.2.32/0.CLU22",
+    "АРКС400.AIO.2.32/0.CLU22`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 57,
+     "description": "Модуль аналогового ввода-вывода 32 каналов ввода, из них: 16 групп по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 0 каналов вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.32/2.CLU22",
+   "raw_articles": [
+    "АРКС400.AIO.2.32/2.CLU22",
+    "АРКС400.AIO.2.32/2.CLU22`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 58,
+     "description": "Модуль аналогового ввода-вывода 32 каналов ввода, из них: 16 групп по 2 канала ТП/мВ или 1 каналу ТСП/NTC/Rп; 2 канала вывода, с клеммной платой в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.2.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.2.CLU2",
+    "АРКС400.AIO.2.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 43,
+     "description": "Модуль аналогового ввода, 8 каналов ввода сигналов напряжения низкого уровня - мВ,термопар, сигналов термометров сопротивления, электрического сопротивления (гальваническая развязка - по 2 канала в группе), температура эксплуатации -40°С…+60°C, напряжение питания 10…30VDC, потребляемая мощность не более 2 Вт, 2xRS-485 Modbus RTU до 2 Мбит/с с индивидуальной гальванической изоляцией, в комплекте с клеммным модулем АРКС400.CLU2 (по умолчанию) для одностороннего подключения внешних цепей и установки модуля; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.3.00/6.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.3.00/6.CLU2",
+    "АРКС400.AIO.3.00/6.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 59,
+     "description": "Модуль аналогового ввода-вывода 6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В) в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.3.12/0.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.3.12/0.CLU2"
+   ],
+   "service": [
+    {
+     "row": 7,
+     "description": "12 каналов ввода и 0 каналов вывода, 4-20 мА/0-5 мА/0-10 В в любом сочетании, 0-10 В поддержан на первых 8 каналах ввода;",
+     "channels": 12,
+     "width": 174,
+     "category": "module AI"
+    },
+    {
+     "row": 10,
+     "description": "12 каналов ввода и 0 каналов вывода, 4-20 мА/0-5 мА/0-10 В в любом сочетании, 0-10 В поддержан на первых 8 каналах ввода;",
+     "channels": 0,
+     "width": 174,
+     "category": "module AI"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "АРКС400.AIO.3.12/4.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.3.12/4.CLU2",
+    "АРКС400.AIO.3.12/4.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 60,
+     "description": "Модуль аналогового ввода-вывода до 12 каналов ввода в 6 гальванически развязанных группах, в каждой: по 2 канала ТП/мВ или 1 канал ТСП/NTC/Rп; 4 канала вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.AIO.3.12/6.CLU2",
+   "raw_articles": [
+    "АРКС400.AIO.3.12/6.CLU2",
+    "АРКС400.AIO.3.12/6.CLU2`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 61,
+     "description": "Модуль аналогового ввода-вывода до 12 каналов ввода в 6 гальванически развязанных группах, в каждой: по 2 канала ТП/мВ или 1 канал ТСП/NTC/Rп; 6 каналов вывода (0…20 мА, 4…20 мА, 0…5 мА, 0…10 В), в комплекте с клеммным модулем АРКС400.CLU2; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.DIO.32.CLD",
+   "raw_articles": [
+    "АРКС400.DIO.32.CLD",
+    "АРКС400.DIO.32.CLD`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 29,
+     "description": "Модуль дискретного ввода-вывода, 32 канала ввода-вывода (4 группы по 8 каналов), в комплекте с клеммным модулем АРКС.CLD; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.DIO.64.CLD",
+   "raw_articles": [
+    "АРКС400.DIO.64.CLD",
+    "АРКС400.DIO.64.CLD`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 30,
+     "description": "Модуль дискретного ввода-вывода, 64 канала ввода-вывода (8 групп по 8 каналов), в комплекте с клеммным модулем АРКС.CLD; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.IKD",
+   "raw_articles": [
+    "АРКС400.IKD",
+    "АРКС400.IKD`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 31,
+     "description": "8 каналов ввода-вывода (1 группа по 8 каналов) с расширенным температурным диапазоном",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDI.8AC220",
+   "raw_articles": [
+    "АРКС400.KDI.8AC220",
+    "АРКС400.KDI.8AC220`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 67,
+     "description": "Клеммный модуль ввода дискретных сигналов, 8 каналов с индивидуальной гальванической развязкой, номинальное входное напряжение одного канала - 230VAC; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDI.8AC24",
+   "raw_articles": [
+    "АРКС400.KDI.8AC24",
+    "АРКС400.KDI.8AC24`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 65,
+     "description": "Клеммный модуль ввода дискретных сигналов, 8 каналов с индивидуальной гальванической развязкой, номинальное входное напряжение одного канала - 24VDC/AC; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDI.8DC220",
+   "raw_articles": [
+    "АРКС400.KDI.8DC220",
+    "АРКС400.KDI.8DC220`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 69,
+     "description": "Клеммный модуль ввода дискретных сигналов, 8 каналов с индивидуальной гальванической развязкой, номинальное входное напряжение одного канала - 220VDC; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDI.8DC24",
+   "raw_articles": [
+    "АРКС400.KDI.8DC24",
+    "АРКС400.KDI.8DC24`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 63,
+     "description": "Клеммный модуль ввода дискретных сигналов, 8 каналов с индивидуальной гальванической развязкой, 8x24VDC; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDO.8R",
+   "raw_articles": [
+    "АРКС400.KDO.8R",
+    "АРКС400.KDO.8R`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 71,
+     "description": "Клеммный модуль вывода дискретных сигналов, 8 каналов, максимальное коммутируемое напряжение - 250В; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.KDO.8SR",
+   "raw_articles": [
+    "АРКС400.KDO.8SR",
+    "АРКС400.KDO.8SR`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 73,
+     "description": "Клеммный модуль вывода, 8 каналов, максимальное коммутируемое напряжение - 42В; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.P350",
+   "raw_articles": [
+    "АРКС400.P350",
+    "АРКС400.P350`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 25,
+     "description": "Процессорный модуль; 800 МГц; SDRAM 1024 МБ; Flash 512 МБ; 2 х Ethernet IEEE 802.3 10/100 Мбит; Ethernet BASE-T (RJ-45), Ethernet T1L (APL), Ethernet T1S и RS-485; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.P410",
+   "raw_articles": [
+    "АРКС400.P410",
+    "АРКС400.P410`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 23,
+     "description": "Процессорный модуль; 800 МГц; SDRAM 1024 МБ; Flash 512 МБ; 2 х Ethernet IEEE 802.3 10/100 Мбит; 4 х RS485 и 1 х RS-485/RS-232; 32 канала дискретного ввода 24VDC (4 группы по 8 каналов); 32 канала дискретного вывода 24VDC (4 группы по 8 каналов); имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "АРКС400.PS.4/24",
+   "raw_articles": [
+    "АРКС400.PS.4/24",
+    "АРКС400.PS.4/24`"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 75,
+     "description": "Источник питания (DC/DC преобразователь) 24/24VDC, 4 выходных канала с индивидуальной гальванической развязкой и защитой от короткого замыкания; имеет влагозащитное покрытие",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "БИ-004-Б",
+   "raw_articles": [
+    "БИ-004-Б"
+   ],
+   "service": [
+    {
+     "row": 163,
+     "description": "",
+     "channels": 1,
+     "width": 23,
+     "category": "RTD"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "КА5003Ex-02",
+   "raw_articles": [
+    "КА5003Ex-02"
+   ],
+   "service": [
+    {
+     "row": 177,
+     "description": "",
+     "channels": 1,
+     "width": 18,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "КА5013Ех-10",
+   "raw_articles": [
+    "КА5013Ех-10"
+   ],
+   "service": [
+    {
+     "row": 189,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "КА5241Ex-01",
+   "raw_articles": [
+    "КА5241Ex-01"
+   ],
+   "service": [
+    {
+     "row": 201,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": ""
+    },
+    {
+     "row": 216,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "КАН-МД40",
+   "raw_articles": [
+    "КАН-МД40"
+   ],
+   "service": [
+    {
+     "row": 126,
+     "description": "",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-140-101",
+   "raw_articles": [
+    "ЛПА-140-101"
+   ],
+   "service": [
+    {
+     "row": 214,
+     "description": "",
+     "channels": 1,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-140-201",
+   "raw_articles": [
+    "ЛПА-140-201"
+   ],
+   "service": [
+    {
+     "row": 215,
+     "description": "",
+     "channels": 2,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-141-201",
+   "raw_articles": [
+    "ЛПА-141-201"
+   ],
+   "service": [
+    {
+     "row": 211,
+     "description": "",
+     "channels": 2,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-141-301",
+   "raw_articles": [
+    "ЛПА-141-301"
+   ],
+   "service": [
+    {
+     "row": 212,
+     "description": "",
+     "channels": 3,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-141-401",
+   "raw_articles": [
+    "ЛПА-141-401"
+   ],
+   "service": [
+    {
+     "row": 213,
+     "description": "",
+     "channels": 4,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-142-101",
+   "raw_articles": [
+    "ЛПА-142-101"
+   ],
+   "service": [
+    {
+     "row": 221,
+     "description": "Быстродействующие барьеры искробезопасности с универсальным конфигурируемым выходом для датчиков типа «сухой контакт» и «NAMUR».",
+     "channels": 1,
+     "width": 23,
+     "category": "FI"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-142-201",
+   "raw_articles": [
+    "ЛПА-142-201"
+   ],
+   "service": [
+    {
+     "row": 222,
+     "description": "Быстродействующие барьеры искробезопасности с универсальным конфигурируемым выходом для датчиков типа «сухой контакт» и «NAMUR».",
+     "channels": 2,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-151-111",
+   "raw_articles": [
+    "ЛПА-151-111"
+   ],
+   "service": [
+    {
+     "row": 175,
+     "description": "",
+     "channels": 1,
+     "width": 23,
+     "category": "RTD>AI"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-151-211",
+   "raw_articles": [
+    "ЛПА-151-211"
+   ],
+   "service": [
+    {
+     "row": 176,
+     "description": "",
+     "channels": 2,
+     "width": 23,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-310-100",
+   "raw_articles": [
+    "ЛПА-310-100"
+   ],
+   "service": [
+    {
+     "row": 187,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": "AI/AO"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-310-200",
+   "raw_articles": [
+    "ЛПА-310-200"
+   ],
+   "service": [
+    {
+     "row": 188,
+     "description": "",
+     "channels": 2,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-340-100",
+   "raw_articles": [
+    "ЛПА-340-100"
+   ],
+   "service": [
+    {
+     "row": 199,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": "DI/DO 24"
+    },
+    {
+     "row": 210,
+     "description": "",
+     "channels": 1,
+     "width": null,
+     "category": "NAMUR"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-340-200",
+   "raw_articles": [
+    "ЛПА-340-200"
+   ],
+   "service": [
+    {
+     "row": 200,
+     "description": "",
+     "channels": 2,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-350-110",
+   "raw_articles": [
+    "ЛПА-350-110"
+   ],
+   "service": [
+    {
+     "row": 151,
+     "description": "",
+     "channels": 1,
+     "width": 13,
+     "category": "TC"
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "ЛПА-350-220",
+   "raw_articles": [
+    "ЛПА-350-220"
+   ],
+   "service": [
+    {
+     "row": 152,
+     "description": "",
+     "channels": 2,
+     "width": 13,
+     "category": ""
+    }
+   ],
+   "pricebook": [],
+   "in_service": true,
+   "in_pricebook": false,
+   "status": "ask_customer"
+  },
+  {
+   "article": "Поверка.AIO",
+   "raw_articles": [
+    "Поверка.AIO"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 79,
+     "description": "Первичная поверка измерительных каналов, 1 канал, 1 диапазон измерений",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "СК АРКС.AIO.1",
+   "raw_articles": [
+    "СК АРКС.AIO.1"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 76,
+     "description": "Интеллектуальная СК для датчиков давления, расхода, уровня АРКС400.AIO.1",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "СК АРКС.AIO.2",
+   "raw_articles": [
+    "СК АРКС.AIO.2"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 77,
+     "description": "Интеллектуальная СК для датчиков температур АРКС400.AIO.2",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  },
+  {
+   "article": "СК АРКС.PS",
+   "raw_articles": [
+    "СК АРКС.PS"
+   ],
+   "service": [],
+   "pricebook": [
+    {
+     "row": 78,
+     "description": "СК для питания АРКС.AIO.1/2",
+     "channels": null,
+     "width": null,
+     "category": ""
+    }
+   ],
+   "in_service": false,
+   "in_pricebook": true,
+   "status": "stated"
+  }
+ ],
+ "exact_join": {
+  "shared": 36,
+  "only_service": [
+   "DRDN20-24",
+   "DS1016-10",
+   "DS1016-20",
+   "DS1016-40",
+   "EDR-150-24",
+   "FRC-10-30",
+   "G0313",
+   "GM010-ISW-24L-C01",
+   "HPW2405G",
+   "HPW2410G",
+   "HPW2420G",
+   "KR-HART-MUX8.M3",
+   "MDR-100-24",
+   "MGate 5111",
+   "MOXA NPORT 5232I",
+   "MasterPLC.1000",
+   "MasterPLC.1000.R",
+   "MasterPLC.10000",
+   "MasterPLC.10000.R",
+   "MasterPLC.2500",
+   "MasterPLC.2500.R",
+   "MasterPLC.500",
+   "MasterPLC.500.R",
+   "MasterPLC.5000",
+   "MasterPLC.5000.R",
+   "NDR-120-24",
+   "NDR-240-24",
+   "NDR-480-24",
+   "OptiPower DR-120-24-1",
+   "OptiPower DR-75-24-1",
+   "OptiPower DRP-240-24-1",
+   "TDR-960-24",
+   "TREI S240HC-0",
+   "YN-SI1300A-8FE-T2-PR",
+   "YN-SI2700A-4GX-8GP",
+   "YN-SI2700AE RM",
+   "YR2eDIODE",
+   "tDS-718 CR",
+   "АРКС400.AIO.3.12/0.CLU2",
+   "БИ-004-Б",
+   "КА5003Ex-02",
+   "КА5013Ех-10",
+   "КА5241Ex-01",
+   "КАН-МД40",
+   "ЛПА-140-101",
+   "ЛПА-140-201",
+   "ЛПА-141-201",
+   "ЛПА-141-301",
+   "ЛПА-141-401",
+   "ЛПА-142-101",
+   "ЛПА-142-201",
+   "ЛПА-151-111",
+   "ЛПА-151-211",
+   "ЛПА-310-100",
+   "ЛПА-310-200",
+   "ЛПА-340-100",
+   "ЛПА-340-200",
+   "ЛПА-350-110",
+   "ЛПА-350-220"
+  ],
+  "only_pricebook": [
+   "АРКС.СРВ.1.n",
+   "АРКС.СРВ.1.v",
+   "АРКС.СРВ.1.w/l.160k",
+   "АРКС.конфигуратор.1.160k",
+   "АРКС400.AIO.1.00/2.CLU2`",
+   "АРКС400.AIO.1.08/0.CLU2`",
+   "АРКС400.AIO.1.08/2.CLU2`",
+   "АРКС400.AIO.1.16/0.CLU2`",
+   "АРКС400.AIO.1.16/2.CLU2`",
+   "АРКС400.AIO.2.08/0.CLU2`",
+   "АРКС400.AIO.2.08/2.CLU2`",
+   "АРКС400.AIO.2.16/0.CLU2`",
+   "АРКС400.AIO.2.16/2.CLU2`",
+   "АРКС400.AIO.2.32/0.CLU22`",
+   "АРКС400.AIO.2.32/2.CLU22`",
+   "АРКС400.AIO.2.CLU2",
+   "АРКС400.AIO.2.CLU2`",
+   "АРКС400.AIO.3.00/6.CLU2`",
+   "АРКС400.AIO.3.12/4.CLU2",
+   "АРКС400.AIO.3.12/4.CLU2`",
+   "АРКС400.AIO.3.12/6.CLU2`",
+   "АРКС400.DIO.32.CLD`",
+   "АРКС400.DIO.64.CLD`",
+   "АРКС400.IKD",
+   "АРКС400.IKD`",
+   "АРКС400.KDI.8AC220`",
+   "АРКС400.KDI.8AC24`",
+   "АРКС400.KDI.8DC220`",
+   "АРКС400.KDI.8DC24`",
+   "АРКС400.KDO.8R`",
+   "АРКС400.KDO.8SR`",
+   "АРКС400.P350",
+   "АРКС400.P350`",
+   "АРКС400.P410`",
+   "АРКС400.PS.4/24`",
+   "Поверка.AIO",
+   "СК АРКС.AIO.1",
+   "СК АРКС.AIO.2",
+   "СК АРКС.PS"
+  ],
+  "described_differently": [
+   "АРКС.СРВ.1.lc.10k",
+   "АРКС.СРВ.1.lc/wc.2,5k",
+   "АРКС.СРВ.1.lc/wc.640",
+   "АРКС.СРВ.1.w/l.10k",
+   "АРКС.СРВ.1.w/l.2,5k",
+   "АРКС.СРВ.1.w/l.320k",
+   "АРКС.СРВ.1.w/l.640",
+   "АРКС.конфигуратор.1.10k",
+   "АРКС.конфигуратор.1.2,5k",
+   "АРКС.конфигуратор.1.320k",
+   "АРКС.конфигуратор.1.40k",
+   "АРКС.конфигуратор.1.640",
+   "АРКС400.AIO.1.00/2.CLU2",
+   "АРКС400.AIO.1.08/0.CLU2",
+   "АРКС400.AIO.1.08/2.CLU2",
+   "АРКС400.AIO.1.16/0.CLU2",
+   "АРКС400.AIO.1.16/2.CLU2",
+   "АРКС400.AIO.2.08/0.CLU2",
+   "АРКС400.AIO.2.08/2.CLU2",
+   "АРКС400.AIO.2.16/0.CLU2",
+   "АРКС400.AIO.2.16/2.CLU2",
+   "АРКС400.AIO.2.32/0.CLU22",
+   "АРКС400.AIO.2.32/2.CLU22",
+   "АРКС400.AIO.3.00/6.CLU2",
+   "АРКС400.AIO.3.12/6.CLU2",
+   "АРКС400.DIO.32.CLD",
+   "АРКС400.DIO.64.CLD",
+   "АРКС400.KDI.8AC220",
+   "АРКС400.KDI.8AC24",
+   "АРКС400.KDI.8DC220",
+   "АРКС400.KDI.8DC24",
+   "АРКС400.KDO.8R",
+   "АРКС400.KDO.8SR",
+   "АРКС400.PS.4/24"
+  ]
+ },
+ "normalized_join": {
+  "only_service": [
+   "DRDN20-24",
+   "DS1016-10",
+   "DS1016-20",
+   "DS1016-40",
+   "EDR-150-24",
+   "FRC-10-30",
+   "G0313",
+   "GM010-ISW-24L-C01",
+   "HPW2405G",
+   "HPW2410G",
+   "HPW2420G",
+   "KR-HART-MUX8.M3",
+   "MDR-100-24",
+   "MGate 5111",
+   "MOXA NPORT 5232I",
+   "MasterPLC.1000",
+   "MasterPLC.1000.R",
+   "MasterPLC.10000",
+   "MasterPLC.10000.R",
+   "MasterPLC.2500",
+   "MasterPLC.2500.R",
+   "MasterPLC.500",
+   "MasterPLC.500.R",
+   "MasterPLC.5000",
+   "MasterPLC.5000.R",
+   "NDR-120-24",
+   "NDR-240-24",
+   "NDR-480-24",
+   "OptiPower DR-120-24-1",
+   "OptiPower DR-75-24-1",
+   "OptiPower DRP-240-24-1",
+   "TDR-960-24",
+   "TREI S240HC-0",
+   "YN-SI1300A-8FE-T2-PR",
+   "YN-SI2700A-4GX-8GP",
+   "YN-SI2700AE RM",
+   "YR2eDIODE",
+   "tDS-718 CR",
+   "АРКС400.AIO.3.12/0.CLU2",
+   "БИ-004-Б",
+   "КА5003Ex-02",
+   "КА5013Ех-10",
+   "КА5241Ex-01",
+   "КАН-МД40",
+   "ЛПА-140-101",
+   "ЛПА-140-201",
+   "ЛПА-141-201",
+   "ЛПА-141-301",
+   "ЛПА-141-401",
+   "ЛПА-142-101",
+   "ЛПА-142-201",
+   "ЛПА-151-111",
+   "ЛПА-151-211",
+   "ЛПА-310-100",
+   "ЛПА-310-200",
+   "ЛПА-340-100",
+   "ЛПА-340-200",
+   "ЛПА-350-110",
+   "ЛПА-350-220"
+  ],
+  "only_pricebook": [
+   "АРКС.СРВ.1.n",
+   "АРКС.СРВ.1.v",
+   "АРКС.СРВ.1.w/l.160k",
+   "АРКС.конфигуратор.1.160k",
+   "АРКС400.AIO.2.CLU2",
+   "АРКС400.AIO.3.12/4.CLU2",
+   "АРКС400.IKD",
+   "АРКС400.P350",
+   "Поверка.AIO",
+   "СК АРКС.AIO.1",
+   "СК АРКС.AIO.2",
+   "СК АРКС.PS"
+  ],
+  "described_differently": [
+   "АРКС.СРВ.1.lc.10k",
+   "АРКС.СРВ.1.lc/wc.2,5k",
+   "АРКС.СРВ.1.lc/wc.640",
+   "АРКС.СРВ.1.w/l.10k",
+   "АРКС.СРВ.1.w/l.2,5k",
+   "АРКС.СРВ.1.w/l.320k",
+   "АРКС.СРВ.1.w/l.640",
+   "АРКС.конфигуратор.1.10k",
+   "АРКС.конфигуратор.1.2,5k",
+   "АРКС.конфигуратор.1.320k",
+   "АРКС.конфигуратор.1.40k",
+   "АРКС.конфигуратор.1.640",
+   "АРКС400.AIO.1.00/2.CLU2",
+   "АРКС400.AIO.1.08/0.CLU2",
+   "АРКС400.AIO.1.08/2.CLU2",
+   "АРКС400.AIO.1.16/0.CLU2",
+   "АРКС400.AIO.1.16/2.CLU2",
+   "АРКС400.AIO.2.08/0.CLU2",
+   "АРКС400.AIO.2.08/2.CLU2",
+   "АРКС400.AIO.2.16/0.CLU2",
+   "АРКС400.AIO.2.16/2.CLU2",
+   "АРКС400.AIO.2.32/0.CLU22",
+   "АРКС400.AIO.2.32/2.CLU22",
+   "АРКС400.AIO.3.00/6.CLU2",
+   "АРКС400.AIO.3.12/6.CLU2",
+   "АРКС400.DIO.32.CLD",
+   "АРКС400.DIO.64.CLD",
+   "АРКС400.KDI.8AC220",
+   "АРКС400.KDI.8AC24",
+   "АРКС400.KDI.8DC220",
+   "АРКС400.KDI.8DC24",
+   "АРКС400.KDO.8R",
+   "АРКС400.KDO.8SR",
+   "АРКС400.P410",
+   "АРКС400.PS.4/24"
+  ],
+  "backtick_articles": [
+   "АРКС400.AIO.1.00/2.CLU2`",
+   "АРКС400.AIO.1.08/0.CLU2`",
+   "АРКС400.AIO.1.08/2.CLU2`",
+   "АРКС400.AIO.1.16/0.CLU2`",
+   "АРКС400.AIO.1.16/2.CLU2`",
+   "АРКС400.AIO.2.08/0.CLU2`",
+   "АРКС400.AIO.2.08/2.CLU2`",
+   "АРКС400.AIO.2.16/0.CLU2`",
+   "АРКС400.AIO.2.16/2.CLU2`",
+   "АРКС400.AIO.2.32/0.CLU22`",
+   "АРКС400.AIO.2.32/2.CLU22`",
+   "АРКС400.AIO.2.CLU2`",
+   "АРКС400.AIO.3.00/6.CLU2`",
+   "АРКС400.AIO.3.12/4.CLU2`",
+   "АРКС400.AIO.3.12/6.CLU2`",
+   "АРКС400.DIO.32.CLD`",
+   "АРКС400.DIO.64.CLD`",
+   "АРКС400.IKD`",
+   "АРКС400.KDI.8AC220`",
+   "АРКС400.KDI.8AC24`",
+   "АРКС400.KDI.8DC220`",
+   "АРКС400.KDI.8DC24`",
+   "АРКС400.KDO.8R`",
+   "АРКС400.KDO.8SR`",
+   "АРКС400.P350`",
+   "АРКС400.P410`",
+   "АРКС400.PS.4/24`"
+  ]
+ },
+ "unresolved": [
+  "АРКС.СРВ.1.lc.10k",
+  "АРКС400.AIO.3.12/0.CLU2"
+ ],
+ "owner_decisions": {
+  "edit_rights": "PriceBook_PLC и Service правит только владелец (D6); расхождения не чинятся молча",
+  "АРКС400.AIO.3.12/0.CLU2": "будет добавлен владельцем позже; цена пока неизвестна (D6)",
+  "АРКС.СРВ.1.lc.10k": "25 000 тегов — каноническое значение по D6",
+  "АРКС.СРВ.1.w/l.320k": "320 000 — каноническое значение по D6"
+ }
+}
