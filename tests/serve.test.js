@@ -1,7 +1,16 @@
 // Локальный сервер: не падает на кривых адресах и не отдаёт служебные файлы.
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createServer, resolveFile } = require('../scripts/serve.js');
+const { createServer, resolveFile, serverAddress } = require('../scripts/serve.js');
+
+test('по умолчанию сервер слушает только этот компьютер', () => {
+  // Репозиторий содержит файлы проекта с данными заказчика: бинд на все
+  // интерфейсы должен быть осознанным выбором (HOST=0.0.0.0), а не умолчанием.
+  assert.deepEqual(serverAddress({}), { port: 8000, host: '127.0.0.1' });
+  assert.deepEqual(serverAddress({ HOST: '0.0.0.0' }).host, '0.0.0.0');
+  assert.deepEqual(serverAddress({ PORT: '9000' }), { port: 9000, host: '127.0.0.1' });
+  assert.equal(serverAddress({ PORT: 'abc' }).port, 8000, 'мусор в PORT даёт порт по умолчанию');
+});
 
 test('сервер переживает некорректные запросы и не отдаёт .git и node_modules', async (t) => {
   const server = createServer();

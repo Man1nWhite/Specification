@@ -71,10 +71,17 @@ function createServer(root = ROOT) {
   });
 }
 
+// Адрес прослушивания. По умолчанию — только этот компьютер: сервер отдаёт
+// весь репозиторий, включая файлы проекта с данными заказчика (project/*.json,
+// io-vba/Projects/*.xlsm). Для предпросмотра с другого устройства задайте
+// HOST=0.0.0.0 осознанно.
+function serverAddress(env = process.env) {
+  return { port: Number(env.PORT) || 8000, host: env.HOST || '127.0.0.1' };
+}
+
 if (require.main === module) {
-  const port = Number(process.env.PORT) || 8000;
-  const host = process.env.HOST || '0.0.0.0';
+  const { port, host } = serverAddress();
   createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
 }
 
-module.exports = { createServer, resolveFile };
+module.exports = { createServer, resolveFile, serverAddress };

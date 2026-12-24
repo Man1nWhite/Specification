@@ -22,18 +22,24 @@
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
   const RELAY_CH_DEFAULT = 8;
-  const BAR_CH_DEFAULT = 1;
   const RELAYS_PER_DIO64 = 8;
   const RELAYS_PER_DIO32 = 4;
   const DI_PER_CTRL = 4;
   const DO_PER_CTRL = 4;
-  const SWITCH_RESERVE_ALL_RAILS = true;
   const PLAN_NODE_LIMIT = 300000;
   const PLAN_SEARCH_BLOCK_LIMIT = 120;
 
   const TYP_NONE = 0, TYP_DI = 1, TYP_DO = 2, TYP_DIO32 = 32, TYP_DIO64 = 64;
   const FAM_TC = 1, FAM_AI = 2, FAM_DIO = 3;
+
+  // Константы VBA-макроса (Module1.bas), которые в JS-порте не используются, но
+  // сохранены дословно: по ним сверяют поведение с исходником при следующих
+  // этапах переноса. Исходник удалён, поэтому это последняя их запись.
+  /* eslint-disable no-unused-vars */
+  const BAR_CH_DEFAULT = 1;
+  const SWITCH_RESERVE_ALL_RAILS = true;
   const DIR_AI = 1, DIR_AI_AO = 3;
+  /* eslint-enable no-unused-vars */
 
   const DEF_ROWS = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 47, 49, 50, 51, 52, 53, 54, 55];
   const DEF_LENS_FALLBACK = [35, 164, 164, 157, 157, 157, 157, 110, 110, 100, 100, 23, 13, 23, 23, 13, 13, 13, 23];
@@ -46,12 +52,15 @@
   // (анонимизированный артикульный справочник; ключ — short name из 1!C).
   // Встроенный запас — для расчёта без загруженного файла проекта; при
   // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
-  const SERVICE_WIDTH = {
+  // Таблицы — с пустым прототипом: имя артикула приходит из поля ввода, и запись
+  // «toString»/«constructor» не должна находить функцию из Object.prototype
+  // (иначе ширина модуля становится функцией и раскладка даёт NaN).
+  const SERVICE_WIDTH = Object.assign(Object.create(null), {
     'PS.4/24': 45, 'AIO.1.16/0.CLU2': 165, 'AIO.1.16/2.CLU2': 165,
     'AIO.1.00/2.CLU2': 165, 'DIO.64.CLD': 165, 'KDI.8DC24': 120,
     'KDO.8SR': 110, 'TREI S240HC-0': 112,
-  };
-  const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
+  });
+  const SERVICE_CHANNELS = Object.assign(Object.create(null), { 'KDI.8DC24': 8, 'KDO.8SR': 8 });
 
   // Коды ошибок конфигуратора (таблица «Ошибки» README io-vba): номер в
   // окне — «код N». Тексты — короткие пояснения для интерфейса.
@@ -77,8 +86,11 @@
   // Раздел catalog общего файла проекта → карта коротких имён:
   // { width, channels } по первой годной строке Service (как VBA: первый
   // ненулевой width и channels независимо друг от друга).
+  // Карта — с пустым прототипом: имя артикула приходит из файла проекта и из
+  // поля ввода, поэтому «__proto__»/«constructor» не должны находить свойства
+  // Object.prototype и попадать в расчёт как ширина модуля.
   function catalogMap(catalogSection) {
-    const out = {};
+    const out = Object.create(null);
     if (!catalogSection || !Array.isArray(catalogSection.articles)) return out;
     for (const a of catalogSection.articles) {
       if (!a || typeof a.article !== 'string') continue;
@@ -481,11 +493,10 @@
     const freeForDio = (typ) => bundles.slice(1).filter(b =>
       !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ).length;
     const dioIdxList = mods.map((m, i) => m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0).filter(Boolean);
-    const lastDio = dioIdxList[dioIdxList.length - 1] || 0;
     for (const modIdx of dioIdxList) {
       const limit = mods[modIdx - 1].grpType === TYP_DIO64 ? RELAYS_PER_DIO64 : RELAYS_PER_DIO32;
-      let takeDI = Math.min(freeForDio(TYP_DI), limit);
-      let takeDO = Math.min(freeForDio(TYP_DO), limit - takeDI);
+      const takeDI = Math.min(freeForDio(TYP_DI), limit);
+      const takeDO = Math.min(freeForDio(TYP_DO), limit - takeDI);
       for (const [typ, qty] of [[TYP_DI, takeDI], [TYP_DO, takeDO]]) {
         let assigned = 0;
         for (let b = 1; b <= eng.bundleCount && assigned < qty; b++) {

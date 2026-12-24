@@ -354,6 +354,67 @@
               "$ref": "#/$defs/inputValue"
             }
           }
+        },
+        "io": {
+          "description": "Ввод вкладки «Раскладка IO» (лист «1»): параметры B18/D18/D19/D12 и количество по строкам 27–55. Необязателен: его нет, пока пользователь не заполнял вкладку.",
+          "type": "object",
+          "required": [
+            "railLen",
+            "railsPerCab",
+            "reserve",
+            "ctrlPair",
+            "p410",
+            "rows"
+          ],
+          "properties": {
+            "railLen": {
+              "type": "number"
+            },
+            "railsPerCab": {
+              "enum": [
+                3,
+                4,
+                6,
+                8
+              ]
+            },
+            "reserve": {
+              "type": "number"
+            },
+            "ctrlPair": {
+              "enum": [
+                "Yes",
+                "No"
+              ]
+            },
+            "p410": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "row",
+                  "name",
+                  "qty"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "qty": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

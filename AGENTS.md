@@ -19,7 +19,7 @@
 | `src/placement.js` | Движок раскладки DIN-реек IO (бывший конфигуратор VBA, `Module1.bas`): считает шкафы/рейки/позиции, ошибки несут `.code` (таблица «Ошибки» в git-истории `io-vba/README.md`). Входит в страницу — вкладка «Раскладка IO»; золотая сверка — `tests/placement-match.test.js`. |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `project-schema.test.js` — сохранение из интерфейса против `schema/project.schema.json` (включая отрицательные случаи), тем же чекером, что и `verify_roadmap.py`; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
 | `io-vba/` | Исходные документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance; не перемещать) и Python-оракул укладчика `io-vba/tools/plan-spec.py`. VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
@@ -31,15 +31,17 @@
 ```bash
 npm ci              # один раз: зависимости для тестов и сборки
 npm test            # все тесты; должны проходить перед каждым коммитом, ожидаемых падений нет
+npm run lint        # ESLint (eslint.config.js): правила корректности, не оформления
+npm run test:coverage # тесты с покрытием (встроенный node --experimental-test-coverage, без зависимостей)
 npm run build       # пересобрать index.html — обязательный шаг после любой правки src/
 npm run build:css   # после добавления/удаления Tailwind-классов
 npm run build:all   # полная пересборка: Tailwind CSS + index.html одной командой
 npm run vendor      # после смены версий react/react-dom/htm в package.json
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
-npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 0.0.0.0), порт — PORT (по умолчанию 8000)
+npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
 
-# Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
-pip install -r tkp/requirements-dev.txt pypdf==7.4.2
+# Python-части (tkp, tools): единственный список версий — tools/requirements.txt
+pip install -r tools/requirements.txt
 python3 tools/verify_all.py            # все проверки T1–T25 одной командой
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
 python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)
@@ -58,7 +60,9 @@ python3 roadmap/tools/verify_roadmap.py
 - **Одна модель — все форматы.** `buildScheme(state)` считает всю геометрию и тексты; `toSvg` (предпросмотр,
   SVG, PNG, JPG) и `toDrawio` только рисуют эту модель. Новый элемент схемы добавляйте в модель и в **оба**
   рендера; `tests/render.test.js` сверяет, что подписи в SVG и Draw.io совпадают.
-- **Трассировка основана на пользовательском `index backup.html`.** Точки выхода идут в порядке
+- **Трассировка основана на пользовательском `index backup.html`.** Файла в репозитории нет:
+  эталон — замороженные числа в `tests/backup.test.js` (не пересчитывайте их и не подгоняйте
+  под новый код) и свойства чертежа в `tests/routing.test.js`. Точки выхода идут в порядке
   положения целей, входы — в порядке подходов, слоты зазоров распределяются отдельно по уровням,
   с пересчётом после добавления целей. `layoutWithRepair` сначала строит эту геометрию, затем
   устраняет совпавшие отрезки: сдвиг конца обычной связи на половину `EXIT_STEP`, выбор порядка
@@ -81,6 +85,33 @@ python3 roadmap/tools/verify_roadmap.py
   в один шаг отмены; добавление/удаление строк, открытие и сброс проекта — всегда отдельные шаги.
   Автосохранение пропускает начальное состояние только до первого изменения пользователя
   (`touched` в истории). Не обходите `setState` прямым dispatch.
+- **Автосохранение отложено на `C.SAVE_DELAY`** (300 мс) и сбрасывается на `pagehide`,
+  `beforeunload` и `visibilitychange`: запись полного файла проекта — это ~1.6 МБ JSON плюс
+  синхронный `setItem`, на каждое нажатие клавиши это заметный тормоз. Не возвращайте запись
+  в каждом изменении состояния; `tests/app.test.js` ждёт `core.SAVE_DELAY` перед чтением
+  хранилища (`saveSettled`).
+- **Предпросмотр считается только по схеме.** `model` в `src/app.js` зависит от
+  `state.project/opItems/racks/netCabs/autoCabs`, а не от всего `state`: ввод в «Раскладке IO»
+  не должен перестраивать чертёж. `tests/app.test.js` сверяет, что узел предпросмотра не
+  перерисован при вводе рейки.
+- **Происхождение значений общего файла проекта.** Значение схемы в v2 — это `inputValue`
+  (`{value, status, source}`), так требует `schema/project.schema.json`. Правила:
+  правка поля в интерфейсе помечает путь как `USER_SOURCE` (`markEdited` в `src/app.js`);
+  производное число из `cabinets[].signal_totals` получает `status: 'derived'` и только если
+  самого поля в файле нет (`deriveCabinetCounts`/`normalizeState` в `src/core.js`); поле без
+  записи о происхождении (новая строка) при сохранении оборачивается в `USER_SOURCE`
+  (`wrapFields`). Не возвращайте «плоские» значения в разделе `scheme` и не перезаписывайте
+  значение из файла производным — это уже приводило к потере правок при перезагрузке.
+- **Происхождение хранится по индексам строк.** `del` в `src/app.js` сдвигает записи
+  (`shiftProvenance`); при добавлении/удалении/перестановке строк обновите сдвиг, иначе
+  элементы унаследуют чужой источник. Тест — «удаление строки сдвигает происхождение».
+- **Схема общего файла и `src/core.js` меняются вместе.** Новый раздел `scheme` (например, `io`)
+  добавляйте и в `schema/project.schema.json`, и в его копию `roadmap/schema/project.schema.json`
+  (байт-в-байт), используя только ключи, которые понимает `check_schema` в
+  `roadmap/tools/verify_roadmap.py` (`type`, `const`, `enum`, `required`, `properties`,
+  `additionalProperties`, `items`, `minItems`, `maxItems`, `pattern`, `$ref`).
+  `tests/project-schema.test.js` проверяет сохранение из интерфейса этим чекером; он же ловит
+  лишние ключи и недопустимые значения.
 - **Таблицы вкладок прокручиваются по горизонтали**: обёртка `overflow-x-auto` и сетки
   `min-w-[760px]` (вкладка «Шкафы автоматики» — строки фиксированной ширины). После добавления
   Tailwind-классов не забывайте `npm run build:css`.
@@ -101,24 +132,34 @@ python3 roadmap/tools/verify_roadmap.py
   `FORMAT_VERSION` и отказ `localStorage.setItem`.
 - **Количества** нормализуются через `toCount`: целые от 0 до `COUNT_MAX`. Пустое количество сигнала
   допускает `''`, чтобы не показывать число; `blocksPerRow` отдельно ограничивается `clampPerRow`.
+  Числовые поля оборудования (`countBind` в `src/app.js`) разрешают `''` во время правки и
+  зажимаются при потере фокуса: иначе стереть старое значение и набрать новое нельзя.
+- **Словари, ключами которых служит пользовательский текст** (имена артикулов, `COLORS`,
+  `catalogMap`, `SERVICE_WIDTH`/`SERVICE_CHANNELS`), создаются через
+  `Object.assign(Object.create(null), {…})`. Иначе имя `toString`/`constructor`/`__proto__`
+  находит свойство `Object.prototype`: ширина модуля становится функцией, а раскладка — NaN
+  (`tests/placement-unit.test.js`).
   Идентификаторы из файла экранируются в XML-атрибутах Draw.io, а не подставляются как готовая разметка.
 - **Доступность и переносы.** `Lbl` оборачивает поле в связанный `<label>`; поля строк таблиц получают
   `aria-label` с именем и номером элемента. Заголовки и примечания заранее переносит `wrapText` в общей
   модели; оба рендера используют одни строки. Подписи сигналов имеют белую обводку/подложку.
 - **Интерфейс** пишется на htm: `` html`<${Comp} prop=${value}>…<//>` ``. JSX не работает.
 - **Локальный сервер** запрещает выход из корня, скрытые пути и `node_modules`, в том числе через
-  символические ссылки; некорректные URL не должны завершать процесс. Проверяйте `tests/serve.test.js`.
+  символические ссылки; некорректные URL не должны завершать процесс. Слушает `127.0.0.1` по
+  умолчанию (`serverAddress`): он отдаёт весь репозиторий, включая данные заказчика, поэтому
+  `HOST=0.0.0.0` — осознанный выбор, а не умолчание. Проверяйте `tests/serve.test.js`.
 - **Без внешних ресурсов**: никаких CDN и `fetch` — `tests/repo.test.js` проверяет, что собранная страница
   не ссылается на внешние файлы и работает офлайн.
 - Тесты проверяют поведение (результат `buildScheme`, `toSvg`, `toDrawio`, свойства чертежа, работу страницы),
   а не текст исходников. Исправили ошибку — добавьте тест, который её ловит.
 - Изменили поведение или порядок работы — обновите `README.md` (для людей) и этот файл (для агентов).
 - Переносы строк — LF (`.gitattributes`).
-- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm test` на Node.js 22 и 24),
+- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm run lint && npm test` на Node.js 22 и 24),
   `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
   (`tools/* --check` + детерминизм на Python 3.11), `roadmap-gate` и `io-vba`
   (`io-vba/tools/plan-spec.py`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
-  Не скрывайте падения тестов. Полный план слияния — в `ROADMAP.md`.
+  Не скрывайте падения тестов. Журнал плана слияния и приёмки — `ROADMAP.md` (не контракт:
+  актуальное поведение описано в `README.md` и закреплено тестами).
 - **Вкладка «Раскладка IO»** — замена Excel-конфигуратора: ввод (параметры листа «1» и строки
   27–55) живёт в `state.io` (`IO_ROWS`/`normalizeIo` в `src/core.js`), расчёт — явная кнопка
   `src/placement.js`, результат гасится при правке полей. Коды ошибок — `IO_ERRORS` движка;

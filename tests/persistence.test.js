@@ -146,3 +146,64 @@ test('serializeState зажимает blocksPerRow «грязного» сост
   const once = core.parseState(core.serializeState(state));
   assert.deepEqual(core.parseState(core.serializeState(once)), once);
 });
+
+// ---------- Общий файл проекта: происхождение и производные числа ----------
+const fs = require('node:fs');
+const path = require('node:path');
+const mergedPath = path.join(__dirname, '..', 'project', 'anonymised-project.json');
+const mergedText = fs.readFileSync(mergedPath, 'utf8');
+
+test('правка количества сигнала не откатывается к Табл. А.2 при перезагрузке', () => {
+  // normalizeState раньше перезаписывал diN/doN/aiN/aoN из cabinets[].signal_totals
+  // всегда, поэтому введённое в интерфейсе число молча возвращалось к значению ТЗ.
+  const state = core.parseState(mergedText);
+  const before = state.autoCabs[0].diN;
+  assert.equal(before, 752);
+  state.autoCabs = state.autoCabs.map((c, i) => (i === 0 ? { ...c, diN: 999, doN: 111 } : c));
+  const back = core.parseState(core.serializeState(state));
+  assert.equal(back.autoCabs[0].diN, 999, 'значение из файла главнее производного');
+  assert.equal(back.autoCabs[0].doN, 111);
+  assert.equal(back.autoCabs[1].diN, state.autoCabs[1].diN, 'соседние шкафы не затронуты');
+});
+
+test('число, которого нет в схеме, выводится из cabinets[] со status derived', () => {
+  const raw = JSON.parse(mergedText);
+  delete raw.scheme.autoCabs[0].diN;
+  delete raw.scheme.autoCabs[0].doN;
+  const state = core.parseState(JSON.stringify(raw));
+  assert.equal(state.autoCabs[0].diN, 752, 'значение взято из Табл. А.2');
+  assert.equal(state.provenance['autoCabs.0.diN'].status, 'derived', 'источник — производное значение, а не «stated»');
+  assert.equal(state.provenance['autoCabs.0.diN'].source.document, 'TZ-ANON-001');
+  // Производное значение — неподвижная точка: повторное сохранение не теряет его.
+  const back = core.parseState(core.serializeState(state));
+  assert.equal(back.autoCabs[0].diN, 752);
+  assert.equal(back.provenance['autoCabs.0.diN'].status, 'derived');
+});
+
+test('поле без записи о происхождении записывается как введённое пользователем', () => {
+  // Строка, добавленная кнопкой, не имеет provenance: в общем файле проекта
+  // значение схемы обязано быть inputValue, иначе файл не проходит свою схему.
+  const state = core.parseState(mergedText);
+  state.opItems = [...state.opItems, core.newOpItem(state)];
+  const doc = JSON.parse(core.serializeState(state));
+  const added = doc.scheme.opItems[doc.scheme.opItems.length - 1];
+  assert.deepEqual(Object.keys(added).sort(), Object.keys(core.ITEM_DEFAULTS.opItems).sort());
+  assert.equal(added.name.status, 'stated');
+  assert.deepEqual(added.name.source, core.USER_SOURCE);
+  assert.equal(core.parseState(JSON.stringify(doc)).opItems.length, state.opItems.length);
+});
+
+test('правка поля в интерфейсе помечается как ввод пользователя, а не как ТЗ', () => {
+  const state = core.parseState(mergedText);
+  assert.equal(state.provenance['project.title'].source.document, 'TZ-ANON-001');
+  // Так же, как это делает интерфейс: новое значение + отметка о происхождении.
+  const edited = {
+    ...state,
+    project: { ...state.project, title: 'Новая схема' },
+    provenance: { ...state.provenance, 'project.title': { status: 'stated', source: core.USER_SOURCE } },
+  };
+  const doc = JSON.parse(core.serializeState(edited));
+  assert.equal(doc.scheme.project.title.value, 'Новая схема');
+  assert.deepEqual(doc.scheme.project.title.source, core.USER_SOURCE);
+  assert.equal(core.parseState(JSON.stringify(doc)).project.title, 'Новая схема');
+});

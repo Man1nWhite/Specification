@@ -324,6 +324,10 @@
   const FORMAT_VERSION = 2;
   const STORAGE_KEY = 'structural-scheme:project';
   const STORAGE_BACKUP_KEY = STORAGE_KEY + ':unreadable';
+  // Задержка автосохранения: полный файл проекта — около 1.6 МБ, и запись в
+  // localStorage на каждое нажатие клавиши заметно тормозит ввод. Значение живёт
+  // здесь, чтобы интерфейс и тесты ждали одну и ту же паузу.
+  const SAVE_DELAY = 300;
 
   const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
   // Обёртка происхождения: { value, status, source }. Во внутреннем состоянии
@@ -344,11 +348,21 @@
     }
   }
 
+  // Происхождение значения, введённого в интерфейсе, и запасное — для полей без
+  // записи о происхождении (например, строки, добавленной кнопкой).
+  const USER_SOURCE = { document: 'интерфейс', locator: 'правка пользователя' };
+  const DERIVED_SOURCE = { document: 'cabinets', locator: 'signal_totals' };
+  // В общем файле проекта значение схемы обязано быть inputValue ({value, status,
+  // source}) — так требует schema/project.schema.json. Поэтому поле без записи о
+  // происхождении записывается как введённое пользователем, а не «голым»: иначе
+  // добавленная в интерфейсе строка делала файл несовместимым со своей схемой.
   function wrapFields(obj, prefix, prov) {
     const out = {};
     Object.keys(obj).forEach(k => {
       const pv = prov && prov[`${prefix}.${k}`];
-      out[k] = pv ? { value: obj[k], status: pv.status, source: pv.source } : obj[k];
+      out[k] = pv
+        ? { value: obj[k], status: pv.status, source: pv.source }
+        : { value: obj[k], status: 'stated', source: USER_SOURCE };
     });
     return out;
   }
@@ -361,7 +375,11 @@
     const projectSrc = state.project || PROJECT_DEFAULTS;
     const perRow = projectSrc.blocksPerRow;
     const prov = state.provenance || null;
-    const project = wrapFields({ ...projectSrc, blocksPerRow: normalizePerRow(perRow) }, 'project', prov);
+    const flatProject = { ...projectSrc, blocksPerRow: normalizePerRow(perRow) };
+    // Обёртки inputValue нужны только общему файлу проекта (schema требует их для
+    // всех значений схемы). Обычный файл схемы остаётся плоским: иначе загрузка
+    // приняла бы обёртки за происхождение и добавила бы state.provenance.
+    const project = state.sections ? wrapFields(flatProject, 'project', prov) : flatProject;
     // Отсутствующие списки трактуем как пустые, а не падаем: состояние
     // всегда собирается normalizeState/createDefaultState, но serializeState
     // — публичный API, и частичное состояние не должно ронять сохранение.
@@ -388,8 +406,10 @@
     return JSON.stringify(out, null, 2);
   }
 
-  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ),
-  // а не из демонстрационных значений поля.
+  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ).
+  // Значение возвращается вместе со своим источником: производное число обязано
+  // получить status 'derived', а не унаследовать «stated» из таблицы ТЗ —
+  // иначе файл утверждает, что число из интерфейса взято из документа.
   function deriveCabinetCounts(raw) {
     const totals = {};
     if (!Array.isArray(raw.cabinets)) return totals;
@@ -397,10 +417,12 @@
       const kp = unwrapValue(cab && cab.kp);
       const st = cab && cab.signal_totals;
       if (!kp || !isPlainObject(st)) return;
-      if (!totals[kp]) {
-        const get = k => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : (st[k] || {}));
-        totals[kp] = { diN: get('di'), doN: get('do'), aiN: get('ai'), aoN: get('ao') };
-      }
+      if (totals[kp]) return;
+      const one = (key) => {
+        const src = st[key];
+        return { value: unwrapValue(src), source: isProvenance(src) ? src.source : null };
+      };
+      totals[kp] = { diN: one('di'), doN: one('do'), aiN: one('ai'), aoN: one('ao') };
     });
     return totals;
   }
@@ -452,14 +474,29 @@
     if (src.io !== undefined) state.io = normalizeIo(src.io);
     const seen = new Set([KVM_PANEL_ID]);
     const cabCounts = merged ? deriveCabinetCounts(raw) : {};
+    // Происхождение производных чисел (см. ниже) собирается отдельно и
+    // добавляется к provenance файла после его разбора.
+    const derivedProv = {};
     LIST_KEYS.forEach(k => {
       const list = Array.isArray(src[k]) ? src[k] : [];
       state[k] = list.filter(isPlainObject).map((item, idx) => {
-        const it = pickKnown(plain(item), ITEM_DEFAULTS[k]);
+        const srcItem = plain(item);
+        const it = pickKnown(srcItem, ITEM_DEFAULTS[k]);
+        // Производные числа из cabinets[] заполняют только те поля, которых нет
+        // в самом файле схемы. Значение из файла главнее: иначе правка количества
+        // в интерфейсе молча откатывалась бы к Табл. А.2 при каждой перезагрузке.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
           const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
           const kp = tokens.find(tok => Object.prototype.hasOwnProperty.call(cabCounts, tok));
-          if (kp) Object.assign(it, cabCounts[kp]);
+          if (kp) Object.keys(cabCounts[kp]).forEach(f => {
+            const own = srcItem[f];
+            if (own !== undefined && own !== null) return;
+            it[f] = cabCounts[kp][f].value;
+            derivedProv[`${k}.${idx}.${f}`] = {
+              status: 'derived',
+              source: cabCounts[kp][f].source || DERIVED_SOURCE,
+            };
+          });
         }
         // Пустая строка скрывает количество сигнала (signalLabel), остальные
         // числовые поля получают целое значение в допустимых пределах.
@@ -481,6 +518,9 @@
     if (merged) {
       const prov = {};
       collectProvenance(src, '', prov);
+      // Производные значения помечаются status 'derived': их источник — таблица
+      // ТЗ, но само число посчитано, а не переписано из неё.
+      Object.assign(prov, derivedProv);
       if (Object.keys(prov).length) state.provenance = prov;
       if (isPlainObject(raw.scheme)) {
         const sections = {};
@@ -1013,7 +1053,7 @@
   function pickGapNudge(pair, nudges, model, roundKeys) {
     if (pair[0].horizontal) return null;
     for (const s of pair) {
-      for (const [app, side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
+      for (const app of [s.c.sApp, s.c.tApp]) {
         if (!app.run || Math.abs(app.run.ax - s.fixed) >= 0.05) continue;
         const key = app.run.key;
         if (nudges.has(key)) continue;
@@ -1440,9 +1480,9 @@
 
   return {
     COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
-    PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY, SAVE_DELAY,
     IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
-    unwrapValue, isProvenance, projectFileName, mergedSummary,
+    unwrapValue, isProvenance, projectFileName, mergedSummary, USER_SOURCE, DERIVED_SOURCE,
     COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
     uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,
     createDefaultState, newOpItem, newRack, newNetCab, newAutoCab,

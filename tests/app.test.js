@@ -14,6 +14,10 @@ const PAGE = build({ dev: true });
 
 // Ожидание условия с опросом раз в 20 мс (темпом UI-тестов) до таймаута.
 // Возвращает true, если условие наступило; false — по истечении таймаута.
+// Автосохранение отложено на core.SAVE_DELAY (писать ~1.6 МБ на каждое нажатие
+// клавиши слишком дорого): перед чтением хранилища ждём паузу целиком.
+const saveSettled = () => new Promise(r => setTimeout(r, core.SAVE_DELAY + 60));
+
 const waitFor = async (predicate, timeoutMs = 10000) => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -96,11 +100,13 @@ test('изменения в форме сразу видны на схеме и 
   const app = await openApp();
   await app.type(app.field('Название схемы'), 'Схема котельной');
   assert.ok(app.svgTexts().includes('Схема котельной'));
+  await saveSettled();
   assert.equal(app.stored().project.title, 'Схема котельной');
 
   await app.tab('Шкафы автоматики');
   await app.click(app.button('＋ Добавить шкаф'));
   assert.ok(app.svgTexts().includes('Шкаф ША-04'));
+  await saveSettled();
   assert.equal(app.stored().autoCabs.length, 4);
   assert.deepEqual(app.errors, []);
   app.w.close();
@@ -128,8 +134,9 @@ test('отказ автосохранения виден пользовател�
   });
   assert.equal(app.$('[data-testid="storage-save-error"]'), null);
   await app.type(app.field('Название схемы'), 'Не сохранится');
+  assert.ok(await waitFor(() => app.$('[data-testid="storage-save-error"]')),
+    'баннер об отказе автосохранения показан');
   const banner = app.$('[data-testid="storage-save-error"]');
-  assert.ok(banner, 'баннер об отказе автосохранения показан');
   assert.match(banner.textContent, /Сохранить проект/);
   app.w.close();
 });
@@ -151,11 +158,13 @@ test('«Без связи» выключает верхнюю линию шка�
   assert.ok([...selects()[0].options].some(o => o.textContent === 'Без связи'), 'опция есть в списке');
 
   await app.select(selects()[0], core.UPLINK_NONE);
+  await saveSettled();
   assert.equal(app.stored().autoCabs[0].uplink, core.UPLINK_NONE);
   assert.equal(paths(), before - 1, 'линия к сетевому шкафу пропала');
   assert.equal(selects().length, 1, 'поле «Куда» скрыто: связи сверху нет');
 
   await app.select(selects()[0], 'Витая пара');
+  await saveSettled();
   assert.equal(app.stored().autoCabs[0].uplink, 'Витая пара');
   assert.equal(paths(), before, 'линия вернулась');
   assert.deepEqual(app.errors, []);
@@ -173,8 +182,10 @@ test('RS-485 между шкафами включается из интерфе�
   assert.equal(countRs(), 1);
   const select = rows()[0].querySelectorAll('select')[2];
   assert.ok(select, 'появился выбор второго шкафа');
+  await saveSettled();
   const third = app.stored().autoCabs[2].id;
   await app.select(select, third);
+  await saveSettled();
   assert.equal(app.stored().autoCabs[0].rs485Target, third);
   assert.equal(countRs(), 1);
   assert.deepEqual(app.errors, []);
@@ -191,6 +202,7 @@ test('экспорт SVG и Draw.io выдаёт корректные файлы
   assert.deepEqual(app.downloads.map(d => d.name), ['structural_scheme.svg', 'structural_scheme.drawio']);
   const svg = await app.readBlob(app.downloads[0].blob);
   assert.equal((svg.match(/xmlns=/g) || []).length, 1, 'одно объявление xmlns');
+  await saveSettled();
   assert.equal(svg, core.toSvg(core.buildScheme(core.parseState(JSON.stringify(app.stored())))));
   const drawio = await app.readBlob(app.downloads[1].blob);
   assert.match(drawio, /^<mxfile /);
@@ -302,6 +314,7 @@ test('начальное состояние не затирает нечитае
   assert.ok(app.$('[data-testid="storage-notice"]'));
   // Явное изменение поля — первая запись в хранилище.
   await app.type(app.field('Название схемы'), 'Новая схема');
+  await saveSettled();
   assert.equal(app.stored().project.title, 'Новая схема');
   app.w.close();
 });
@@ -321,6 +334,7 @@ test('без резервной копии исходный текст защи�
   assert.equal(app.w.localStorage.getItem(core.STORAGE_KEY), future, 'демо-проект не затёр хранилище');
   app.dialogs.confirm = true;
   await app.click(app.button('Начать заново'));
+  await saveSettled();
   assert.notEqual(app.w.localStorage.getItem(core.STORAGE_KEY), future, 'явный сброс перезаписывает хранилище');
   assert.equal(app.stored().project.title, core.PROJECT_DEFAULTS.title);
   assert.equal(app.$('[data-testid="storage-notice"]'), null, 'после явного действия баннер скрыт');
@@ -425,12 +439,15 @@ test('поля количеств не сохраняют отрицательн
   await app.tab('Серверная');
   let input = app.$$('input[type="number"]')[0];
   await app.type(input, '-3');
+  await saveSettled();
   assert.equal(app.stored().racks[0].servers, 0);
   await app.type(input, '2.7');
+  await saveSettled();
   assert.equal(app.stored().racks[0].servers, 2);
   await app.tab('Шкафы автоматики');
   input = app.$$('input[type="number"]')[0];
   await app.type(input, '-1');
+  await saveSettled();
   assert.equal(app.stored().autoCabs[0].ctrls, 0);
   assert.deepEqual(app.errors, []);
   app.w.close();
@@ -454,6 +471,7 @@ test('«Блоков в одном ряду» зажимается при пот
   assert.equal(input.value, '', 'пустая строка во время правки допустима');
   await blur('1');
   assert.equal(input.value, '1', 'пустое значение после фокуса становится 1');
+  await saveSettled();
   assert.equal(app.stored().project.blocksPerRow, '1', 'в браузере сохраняется зажатое значение');
   assert.deepEqual(app.errors, []);
   app.w.close();
@@ -468,12 +486,14 @@ test('цель-щит КВМ отключает «Связь» и показыв
   const byAria = suffix => [...app.$$('select')].find(s => (s.getAttribute('aria-label') || '').endsWith(suffix));
   const targetSel = () => byAria(': Куда');
   const linkSel = () => byAria(': Связь');
+  await saveSettled();
   const before = app.stored().opItems[0].link;
   const netValue = [...targetSel().options].find(o => o.value !== core.KVM_PANEL_ID).value;
   await app.select(targetSel(), core.KVM_PANEL_ID);
   assert.ok(linkSel().disabled, '«Связь» отключено при цели-щите');
   assert.equal(linkSel().value, 'KVM');
   assert.ok(linkSel().textContent.includes('KVM'), 'в отключённом поле показан KVM');
+  await saveSettled();
   assert.equal(app.stored().opItems[0].link, before, 'значение связи в проекте не изменено');
   await app.select(targetSel(), netValue);
   assert.ok(!linkSel().disabled, '«Связь» снова активно');
@@ -528,6 +548,7 @@ test('удаление строки убирает элемент из табл�
   assert.ok(app.svgTexts().includes('АРМ оператора №1'));
   await app.click(dels()[0]);
   assert.equal(dels().length, 3, 'строка убрана из таблицы');
+  await saveSettled();
   assert.equal(app.stored().opItems.length, 3, 'строка убрана из проекта');
   assert.ok(!app.svgTexts().includes('АРМ оператора №1'), 'блок ушёл со схемы');
 
@@ -535,9 +556,11 @@ test('удаление строки убирает элемент из табл�
   await app.tab('Серверная');
   assert.equal(dels().length, 2);
   await app.click(dels()[0]);
+  await saveSettled();
   assert.equal(app.stored().racks.length, 0);
   assert.equal(dels().length, 1);
   await app.click(dels()[0]);
+  await saveSettled();
   assert.equal(app.stored().netCabs.length, 0);
   assert.equal(dels().length, 0, 'все строки удалены');
 
@@ -545,6 +568,7 @@ test('удаление строки убирает элемент из табл�
   await app.tab('Шкафы автоматики');
   assert.equal(dels().length, 3);
   await app.click(dels()[1]);
+  await saveSettled();
   assert.equal(app.stored().autoCabs.length, 2);
   assert.ok(!app.svgTexts().includes('Шкаф ША-02'), 'шкаф ушёл со схемы');
   assert.deepEqual(app.errors, []);
@@ -568,6 +592,7 @@ test('«Показывать примечания» управляет поле�
   await app.click(app.field('Показывать примечания'));
   assert.equal(notesField(), null, 'поле скрыто при выключенном показе');
   assert.ok(!app.svgTexts().some(t => t.includes('Кабели проложить')), 'примечание убрано со схемы');
+  await saveSettled();
   assert.equal(app.stored().project.showNotes, false);
   await app.click(app.field('Показывать примечания'));
   assert.ok(notesField(), 'поле вернулось');
@@ -665,6 +690,7 @@ test('в текстовом поле Ctrl+Z не перехватывается 
   await flush();
   assert.equal(ev.defaultPrevented, false, 'браузеру дан ход для собственной отмены поля');
   assert.equal(app.field('Название схемы').value, 'Правка в поле', 'значение проекта не тронуто');
+  await saveSettled();
   assert.equal(storedTitle(app), 'Правка в поле', 'автосохранение не тронуто');
   app.w.close();
 });
@@ -726,6 +752,7 @@ test('пустое количество сигнала остаётся пуст
   const input = app.$$('input[type="number"]').find(el => (el.getAttribute('aria-label') || '').includes('DI: количество'));
   assert.ok(input);
   await app.type(input, '');
+  await saveSettled();
   assert.equal(app.stored().autoCabs[0].diN, '');
   assert.equal(core.parseState(JSON.stringify(app.stored())).autoCabs[0].diN, '');
   assert.ok(app.svgTexts().includes('DI'));
@@ -751,6 +778,97 @@ test('сводка общего файла проекта показывает �
   assert.ok(cabs, 'таблица структуры шкафов');
   assert.equal(cabs.tBodies[0].rows.length, 25);
   assert.ok(cabs.textContent.includes('KP-1-C1') && cabs.textContent.includes('752'));
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});
+
+
+test('количество можно стереть, а потеря фокуса зажимает пустое поле в 0', async () => {
+  // Раньше пустое поле сразу становилось нулём: стереть старое значение и
+  // набрать новое было нельзя без выделения всего текста.
+  const app = await openApp();
+  await app.tab('Серверная');
+  const input = app.$$('input[type="number"]')[0];
+  await app.type(input, '');
+  assert.equal(input.value, '', 'во время правки поле пустое');
+  input.dispatchEvent(new app.w.Event('blur', { bubbles: true }));
+  await app.type(input, '');
+  await app.type(input, '4');
+  await saveSettled();
+  assert.equal(app.stored().racks[0].servers, 4);
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});
+
+test('правка в «Раскладке IO» не перестраивает предпросмотр схемы', async () => {
+  // Предпросмотр зависит только от проекта и списков оборудования: ввод реек
+  // не должен пересобирать чертёж (на файле общего проекта это ~13 мс на ввод).
+  const app = await openApp();
+  const before = app.svg();
+  assert.ok(before, 'схема отрисована');
+  await app.tab('Раскладка IO');
+  const railLen = app.$$('input[type="number"]').find(el => (el.getAttribute('aria-label') || '') === 'Длина рейки, мм');
+  assert.ok(railLen, 'поле длины рейки');
+  await app.type(railLen, '2000');
+  assert.equal(app.svg(), before, 'узел предпросмотра не перерисован');
+  // А правка проекта по-прежнему обновляет чертёж.
+  await app.tab('Проект');
+  await app.type(app.field('Название схемы'), 'Новое название');
+  assert.ok(await waitFor(() => app.svgTexts().includes('Новое название')), 'схема обновилась');
+  assert.notEqual(app.svg(), before, 'узел предпросмотра перерисован');
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});
+
+// Загрузка общего файла проекта через поле «Открыть проект».
+async function openMerged() {
+  const app = await openApp();
+  const input = app.$('[data-testid="project-file"]');
+  const merged = fs.readFileSync(path.join(ROOT, 'project/anonymised-project.json'), 'utf8');
+  const file = new app.w.File([merged], 'merged.json', { type: 'application/json' });
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new app.w.Event('change', { bubbles: true }));
+  // В общем файле списки схемы лежат в разделе scheme, а не в корне.
+  assert.ok(await waitFor(() => {
+    const saved = app.stored();
+    return !!saved && !!saved.scheme && Array.isArray(saved.scheme.autoCabs)
+      && saved.scheme.autoCabs.length === 11;
+  }), 'файл проекта открыт');
+  return app;
+}
+
+test('правка поля общего файла помечает значение как ввод пользователя', async () => {
+  const app = await openMerged();
+  await app.type(app.field('Название схемы'), 'Схема котельной');
+  await saveSettled();
+  const doc = JSON.parse(app.w.localStorage.getItem(core.STORAGE_KEY));
+  assert.equal(doc.scheme.project.title.value, 'Схема котельной');
+  assert.deepEqual(doc.scheme.project.title.source, core.USER_SOURCE, 'источник — интерфейс, а не ТЗ');
+  assert.equal(core.parseState(JSON.stringify(doc)).project.title, 'Схема котельной');
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});
+
+test('удаление строки сдвигает происхождение, не путая источники', async () => {
+  const app = await openMerged();
+  await app.tab('Операторная');
+  // Помечаем первую строку как правку пользователя, чтобы её источник отличался
+  // от источников остальных строк файла (Табл. А.2).
+  const nameInput = () => app.$$('[aria-label$=": Название"]')[0];
+  await app.type(nameInput(), 'Правка пользователя');
+  await saveSettled();
+  const edited = JSON.parse(app.w.localStorage.getItem(core.STORAGE_KEY));
+  assert.deepEqual(edited.scheme.opItems[0].name.source, core.USER_SOURCE);
+  const second = edited.scheme.opItems[1].name.value;
+  // Удаляем первую строку: вторая становится первой и должна сохранить свой
+  // собственный источник, а не унаследовать источник удалённой.
+  await app.click(app.$$('[aria-label$=": Удалить"]')[0]);
+  await saveSettled();
+  const doc = JSON.parse(app.w.localStorage.getItem(core.STORAGE_KEY));
+  assert.equal(doc.scheme.opItems.length, edited.scheme.opItems.length - 1);
+  assert.equal(doc.scheme.opItems[0].name.value, second, 'первой стала вторая строка');
+  assert.notDeepEqual(doc.scheme.opItems[0].name.source, core.USER_SOURCE,
+    'источник удалённой строки не переехал на соседнюю');
   assert.deepEqual(app.errors, []);
   app.w.close();
 });

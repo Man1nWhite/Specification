@@ -644,6 +644,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const FORMAT_VERSION = 2;
   const STORAGE_KEY = 'structural-scheme:project';
   const STORAGE_BACKUP_KEY = STORAGE_KEY + ':unreadable';
+  // Задержка автосохранения: полный файл проекта — около 1.6 МБ, и запись в
+  // localStorage на каждое нажатие клавиши заметно тормозит ввод. Значение живёт
+  // здесь, чтобы интерфейс и тесты ждали одну и ту же паузу.
+  const SAVE_DELAY = 300;
 
   const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
   // Обёртка происхождения: { value, status, source }. Во внутреннем состоянии
@@ -664,11 +668,21 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     }
   }
 
+  // Происхождение значения, введённого в интерфейсе, и запасное — для полей без
+  // записи о происхождении (например, строки, добавленной кнопкой).
+  const USER_SOURCE = { document: 'интерфейс', locator: 'правка пользователя' };
+  const DERIVED_SOURCE = { document: 'cabinets', locator: 'signal_totals' };
+  // В общем файле проекта значение схемы обязано быть inputValue ({value, status,
+  // source}) — так требует schema/project.schema.json. Поэтому поле без записи о
+  // происхождении записывается как введённое пользователем, а не «голым»: иначе
+  // добавленная в интерфейсе строка делала файл несовместимым со своей схемой.
   function wrapFields(obj, prefix, prov) {
     const out = {};
     Object.keys(obj).forEach(k => {
       const pv = prov && prov[`${prefix}.${k}`];
-      out[k] = pv ? { value: obj[k], status: pv.status, source: pv.source } : obj[k];
+      out[k] = pv
+        ? { value: obj[k], status: pv.status, source: pv.source }
+        : { value: obj[k], status: 'stated', source: USER_SOURCE };
     });
     return out;
   }
@@ -681,7 +695,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const projectSrc = state.project || PROJECT_DEFAULTS;
     const perRow = projectSrc.blocksPerRow;
     const prov = state.provenance || null;
-    const project = wrapFields({ ...projectSrc, blocksPerRow: normalizePerRow(perRow) }, 'project', prov);
+    const flatProject = { ...projectSrc, blocksPerRow: normalizePerRow(perRow) };
+    // Обёртки inputValue нужны только общему файлу проекта (schema требует их для
+    // всех значений схемы). Обычный файл схемы остаётся плоским: иначе загрузка
+    // приняла бы обёртки за происхождение и добавила бы state.provenance.
+    const project = state.sections ? wrapFields(flatProject, 'project', prov) : flatProject;
     // Отсутствующие списки трактуем как пустые, а не падаем: состояние
     // всегда собирается normalizeState/createDefaultState, но serializeState
     // — публичный API, и частичное состояние не должно ронять сохранение.
@@ -708,8 +726,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return JSON.stringify(out, null, 2);
   }
 
-  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ),
-  // а не из демонстрационных значений поля.
+  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ).
+  // Значение возвращается вместе со своим источником: производное число обязано
+  // получить status 'derived', а не унаследовать «stated» из таблицы ТЗ —
+  // иначе файл утверждает, что число из интерфейса взято из документа.
   function deriveCabinetCounts(raw) {
     const totals = {};
     if (!Array.isArray(raw.cabinets)) return totals;
@@ -717,10 +737,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       const kp = unwrapValue(cab && cab.kp);
       const st = cab && cab.signal_totals;
       if (!kp || !isPlainObject(st)) return;
-      if (!totals[kp]) {
-        const get = k => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : (st[k] || {}));
-        totals[kp] = { diN: get('di'), doN: get('do'), aiN: get('ai'), aoN: get('ao') };
-      }
+      if (totals[kp]) return;
+      const one = (key) => {
+        const src = st[key];
+        return { value: unwrapValue(src), source: isProvenance(src) ? src.source : null };
+      };
+      totals[kp] = { diN: one('di'), doN: one('do'), aiN: one('ai'), aoN: one('ao') };
     });
     return totals;
   }
@@ -772,14 +794,29 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (src.io !== undefined) state.io = normalizeIo(src.io);
     const seen = new Set([KVM_PANEL_ID]);
     const cabCounts = merged ? deriveCabinetCounts(raw) : {};
+    // Происхождение производных чисел (см. ниже) собирается отдельно и
+    // добавляется к provenance файла после его разбора.
+    const derivedProv = {};
     LIST_KEYS.forEach(k => {
       const list = Array.isArray(src[k]) ? src[k] : [];
       state[k] = list.filter(isPlainObject).map((item, idx) => {
-        const it = pickKnown(plain(item), ITEM_DEFAULTS[k]);
+        const srcItem = plain(item);
+        const it = pickKnown(srcItem, ITEM_DEFAULTS[k]);
+        // Производные числа из cabinets[] заполняют только те поля, которых нет
+        // в самом файле схемы. Значение из файла главнее: иначе правка количества
+        // в интерфейсе молча откатывалась бы к Табл. А.2 при каждой перезагрузке.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
           const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
           const kp = tokens.find(tok => Object.prototype.hasOwnProperty.call(cabCounts, tok));
-          if (kp) Object.assign(it, cabCounts[kp]);
+          if (kp) Object.keys(cabCounts[kp]).forEach(f => {
+            const own = srcItem[f];
+            if (own !== undefined && own !== null) return;
+            it[f] = cabCounts[kp][f].value;
+            derivedProv[`${k}.${idx}.${f}`] = {
+              status: 'derived',
+              source: cabCounts[kp][f].source || DERIVED_SOURCE,
+            };
+          });
         }
         // Пустая строка скрывает количество сигнала (signalLabel), остальные
         // числовые поля получают целое значение в допустимых пределах.
@@ -801,6 +838,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (merged) {
       const prov = {};
       collectProvenance(src, '', prov);
+      // Производные значения помечаются status 'derived': их источник — таблица
+      // ТЗ, но само число посчитано, а не переписано из неё.
+      Object.assign(prov, derivedProv);
       if (Object.keys(prov).length) state.provenance = prov;
       if (isPlainObject(raw.scheme)) {
         const sections = {};
@@ -1333,7 +1373,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function pickGapNudge(pair, nudges, model, roundKeys) {
     if (pair[0].horizontal) return null;
     for (const s of pair) {
-      for (const [app, side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
+      for (const app of [s.c.sApp, s.c.tApp]) {
         if (!app.run || Math.abs(app.run.ax - s.fixed) >= 0.05) continue;
         const key = app.run.key;
         if (nudges.has(key)) continue;
@@ -1760,9 +1800,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
   return {
     COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
-    PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY, SAVE_DELAY,
     IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
-    unwrapValue, isProvenance, projectFileName, mergedSummary,
+    unwrapValue, isProvenance, projectFileName, mergedSummary, USER_SOURCE, DERIVED_SOURCE,
     COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
     uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,
     createDefaultState, newOpItem, newRack, newNetCab, newAutoCab,
@@ -1796,18 +1836,24 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
   const RELAY_CH_DEFAULT = 8;
-  const BAR_CH_DEFAULT = 1;
   const RELAYS_PER_DIO64 = 8;
   const RELAYS_PER_DIO32 = 4;
   const DI_PER_CTRL = 4;
   const DO_PER_CTRL = 4;
-  const SWITCH_RESERVE_ALL_RAILS = true;
   const PLAN_NODE_LIMIT = 300000;
   const PLAN_SEARCH_BLOCK_LIMIT = 120;
 
   const TYP_NONE = 0, TYP_DI = 1, TYP_DO = 2, TYP_DIO32 = 32, TYP_DIO64 = 64;
   const FAM_TC = 1, FAM_AI = 2, FAM_DIO = 3;
+
+  // Константы VBA-макроса (Module1.bas), которые в JS-порте не используются, но
+  // сохранены дословно: по ним сверяют поведение с исходником при следующих
+  // этапах переноса. Исходник удалён, поэтому это последняя их запись.
+  /* eslint-disable no-unused-vars */
+  const BAR_CH_DEFAULT = 1;
+  const SWITCH_RESERVE_ALL_RAILS = true;
   const DIR_AI = 1, DIR_AI_AO = 3;
+  /* eslint-enable no-unused-vars */
 
   const DEF_ROWS = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 47, 49, 50, 51, 52, 53, 54, 55];
   const DEF_LENS_FALLBACK = [35, 164, 164, 157, 157, 157, 157, 110, 110, 100, 100, 23, 13, 23, 23, 13, 13, 13, 23];
@@ -1820,12 +1866,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // (анонимизированный артикульный справочник; ключ — short name из 1!C).
   // Встроенный запас — для расчёта без загруженного файла проекта; при
   // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
-  const SERVICE_WIDTH = {
+  // Таблицы — с пустым прототипом: имя артикула приходит из поля ввода, и запись
+  // «toString»/«constructor» не должна находить функцию из Object.prototype
+  // (иначе ширина модуля становится функцией и раскладка даёт NaN).
+  const SERVICE_WIDTH = Object.assign(Object.create(null), {
     'PS.4/24': 45, 'AIO.1.16/0.CLU2': 165, 'AIO.1.16/2.CLU2': 165,
     'AIO.1.00/2.CLU2': 165, 'DIO.64.CLD': 165, 'KDI.8DC24': 120,
     'KDO.8SR': 110, 'TREI S240HC-0': 112,
-  };
-  const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
+  });
+  const SERVICE_CHANNELS = Object.assign(Object.create(null), { 'KDI.8DC24': 8, 'KDO.8SR': 8 });
 
   // Коды ошибок конфигуратора (таблица «Ошибки» README io-vba): номер в
   // окне — «код N». Тексты — короткие пояснения для интерфейса.
@@ -1851,8 +1900,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // Раздел catalog общего файла проекта → карта коротких имён:
   // { width, channels } по первой годной строке Service (как VBA: первый
   // ненулевой width и channels независимо друг от друга).
+  // Карта — с пустым прототипом: имя артикула приходит из файла проекта и из
+  // поля ввода, поэтому «__proto__»/«constructor» не должны находить свойства
+  // Object.prototype и попадать в расчёт как ширина модуля.
   function catalogMap(catalogSection) {
-    const out = {};
+    const out = Object.create(null);
     if (!catalogSection || !Array.isArray(catalogSection.articles)) return out;
     for (const a of catalogSection.articles) {
       if (!a || typeof a.article !== 'string') continue;
@@ -2255,11 +2307,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const freeForDio = (typ) => bundles.slice(1).filter(b =>
       !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ).length;
     const dioIdxList = mods.map((m, i) => m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0).filter(Boolean);
-    const lastDio = dioIdxList[dioIdxList.length - 1] || 0;
     for (const modIdx of dioIdxList) {
       const limit = mods[modIdx - 1].grpType === TYP_DIO64 ? RELAYS_PER_DIO64 : RELAYS_PER_DIO32;
-      let takeDI = Math.min(freeForDio(TYP_DI), limit);
-      let takeDO = Math.min(freeForDio(TYP_DO), limit - takeDI);
+      const takeDI = Math.min(freeForDio(TYP_DI), limit);
+      const takeDO = Math.min(freeForDio(TYP_DO), limit - takeDI);
       for (const [typ, qty] of [[TYP_DI, takeDI], [TYP_DO, takeDO]]) {
         let assigned = 0;
         for (let b = 1; b <= eng.bundleCount && assigned < qty; b++) {
@@ -2505,9 +2556,16 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const TABS = [['project', 'Проект'], ['op', 'Операторная'], ['srv', 'Серверная'], ['auto', 'Шкафы автоматики'],
     ['io', 'Раскладка IO'], ['summary', 'Сводка проекта']];
 
+  // Экранирование для строк, которые собираются в разметку вручную (см.
+  // ioLayoutSvg): сегодня там только числа и «F»/«B», но безопасность не должна
+  // зависеть от того, что движок размещения никогда не вернёт текст.
+  const escXml = s => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
   // Чертёж «1 расположение»: шкафы колонками, рейки — полосы used/capacity
   // (зона P410/коммутаторов уже вычтена из ёмкости движком). Чистая строка
-  // SVG, без DOM — опасных данных здесь нет: только числа из отчёта движка.
+  // SVG, без DOM. Значения из отчёта движка экранируются: разметка собирается
+  // конкатенацией, а не React, поэтому полагаться на их «числовость» нельзя.
   function ioLayoutSvg(out) {
     const rails = out.rails || [];
     if (!rails.length) {
@@ -2532,13 +2590,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       const cabH = CAB_TITLE + list.length * (RAIL_H + RAIL_GAP) + 6;
       parts.push(`<rect x="4" y="${y}" width="${cabW - 8}" height="${cabH}" rx="6" fill="#f9fafb" stroke="#d1d5db"/>`);
       const pos = out.items_per_cabinet && out.items_per_cabinet[String(cab)];
-      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${cab}`
+      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${escXml(cab)}`
         + (pos !== undefined ? ` · ${pos} поз.` : '') + '</text>');
       let ry = y + CAB_TITLE;
       for (const r of list) {
         const w = Math.max(2, Math.round(BAR_W * r.capacity_mm / maxCap));
         const fill = Math.max(0, Math.round(w * (r.capacity_mm ? r.used_mm / r.capacity_mm : 0)));
-        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${r.side}${r.side_index}</text>`);
+        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${escXml(r.side)}${escXml(r.side_index)}</text>`);
         parts.push(`<rect x="${barX}" y="${ry}" width="${w}" height="${RAIL_H}" rx="2" fill="#e5e7eb" stroke="#9ca3af"/>`);
         if (fill > 0) parts.push(`<rect x="${barX}" y="${ry}" width="${fill}" height="${RAIL_H}" rx="2" fill="#2563eb"/>`);
         parts.push(`<text x="${barX + w + 6}" y="${ry + 11}" font-size="11" fill="#374151">`
@@ -2576,11 +2634,40 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // пользователем (правка формы, «Открыть проект», «Начать заново»).
     // touched остаётся true и после отмены: возврат отмены к демо-проекту —
     // это явное действие пользователя, хранилище должно обновиться.
+    //
+    // Запись отложена на C.SAVE_DELAY: сериализация файла общего проекта — это
+    // ~1.6 МБ JSON и синхронный setItem, то есть заметная пауза на каждое
+    // нажатие клавиши. Уход со страницы и размонтирование сохраняют немедленно,
+    // поэтому последняя правка не теряется.
     const [saveFailed, setSaveFailed] = useState(false);
+    const saveTimer = useRef(null);
+    const savedState = useRef(state);
     useEffect(() => {
+      savedState.current = state;
       if (!hist.touched && state === boot.state) return;
-      setSaveFailed(!saveToStorage(state));
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
+        setSaveFailed(!saveToStorage(savedState.current));
+      }, C.SAVE_DELAY);
     }, [hist.touched, state, boot.state]);
+    useEffect(() => {
+      const flush = () => {
+        if (!saveTimer.current) return;
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        saveToStorage(savedState.current);
+      };
+      window.addEventListener('pagehide', flush);
+      window.addEventListener('beforeunload', flush);
+      document.addEventListener('visibilitychange', flush);
+      return () => {
+        window.removeEventListener('pagehide', flush);
+        window.removeEventListener('beforeunload', flush);
+        document.removeEventListener('visibilitychange', flush);
+        flush();
+      };
+    }, []);
 
     // Ctrl+Z / Ctrl+Shift+Z (Cmd на Mac), плюс Ctrl+Y — отмена и возврат.
     // В текстовых полях работает собственная отмена браузера, туда не вмешаемся.
@@ -2600,13 +2687,43 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    const model = useMemo(() => C.buildScheme(state), [state]);
+    // Схема зависит только от проекта и списков оборудования: ввод вкладки
+    // «Раскладка IO» не перестраивает чертёж и не перерисовывает предпросмотр
+    // (раньше на каждое нажатие клавиши уходило ~13 мс на файле общего проекта).
+    const model = useMemo(() => C.buildScheme(state),
+      [state.project, state.opItems, state.racks, state.netCabs, state.autoCabs]);
     const svg = useMemo(() => C.toSvg(model), [model]);
     const { effTarget, effNet, effAutoTarget } = C.makeResolvers(state);
 
     // ---------- Изменение состояния ----------
-    const setProject = (patch) => setState(s => ({ ...s, project: { ...s.project, ...patch } }),
-      'project:' + Object.keys(patch).sort().join('+'));
+    // Правка поля в интерфейсе меняет происхождение значения: файл общего проекта
+    // не должен приписывать введённое число или текст таблице ТЗ. Проекты без
+    // provenance (демо, v1) не трогаем — там записей о происхождении нет вовсе.
+    const markEdited = (s, paths) => {
+      if (!s.provenance || !paths.length) return s;
+      const provenance = { ...s.provenance };
+      paths.forEach(p => { provenance[p] = { status: 'stated', source: C.USER_SOURCE }; });
+      return { ...s, provenance };
+    };
+    // Происхождение хранится по индексам строк: при удалении элемента записи
+    // сдвигаются, иначе оставшиеся унаследовали бы источник удалённого.
+    const shiftProvenance = (prov, key, removed) => {
+      if (!prov) return prov;
+      const prefix = key + '.';
+      const out = {};
+      Object.keys(prov).forEach(path => {
+        const rest = path.startsWith(prefix) ? path.slice(prefix.length) : '';
+        const dot = rest.indexOf('.');
+        const idx = dot > 0 ? Number(rest.slice(0, dot)) : NaN;
+        if (!Number.isInteger(idx)) { out[path] = prov[path]; return; }
+        if (idx === removed) return;
+        out[prefix + (idx > removed ? idx - 1 : idx) + rest.slice(dot)] = prov[path];
+      });
+      return out;
+    };
+    const setProject = (patch) => setState(s => markEdited({ ...s, project: { ...s.project, ...patch } },
+      Object.keys(patch).map(k => 'project.' + k)),
+    'project:' + Object.keys(patch).sort().join('+'));
     const bindText = (field) => ({ value: project[field], onChange: e => setProject({ [field]: e.target.value }) });
     const bindCheck = (field) => ({ checked: project[field], onChange: e => setProject({ [field]: e.target.checked }) });
     // Блоков в ряду: во время правки разрешена и пустая строка (пользователь
@@ -2617,10 +2734,27 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       onBlur: e => setProject({ blocksPerRow: String(C.clampPerRow(e.target.value)) }),
     };
     const upd = (key) => (id, field, value) =>
-      setState(s => ({ ...s, [key]: s[key].map(x => x.id === id ? { ...x, [field]: value } : x) }),
-        key + ':' + id + ':' + field);
-    const del = (key) => (id) => setState(s => ({ ...s, [key]: s[key].filter(x => x.id !== id) }));
+      setState(s => {
+        const idx = s[key].findIndex(x => x.id === id);
+        const next = { ...s, [key]: s[key].map(x => x.id === id ? { ...x, [field]: value } : x) };
+        return idx < 0 ? next : markEdited(next, [`${key}.${idx}.${field}`]);
+      }, key + ':' + id + ':' + field);
+    const del = (key) => (id) => setState(s => {
+      const idx = s[key].findIndex(x => x.id === id);
+      const next = { ...s, [key]: s[key].filter(x => x.id !== id) };
+      if (idx < 0) return next;
+      next.provenance = shiftProvenance(s.provenance, key, idx);
+      return next;
+    });
     const add = (key, factory) => () => setState(s => ({ ...s, [key]: [...s[key], factory(s)] }));
+    // Числовые количества: во время правки пустая строка допустима (пользователь
+    // стирает старое значение), при потере фокуса поле зажимается так же, как
+    // «Блоков в одном ряду». Раньше пустое поле немедленно становилось нулём.
+    const countBind = (value, apply) => ({
+      value,
+      onChange: e => apply(e.target.value === '' ? '' : C.toCount(e.target.value)),
+      onBlur: e => { if (e.target.value === '') apply(0); },
+    });
     const updOp = upd('opItems'), updRack = upd('racks'), updNet = upd('netCabs'), updAuto = upd('autoCabs');
 
     // ---------- Экспорт ----------
@@ -2692,14 +2826,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       <${Sel} value=${value || ''} onChange=${onChange} aria-label=${label}>
         ${!netCabs.length && !racks.length && !(allowPanel && project.kvmPanel)
           && html`<option value="" disabled>— нет целей —</option>`}
-        ${netCabs.map((c, row) => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
-        ${racks.map((r, row) => html`<option key=${r.id} value=${r.id}>${r.name}</option>`)}
+        ${netCabs.map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
+        ${racks.map(r => html`<option key=${r.id} value=${r.id}>${r.name}</option>`)}
         ${allowPanel && project.kvmPanel && html`<option value=${C.KVM_PANEL_ID}>${project.kvmPanelName}</option>`}
       <//>`;
     const netSelect = (value, onChange, label) => html`
       <${Sel} value=${value || ''} onChange=${onChange} aria-label=${label}>
         ${!netCabs.length && html`<option value="" disabled>— нет сетевых шкафов —</option>`}
-        ${netCabs.map((c, row) => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
+        ${netCabs.map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
       <//>`;
     const autoTargetSelect = (sourceId, value, onChange, label) => {
       const others = autoCabs.filter(c => c.id !== sourceId);
@@ -2815,7 +2949,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
               ${racks.map((r, row) => html`
                 <div key=${r.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(r, row, 'Название')} value=${r.name} onChange=${e => updRack(r.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} ...${countBind(r.servers, v => updRack(r.id, 'servers', v))} /></div>
                   <div className="col-span-3">${netSelect(effNet(r.netTarget), e => updRack(r.id, 'netTarget', e.target.value), rowLabel(r, row, 'Подключение к'))}</div>
                   <div><${Chk} aria-label=${rowLabel(r, row, 'KVM')} checked=${r.kvm} title="Стойка подключается к щиту КВМ-удлинителей (вкладка «Операторная»)"
                     onChange=${e => updRack(r.id, 'kvm', e.target.checked)} /></div>
@@ -2840,9 +2974,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
               ${netCabs.map((c, row) => html`
                 <div key=${c.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updNet(c.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', C.toCount(e.target.value))} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', C.toCount(e.target.value))} /></div>
-                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} ...${countBind(c.switches, v => updNet(c.id, 'switches', v))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} ...${countBind(c.fw, v => updNet(c.id, 'fw', v))} /></div>
+                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} ...${countBind(c.cross, v => updNet(c.id, 'cross', v))} /></div>
                   <div className="col-span-2"><${Chk} aria-label=${rowLabel(c, row, 'Внешняя связь')} checked=${c.external} onChange=${e => updNet(c.id, 'external', e.target.checked)} /></div>
                   <div><${Chk} aria-label=${rowLabel(c, row, 'ИБП')} checked=${c.ups} onChange=${e => updNet(c.id, 'ups', e.target.checked)} /></div>
                   <${DelBtn} label=${rowLabel(c, row, 'Удалить')} onClick=${() => del('netCabs')(c.id)} />
@@ -2867,7 +3001,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         ${autoCabs.map((c, row) => html`
           <div key=${c.id} className="flex items-start gap-2 mb-1">
             <div className="w-40 shrink-0"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updAuto(c.id, 'name', e.target.value)} /></div>
-            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', C.toCount(e.target.value))} /></div>
+            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} ...${countBind(c.ctrls, v => updAuto(c.id, 'ctrls', v))} /></div>
             <div className="w-28 shrink-0">
               <${Sel} aria-label=${rowLabel(c, row, 'Связь сверху')} value=${c.uplink} onChange=${e => updAuto(c.id, 'uplink', e.target.value)}>${options(C.AUTO_UPLINK_OPTIONS)}<//>
             </div>
@@ -2925,7 +3059,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         try {
           if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
           const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
-          const bom = { 'АРКС400.P410': io.p410 };
+          // Ключи bom — наименования из полей ввода: с пустым прототипом запись
+          // «__proto__» остаётся обычным ключом, а не подменяет прототип.
+          const bom = Object.create(null);
+          bom['АРКС400.P410'] = io.p410;
           const seen = new Set();
           for (const r of io.rows) {
             if (!(Number(r.qty) > 0)) continue;
@@ -3057,7 +3194,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           <tbody>
             ${rows.map(([k, val]) => html`<tr key=${k} className="border-b border-gray-100">
               <td className="py-1 pr-3 text-gray-600">${k}</td>
-              <td className="py-1 font-mono">${String(val)}</td>
+              <td className="py-1 font-mono">${val === null || val === undefined ? '—' : String(val)}</td>
             </tr>`)}
           </tbody>
         </table>

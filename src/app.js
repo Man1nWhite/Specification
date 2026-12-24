@@ -116,9 +116,16 @@
   const TABS = [['project', 'Проект'], ['op', 'Операторная'], ['srv', 'Серверная'], ['auto', 'Шкафы автоматики'],
     ['io', 'Раскладка IO'], ['summary', 'Сводка проекта']];
 
+  // Экранирование для строк, которые собираются в разметку вручную (см.
+  // ioLayoutSvg): сегодня там только числа и «F»/«B», но безопасность не должна
+  // зависеть от того, что движок размещения никогда не вернёт текст.
+  const escXml = s => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
   // Чертёж «1 расположение»: шкафы колонками, рейки — полосы used/capacity
   // (зона P410/коммутаторов уже вычтена из ёмкости движком). Чистая строка
-  // SVG, без DOM — опасных данных здесь нет: только числа из отчёта движка.
+  // SVG, без DOM. Значения из отчёта движка экранируются: разметка собирается
+  // конкатенацией, а не React, поэтому полагаться на их «числовость» нельзя.
   function ioLayoutSvg(out) {
     const rails = out.rails || [];
     if (!rails.length) {
@@ -143,13 +150,13 @@
       const cabH = CAB_TITLE + list.length * (RAIL_H + RAIL_GAP) + 6;
       parts.push(`<rect x="4" y="${y}" width="${cabW - 8}" height="${cabH}" rx="6" fill="#f9fafb" stroke="#d1d5db"/>`);
       const pos = out.items_per_cabinet && out.items_per_cabinet[String(cab)];
-      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${cab}`
+      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${escXml(cab)}`
         + (pos !== undefined ? ` · ${pos} поз.` : '') + '</text>');
       let ry = y + CAB_TITLE;
       for (const r of list) {
         const w = Math.max(2, Math.round(BAR_W * r.capacity_mm / maxCap));
         const fill = Math.max(0, Math.round(w * (r.capacity_mm ? r.used_mm / r.capacity_mm : 0)));
-        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${r.side}${r.side_index}</text>`);
+        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${escXml(r.side)}${escXml(r.side_index)}</text>`);
         parts.push(`<rect x="${barX}" y="${ry}" width="${w}" height="${RAIL_H}" rx="2" fill="#e5e7eb" stroke="#9ca3af"/>`);
         if (fill > 0) parts.push(`<rect x="${barX}" y="${ry}" width="${fill}" height="${RAIL_H}" rx="2" fill="#2563eb"/>`);
         parts.push(`<text x="${barX + w + 6}" y="${ry + 11}" font-size="11" fill="#374151">`
@@ -187,11 +194,40 @@
     // пользователем (правка формы, «Открыть проект», «Начать заново»).
     // touched остаётся true и после отмены: возврат отмены к демо-проекту —
     // это явное действие пользователя, хранилище должно обновиться.
+    //
+    // Запись отложена на C.SAVE_DELAY: сериализация файла общего проекта — это
+    // ~1.6 МБ JSON и синхронный setItem, то есть заметная пауза на каждое
+    // нажатие клавиши. Уход со страницы и размонтирование сохраняют немедленно,
+    // поэтому последняя правка не теряется.
     const [saveFailed, setSaveFailed] = useState(false);
+    const saveTimer = useRef(null);
+    const savedState = useRef(state);
     useEffect(() => {
+      savedState.current = state;
       if (!hist.touched && state === boot.state) return;
-      setSaveFailed(!saveToStorage(state));
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
+        setSaveFailed(!saveToStorage(savedState.current));
+      }, C.SAVE_DELAY);
     }, [hist.touched, state, boot.state]);
+    useEffect(() => {
+      const flush = () => {
+        if (!saveTimer.current) return;
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        saveToStorage(savedState.current);
+      };
+      window.addEventListener('pagehide', flush);
+      window.addEventListener('beforeunload', flush);
+      document.addEventListener('visibilitychange', flush);
+      return () => {
+        window.removeEventListener('pagehide', flush);
+        window.removeEventListener('beforeunload', flush);
+        document.removeEventListener('visibilitychange', flush);
+        flush();
+      };
+    }, []);
 
     // Ctrl+Z / Ctrl+Shift+Z (Cmd на Mac), плюс Ctrl+Y — отмена и возврат.
     // В текстовых полях работает собственная отмена браузера, туда не вмешаемся.
@@ -211,13 +247,43 @@
       return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    const model = useMemo(() => C.buildScheme(state), [state]);
+    // Схема зависит только от проекта и списков оборудования: ввод вкладки
+    // «Раскладка IO» не перестраивает чертёж и не перерисовывает предпросмотр
+    // (раньше на каждое нажатие клавиши уходило ~13 мс на файле общего проекта).
+    const model = useMemo(() => C.buildScheme(state),
+      [state.project, state.opItems, state.racks, state.netCabs, state.autoCabs]);
     const svg = useMemo(() => C.toSvg(model), [model]);
     const { effTarget, effNet, effAutoTarget } = C.makeResolvers(state);
 
     // ---------- Изменение состояния ----------
-    const setProject = (patch) => setState(s => ({ ...s, project: { ...s.project, ...patch } }),
-      'project:' + Object.keys(patch).sort().join('+'));
+    // Правка поля в интерфейсе меняет происхождение значения: файл общего проекта
+    // не должен приписывать введённое число или текст таблице ТЗ. Проекты без
+    // provenance (демо, v1) не трогаем — там записей о происхождении нет вовсе.
+    const markEdited = (s, paths) => {
+      if (!s.provenance || !paths.length) return s;
+      const provenance = { ...s.provenance };
+      paths.forEach(p => { provenance[p] = { status: 'stated', source: C.USER_SOURCE }; });
+      return { ...s, provenance };
+    };
+    // Происхождение хранится по индексам строк: при удалении элемента записи
+    // сдвигаются, иначе оставшиеся унаследовали бы источник удалённого.
+    const shiftProvenance = (prov, key, removed) => {
+      if (!prov) return prov;
+      const prefix = key + '.';
+      const out = {};
+      Object.keys(prov).forEach(path => {
+        const rest = path.startsWith(prefix) ? path.slice(prefix.length) : '';
+        const dot = rest.indexOf('.');
+        const idx = dot > 0 ? Number(rest.slice(0, dot)) : NaN;
+        if (!Number.isInteger(idx)) { out[path] = prov[path]; return; }
+        if (idx === removed) return;
+        out[prefix + (idx > removed ? idx - 1 : idx) + rest.slice(dot)] = prov[path];
+      });
+      return out;
+    };
+    const setProject = (patch) => setState(s => markEdited({ ...s, project: { ...s.project, ...patch } },
+      Object.keys(patch).map(k => 'project.' + k)),
+    'project:' + Object.keys(patch).sort().join('+'));
     const bindText = (field) => ({ value: project[field], onChange: e => setProject({ [field]: e.target.value }) });
     const bindCheck = (field) => ({ checked: project[field], onChange: e => setProject({ [field]: e.target.checked }) });
     // Блоков в ряду: во время правки разрешена и пустая строка (пользователь
@@ -228,10 +294,27 @@
       onBlur: e => setProject({ blocksPerRow: String(C.clampPerRow(e.target.value)) }),
     };
     const upd = (key) => (id, field, value) =>
-      setState(s => ({ ...s, [key]: s[key].map(x => x.id === id ? { ...x, [field]: value } : x) }),
-        key + ':' + id + ':' + field);
-    const del = (key) => (id) => setState(s => ({ ...s, [key]: s[key].filter(x => x.id !== id) }));
+      setState(s => {
+        const idx = s[key].findIndex(x => x.id === id);
+        const next = { ...s, [key]: s[key].map(x => x.id === id ? { ...x, [field]: value } : x) };
+        return idx < 0 ? next : markEdited(next, [`${key}.${idx}.${field}`]);
+      }, key + ':' + id + ':' + field);
+    const del = (key) => (id) => setState(s => {
+      const idx = s[key].findIndex(x => x.id === id);
+      const next = { ...s, [key]: s[key].filter(x => x.id !== id) };
+      if (idx < 0) return next;
+      next.provenance = shiftProvenance(s.provenance, key, idx);
+      return next;
+    });
     const add = (key, factory) => () => setState(s => ({ ...s, [key]: [...s[key], factory(s)] }));
+    // Числовые количества: во время правки пустая строка допустима (пользователь
+    // стирает старое значение), при потере фокуса поле зажимается так же, как
+    // «Блоков в одном ряду». Раньше пустое поле немедленно становилось нулём.
+    const countBind = (value, apply) => ({
+      value,
+      onChange: e => apply(e.target.value === '' ? '' : C.toCount(e.target.value)),
+      onBlur: e => { if (e.target.value === '') apply(0); },
+    });
     const updOp = upd('opItems'), updRack = upd('racks'), updNet = upd('netCabs'), updAuto = upd('autoCabs');
 
     // ---------- Экспорт ----------
@@ -303,14 +386,14 @@
       <${Sel} value=${value || ''} onChange=${onChange} aria-label=${label}>
         ${!netCabs.length && !racks.length && !(allowPanel && project.kvmPanel)
           && html`<option value="" disabled>— нет целей —</option>`}
-        ${netCabs.map((c, row) => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
-        ${racks.map((r, row) => html`<option key=${r.id} value=${r.id}>${r.name}</option>`)}
+        ${netCabs.map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
+        ${racks.map(r => html`<option key=${r.id} value=${r.id}>${r.name}</option>`)}
         ${allowPanel && project.kvmPanel && html`<option value=${C.KVM_PANEL_ID}>${project.kvmPanelName}</option>`}
       <//>`;
     const netSelect = (value, onChange, label) => html`
       <${Sel} value=${value || ''} onChange=${onChange} aria-label=${label}>
         ${!netCabs.length && html`<option value="" disabled>— нет сетевых шкафов —</option>`}
-        ${netCabs.map((c, row) => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
+        ${netCabs.map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
       <//>`;
     const autoTargetSelect = (sourceId, value, onChange, label) => {
       const others = autoCabs.filter(c => c.id !== sourceId);
@@ -426,7 +509,7 @@
               ${racks.map((r, row) => html`
                 <div key=${r.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(r, row, 'Название')} value=${r.name} onChange=${e => updRack(r.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} ...${countBind(r.servers, v => updRack(r.id, 'servers', v))} /></div>
                   <div className="col-span-3">${netSelect(effNet(r.netTarget), e => updRack(r.id, 'netTarget', e.target.value), rowLabel(r, row, 'Подключение к'))}</div>
                   <div><${Chk} aria-label=${rowLabel(r, row, 'KVM')} checked=${r.kvm} title="Стойка подключается к щиту КВМ-удлинителей (вкладка «Операторная»)"
                     onChange=${e => updRack(r.id, 'kvm', e.target.checked)} /></div>
@@ -451,9 +534,9 @@
               ${netCabs.map((c, row) => html`
                 <div key=${c.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updNet(c.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', C.toCount(e.target.value))} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', C.toCount(e.target.value))} /></div>
-                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} ...${countBind(c.switches, v => updNet(c.id, 'switches', v))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} ...${countBind(c.fw, v => updNet(c.id, 'fw', v))} /></div>
+                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} ...${countBind(c.cross, v => updNet(c.id, 'cross', v))} /></div>
                   <div className="col-span-2"><${Chk} aria-label=${rowLabel(c, row, 'Внешняя связь')} checked=${c.external} onChange=${e => updNet(c.id, 'external', e.target.checked)} /></div>
                   <div><${Chk} aria-label=${rowLabel(c, row, 'ИБП')} checked=${c.ups} onChange=${e => updNet(c.id, 'ups', e.target.checked)} /></div>
                   <${DelBtn} label=${rowLabel(c, row, 'Удалить')} onClick=${() => del('netCabs')(c.id)} />
@@ -478,7 +561,7 @@
         ${autoCabs.map((c, row) => html`
           <div key=${c.id} className="flex items-start gap-2 mb-1">
             <div className="w-40 shrink-0"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updAuto(c.id, 'name', e.target.value)} /></div>
-            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', C.toCount(e.target.value))} /></div>
+            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} ...${countBind(c.ctrls, v => updAuto(c.id, 'ctrls', v))} /></div>
             <div className="w-28 shrink-0">
               <${Sel} aria-label=${rowLabel(c, row, 'Связь сверху')} value=${c.uplink} onChange=${e => updAuto(c.id, 'uplink', e.target.value)}>${options(C.AUTO_UPLINK_OPTIONS)}<//>
             </div>
@@ -536,7 +619,10 @@
         try {
           if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
           const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
-          const bom = { 'АРКС400.P410': io.p410 };
+          // Ключи bom — наименования из полей ввода: с пустым прототипом запись
+          // «__proto__» остаётся обычным ключом, а не подменяет прототип.
+          const bom = Object.create(null);
+          bom['АРКС400.P410'] = io.p410;
           const seen = new Set();
           for (const r of io.rows) {
             if (!(Number(r.qty) > 0)) continue;
@@ -668,7 +754,7 @@
           <tbody>
             ${rows.map(([k, val]) => html`<tr key=${k} className="border-b border-gray-100">
               <td className="py-1 pr-3 text-gray-600">${k}</td>
-              <td className="py-1 font-mono">${String(val)}</td>
+              <td className="py-1 font-mono">${val === null || val === undefined ? '—' : String(val)}</td>
             </tr>`)}
           </tbody>
         </table>

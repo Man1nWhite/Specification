@@ -45,6 +45,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm test
 
   tkp:
@@ -78,8 +79,10 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: tkp/requirements.txt
-      - run: python -m pip install -r tkp/requirements.txt pypdf==7.4.2 ruff==0.17.1
+          cache-dependency-path: |
+            tools/requirements.txt
+            tkp/requirements-dev.txt
+      - run: python -m pip install -r tools/requirements.txt
       - run: python3 tools/anonymise_tz.py --check
       - run: python3 tools/ingest_tz.py --check
       - run: python3 tools/extract_tz.py --check

@@ -11,6 +11,9 @@ const { build } = require('../scripts/build');
 const ORIGIN = 'http://scheme.test/';
 const PAGE = build({ dev: true });
 
+// Автосохранение отложено (core.SAVE_DELAY): перед чтением хранилища ждём запись.
+const saveSettled = () => new Promise(r => setTimeout(r, core.SAVE_DELAY + 60));
+
 const waitFor = async (predicate, timeoutMs = 10000) => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -125,6 +128,7 @@ test('ввод вкладки переживает перезагрузку и �
   await app.tab('Раскладка IO');
   await app.type(app.field('Длина рейки, мм'), '1500');
   await app.type(app.field('Строка 33: количество'), '2');
+  await saveSettled();
   assert.equal(app.stored().io.railLen, 1500, 'параметр в автосохранении');
   assert.ok(app.stored().io.rows.some(r => r.row === 33 && r.qty === 2), 'количество строки в автосохранении');
   // Результат гаснет при правке: старые цифры не висят рядом с новым вводом.
@@ -132,6 +136,7 @@ test('ввод вкладки переживает перезагрузку и �
   assert.ok(await waitFor(() => app.$('[data-testid="io-result"]')), 'расчёт после правок');
   await app.type(app.field('Строка 33: количество'), '3');
   assert.ok(!app.$('[data-testid="io-result"]'), 'правка гасит результат');
+  await saveSettled();
   const saved = JSON.stringify(app.stored());
   app.w.close();
   // Перезагрузка из сохранённого состояния.

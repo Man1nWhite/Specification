@@ -55,7 +55,11 @@ test('serializeState не падает без списков и проекта',
   assert.equal(out.scheme.version, 2);
   assert.deepEqual(out.scheme.opItems, []);
   assert.deepEqual(out.scheme.autoCabs, []);
-  assert.equal(out.scheme.project.title, core.PROJECT_DEFAULTS.title);
+  // Общий файл проекта хранит значения схемы как inputValue: без записи о
+  // происхождении подставляется «введено в интерфейсе», иначе файл не проходит
+  // schema/project.schema.json (additionalProperties: $ref inputValue).
+  assert.equal(out.scheme.project.title.value, core.PROJECT_DEFAULTS.title);
+  assert.deepEqual(out.scheme.project.title.source, core.USER_SOURCE);
 });
 
 test('job totals DI 3205 DO 1064 AI 2257 AO 759', () => {

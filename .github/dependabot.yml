@@ -4,8 +4,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Манифесты лежат в подкаталогах: с directory: "/" dependabot не находил
+  # requirements-файлов и не открывал ни одного pip-обновления.
   - package-ecosystem: pip
-    directory: /
+    directory: /tkp
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /tools
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
