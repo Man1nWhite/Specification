@@ -4,7 +4,7 @@
 // «плотный лист» (2 блока в ряду — много рядов и межрядных пролётов).
 // Валидность профилей проверяет tests/benchmark.test.js: дефекты чертежа и
 // адекватность замеров, но не время — результаты зависят от машины.
-const { performance } = require('node:perf_hooks');
+const { performance: perf } = require('node:perf_hooks');
 const core = require('../src/core.js');
 
 // Воспроизводимый проект из нескольких рядов: он вызывает не только подбор
@@ -42,9 +42,9 @@ function measure(state, { warmup = 30, iterations = 300 } = {}) {
   for (let i = 0; i < warmup; i++) run(i);
   const times = [];
   for (let i = 0; i < iterations; i++) {
-    const start = performance.now();
+    const start = perf.now();
     run(i);
-    times.push(performance.now() - start);
+    times.push(perf.now() - start);
   }
   times.sort((a, b) => a - b);
   const percentile = (p) => Number(times[Math.ceil(times.length * p) - 1].toFixed(2));

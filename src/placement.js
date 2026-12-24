@@ -22,18 +22,20 @@
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
   const RELAY_CH_DEFAULT = 8;
-  const BAR_CH_DEFAULT = 1;
   const RELAYS_PER_DIO64 = 8;
   const RELAYS_PER_DIO32 = 4;
   const DI_PER_CTRL = 4;
   const DO_PER_CTRL = 4;
-  const SWITCH_RESERVE_ALL_RAILS = true;
   const PLAN_NODE_LIMIT = 300000;
   const PLAN_SEARCH_BLOCK_LIMIT = 120;
+  // Защита от повреждённого BOM: результат раскладки также является выводом
+  // для пользователя, поэтому бесконечно большой вход нельзя развернуть в
+  // циклы. Запас значительно выше реального job (1 539 позиций / 25 шкафов).
+  const PLAN_ITEM_LIMIT = 10000;
+  const PLAN_CABINET_LIMIT = 1000;
 
   const TYP_NONE = 0, TYP_DI = 1, TYP_DO = 2, TYP_DIO32 = 32, TYP_DIO64 = 64;
   const FAM_TC = 1, FAM_AI = 2, FAM_DIO = 3;
-  const DIR_AI = 1, DIR_AI_AO = 3;
 
   const DEF_ROWS = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 47, 49, 50, 51, 52, 53, 54, 55];
   const DEF_LENS_FALLBACK = [35, 164, 164, 157, 157, 157, 157, 110, 110, 100, 100, 23, 13, 23, 23, 13, 13, 13, 23];
@@ -60,6 +62,7 @@
     12: 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)',
     15: 'модуль шире полезной длины рейки',
     28: 'реле не назначены ни P410, ни DIO',
+    31: 'реле, закреплённое за DIO, нельзя разместить отдельно',
     42: 'связка не влезает целиком даже в пустой шкаф',
     46: 'достигнут предел поиска укладки',
     47: 'группа не влезает целиком даже в пустой шкаф',
@@ -78,7 +81,10 @@
   // { width, channels } по первой годной строке Service (как VBA: первый
   // ненулевой width и channels независимо друг от друга).
   function catalogMap(catalogSection) {
-    const out = {};
+    // Прототип -null: артикул из чужого файла может называться «__proto__»,
+    // «constructor» или «toString» и не должен попадать в разметку или менять
+    // прототип словаря.
+    const out = Object.create(null);
     if (!catalogSection || !Array.isArray(catalogSection.articles)) return out;
     for (const a of catalogSection.articles) {
       if (!a || typeof a.article !== 'string') continue;
@@ -89,8 +95,8 @@
       let channels = out[short] ? out[short].channels : null;
       for (const s of svc) {
         if (!s || typeof s !== 'object') continue;
-        if (width == null && typeof s.width === 'number' && s.width > 0) width = s.width;
-        if (channels == null && typeof s.channels === 'number' && s.channels > 0) channels = s.channels;
+        if (width == null && typeof s.width === 'number' && Number.isFinite(s.width) && s.width > 0) width = s.width;
+        if (channels == null && typeof s.channels === 'number' && Number.isFinite(s.channels) && s.channels > 0) channels = s.channels;
         if (width != null && channels != null) break;
       }
       out[short] = { width, channels };
@@ -99,6 +105,18 @@
   }
 
   const inList = (r, list) => list.includes(r);
+  // Все словари, ключи которых могут прийти из файла проекта, читаются только
+  // как собственные свойства: «constructor»/«toString» не должны стать функциями.
+  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+  function readQuantity(value, label) {
+    if (value == null || value === '') return 0;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+      throw new Error(`placement: ${label} должно быть целым неотрицательным числом`);
+    }
+    return n;
+  }
+  const paramNumber = (value, fallback) => value == null || value === '' ? fallback : Number(value);
   const cleanName = (s, row) => {
     const p = String(s || '').indexOf('АРКС400.');
     const res = (p >= 0 ? String(s).slice(p + 'АРКС400.'.length) : String(s || '')).trim();
@@ -125,15 +143,24 @@
     DEF_ROWS.forEach((row, t) => {
       const full = params[`C${row}`];
       if (typeof full !== 'string') return;
-      const qty = Number(bom[full] || 0);
+      const qty = readQuantity(own(bom, full), `количество строки ${row}`);
       if (!qty) return;
+      if (qty > PLAN_ITEM_LIMIT - mods.length) {
+        throw new Error(`placement: превышен предел ${PLAN_ITEM_LIMIT} позиций раскладки`);
+      }
       const name = cleanName(full, row);
-      const via = cat && cat[name];
-      const len = (via && via.width) || SERVICE_WIDTH[name] || DEF_LENS_FALLBACK[t];
+      const via = cat && own(cat, name);
+      const len = (via && via.width) || own(SERVICE_WIDTH, name) || DEF_LENS_FALLBACK[t];
       const typ = typeOf(row, name);
       const ch = typ === TYP_DI || typ === TYP_DO
-        ? ((via && via.channels) || SERVICE_CHANNELS[name] || RELAY_CH_DEFAULT)
+        ? ((via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT)
         : 0;
+      if (!Number.isFinite(len) || len <= 0) {
+        throw new Error(`placement: некорректная ширина модуля ${name}`);
+      }
+      if (!Number.isFinite(ch) || ch < 0) {
+        throw new Error(`placement: некорректное число каналов модуля ${name}`);
+      }
       for (let k = 0; k < qty; k++) {
         mods.push({
           idx: mods.length + 1, name, row, len, ch,
@@ -361,6 +388,9 @@
   }
 
   function addCabinet(eng, kind) {
+    if (eng.cabCount >= PLAN_CABINET_LIMIT) {
+      throw new Error(`placement: превышен предел ${PLAN_CABINET_LIMIT} шкафов`);
+    }
     eng.cabCount++;
     const firstRail = eng.railCount + 1;
     const frontN = eng.gTwoSided ? Math.floor(eng.gRailsTotal / 2) : eng.gRailsTotal;
@@ -430,12 +460,24 @@
     if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
-    const gRailsTotal = Number(params.D18 || 8);
-    const gRailLen = Number(params.B18 || 1800);
-    const gFreeFrac = Number(params.D19 || 0);
+    const gRailsTotal = paramNumber(params.D18, 8);
+    const gRailLen = paramNumber(params.B18, 1800);
+    const gFreeFrac = paramNumber(params.D19, 0);
+    if (![3, 4, 6, 8].includes(gRailsTotal)) {
+      throw ioError(12, 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)');
+    }
+    if (!Number.isFinite(gRailLen) || gRailLen <= 0) {
+      throw ioError(10, 'B18 — ошибка ячейки или значение ≤0 (длина рейки)');
+    }
+    if (!Number.isFinite(gFreeFrac) || gFreeFrac < 0 || gFreeFrac >= 1) {
+      throw new Error('placement: D19 должен быть конечным числом от 0 до 1 (не включая 1)');
+    }
     const gTwoSided = gRailsTotal === 6 || gRailsTotal === 8;
     const gCtrlPerBlock = String(params.D12 || '').toLowerCase() === 'yes' ? 2 : 1;
-    const ctrlCount = Number(bomEntry['АРКС400.P410'] || 0);
+    const ctrlCount = readQuantity(own(bomEntry, 'АРКС400.P410'), 'количество P410');
+    if (ctrlCount > PLAN_CABINET_LIMIT * gCtrlPerBlock) {
+      throw new Error(`placement: превышен предел ${PLAN_CABINET_LIMIT} шкафов для P410`);
+    }
     const eng = {
       gRailsTotal, gRailLen, gFreeFrac, gTwoSided, gCtrlPerBlock, gCtrlRemain: ctrlCount,
       mods: buildModules(ioEntry, bomEntry, catalog), bundles: [], bundleCount: 0,
@@ -481,7 +523,6 @@
     const freeForDio = (typ) => bundles.slice(1).filter(b =>
       !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ).length;
     const dioIdxList = mods.map((m, i) => m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0).filter(Boolean);
-    const lastDio = dioIdxList[dioIdxList.length - 1] || 0;
     for (const modIdx of dioIdxList) {
       const limit = mods[modIdx - 1].grpType === TYP_DIO64 ? RELAYS_PER_DIO64 : RELAYS_PER_DIO32;
       let takeDI = Math.min(freeForDio(TYP_DI), limit);
@@ -602,6 +643,7 @@
   const api = {
     placeControllerPair, buildModules, catalogMap, ioError,
     SERVICE_WIDTH, SERVICE_CHANNELS, DEF_ROWS, IO_ERRORS,
+    PLAN_ITEM_LIMIT, PLAN_CABINET_LIMIT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.placement = api;

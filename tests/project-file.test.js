@@ -33,6 +33,37 @@ test('FORMAT_VERSION 2 migrates v1 without loss', () => {
   assert.equal(core.projectFileName(state), 'structural_scheme');
 });
 
+test('merged v1 и отсутствующая вложенная версия не теряют схему и разделы', () => {
+  for (const [title, scheme] of [
+    ['Old merged', { format: core.FORMAT, version: 1, project: { title: 'Old merged' }, autoCabs: [{ id: 'a' }] }],
+    ['No nested version', { format: core.FORMAT, project: { title: 'No nested version' }, autoCabs: [{ id: 'b' }] }],
+  ]) {
+    const state = core.normalizeState({
+      format: 'merged-asutp-project', version: 1, meta: { fileName: 'old' }, scheme,
+    });
+    assert.equal(state.project.title, title);
+    assert.equal(state.autoCabs.length, 1);
+    assert.equal(state.sections.meta.fileName, 'old');
+    const restored = core.parseState(core.serializeState(state));
+    assert.equal(restored.project.title, title);
+    assert.equal(restored.autoCabs.length, 1);
+    assert.equal(restored.sections.meta.fileName, 'old');
+  }
+});
+
+test('merged wrapper отклоняет будущие версии и неверный формат вложенной схемы', () => {
+  const scheme = { format: core.FORMAT, version: 2, project: { title: 'x' }, autoCabs: [] };
+  assert.throws(() => core.normalizeState({
+    format: 'merged-asutp-project', version: 99, scheme,
+  }), /более новом формате/);
+  assert.throws(() => core.normalizeState({
+    format: 'merged-asutp-project', version: 1, scheme: { ...scheme, format: 'other' },
+  }), /неверный формат/);
+  assert.throws(() => core.normalizeState({
+    format: 'merged-asutp-project', version: 1, scheme: { ...scheme, version: '2' },
+  }), /верси/);
+});
+
 test('KP-1 autoCab signals DI 752 DO 203 AI 208 AO 66', () => {
   const st = core.normalizeState(raw);
   const kp1 = st.autoCabs.find(c => c.id === 'AUTO-KP-1');

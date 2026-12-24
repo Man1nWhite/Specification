@@ -103,7 +103,16 @@
     if (c.rs485) s.push({ k: 'RS-485' });
     return s;
   };
-  const fileNameOf = (project) => (project.fileName || 'scheme').replace(/[^\wа-яА-ЯёЁ-]+/g, '_');
+  const fileNameOf = (project) => {
+    let name = 'scheme';
+    try {
+      const raw = project && project.fileName;
+      if (raw) name = String(raw);
+    } catch (_) { /* Необычный объект из импорта не должен ломать экспорт. */ }
+    // Пустой массив и объект с пустым toString не должны дать пустое имя
+    // файла после очистки разделителей.
+    return name.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'scheme';
+  };
 
   // ---------- Концы связей шкаф-шкаф на нижней грани ----------
   // По нижней грани шкафа равномерно стоят стрелки DI/DO/AI/AO/RS-485. Связь
@@ -251,25 +260,28 @@
       const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
       return typeof n === 'number' && Number.isFinite(n) ? n : null;
     };
-    const railLen = num(s.railLen);
-    const reserve = num(s.reserve);
+    const railLen = num(unwrapValue(s.railLen));
+    const reserve = num(unwrapValue(s.reserve));
+    const railsPerCab = Number(unwrapValue(s.railsPerCab));
+    const ctrlPair = unwrapValue(s.ctrlPair);
     const seen = new Set();
     const rows = [];
     for (const r of Array.isArray(s.rows) ? s.rows : []) {
       if (!isPlainObject(r)) continue;
-      const row = Math.floor(Number(r.row));
+      const row = Math.floor(Number(unwrapValue(r.row)));
       if (!IO_ROW_MAP.has(row) || seen.has(row)) continue;
       seen.add(row);
-      const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : IO_ROW_MAP.get(row);
-      rows.push({ row, name, qty: toCount(r.qty, 0) });
+      const rawName = unwrapValue(r.name);
+      const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : IO_ROW_MAP.get(row);
+      rows.push({ row, name, qty: toCount(unwrapValue(r.qty), 0) });
     }
     rows.sort((a, b) => a.row - b.row);
     return {
       railLen: railLen !== null && railLen > 0 ? railLen : IO_DEFAULTS.railLen,
-      railsPerCab: IO_RAILS.includes(Number(s.railsPerCab)) ? Number(s.railsPerCab) : IO_DEFAULTS.railsPerCab,
+      railsPerCab: IO_RAILS.includes(railsPerCab) ? railsPerCab : IO_DEFAULTS.railsPerCab,
       reserve: reserve !== null ? Math.min(0.9, Math.max(0, reserve)) : IO_DEFAULTS.reserve,
-      ctrlPair: s.ctrlPair === 'Yes' ? 'Yes' : 'No',
-      p410: toCount(s.p410, IO_DEFAULTS.p410),
+      ctrlPair: ctrlPair === 'Yes' ? 'Yes' : 'No',
+      p410: toCount(unwrapValue(s.p410), IO_DEFAULTS.p410),
       rows,
     };
   }
@@ -324,12 +336,19 @@
   const FORMAT_VERSION = 2;
   const STORAGE_KEY = 'structural-scheme:project';
   const STORAGE_BACKUP_KEY = STORAGE_KEY + ':unreadable';
+  // Разделы общего файла (meta, signals, cabinets, placement, tkp, …) — только
+  // для чтения в интерфейсе и занимают основную часть файла. Автосохранение
+  // пишет их отдельно и только когда они сменились, а в STORAGE_KEY держит
+  // лишь редактируемую схему: иначе каждый символ перезаписывал бы 1,6 МБ.
+  const STORAGE_SECTIONS_KEY = STORAGE_KEY + ':sections';
 
   const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
   // Обёртка происхождения: { value, status, source }. Во внутреннем состоянии
   // хранятся «голые» значения, а provenance — отдельной картой по путям,
   // чтобы buildScheme/app.js не менялись и v1-проекты работали как раньше.
-  const unwrapValue = v => (isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v) ? v.value : v;
+  function unwrapValue(v) {
+    return (isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v) ? v.value : v;
+  }
   const isProvenance = v => isPlainObject(v) && 'status' in v && 'source' in v && 'value' in v;
 
   function collectProvenance(src, prefix, out) {
@@ -347,13 +366,16 @@
   function wrapFields(obj, prefix, prov) {
     const out = {};
     Object.keys(obj).forEach(k => {
-      const pv = prov && prov[`${prefix}.${k}`];
+      const path = `${prefix}.${k}`;
+      const pv = prov && Object.prototype.hasOwnProperty.call(prov, path) ? prov[path] : null;
       out[k] = pv ? { value: obj[k], status: pv.status, source: pv.source } : obj[k];
     });
     return out;
   }
 
-  function serializeState(state) {
+  // Объект схемы — редактируемая часть файла: проект, io и списки. Входит и в
+  // полный файл ({ ...sections, scheme }), и в автосохранение.
+  function schemeObject(state) {
     // blocksPerRow записывается зажатым: даже если поле ввода отредактировано
     // в мусор, файл не получит недопустимое значение (лист не растянется,
     // PNG не выйдет за пределы canvas). Формат задаёт normalizePerRow —
@@ -372,26 +394,38 @@
     // файл проекта без io восстанавливается байт-в-байт (приёмка E.6),
     // значения подставляет интерфейс при отсутствии.
     const io = state.io === undefined || state.io === null ? null : normalizeIo(state.io);
+    const out = { format: FORMAT, version: FORMAT_VERSION, project };
+    if (io) {
+      if (prov) {
+        out.io = wrapFields(io, 'io', prov);
+        out.io.rows = io.rows.map((row, i) => wrapFields(row, `io.rows.${i}`, prov));
+      } else {
+        out.io = io;
+      }
+    }
+    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
+    return out;
+  }
+
+  function serializeState(state) {
+    const scheme = schemeObject(state);
     if (state.sections) {
       // Полный общий файл проекта: разделы (meta, signals, cabinets, placement,
       // specification, tkp, …) сохраняются дословно вместе с source/status.
-      const scheme = { format: FORMAT, version: FORMAT_VERSION, project };
-      if (io) scheme.io = io;
-      LIST_KEYS.forEach(k => {
-        scheme[k] = list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov));
-      });
       return JSON.stringify({ ...state.sections, scheme }, null, 2);
     }
-    const out = { format: FORMAT, version: FORMAT_VERSION, project };
-    if (io) out.io = io;
-    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
-    return JSON.stringify(out, null, 2);
+    return JSON.stringify(scheme, null, 2);
+  }
+
+  // Только схема, без разделов: её пишет автосохранение на каждый символ.
+  function serializeScheme(state) {
+    return JSON.stringify(schemeObject(state), null, 2);
   }
 
   // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ),
   // а не из демонстрационных значений поля.
   function deriveCabinetCounts(raw) {
-    const totals = {};
+    const totals = Object.create(null);
     if (!Array.isArray(raw.cabinets)) return totals;
     raw.cabinets.forEach(cab => {
       const kp = unwrapValue(cab && cab.kp);
@@ -425,22 +459,37 @@
     return out;
   }
 
+  const readVersion = (value, fallback = 1) => {
+    const v = value == null || value === '' ? fallback : value;
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      throw new Error('Файл содержит недопустимую версию проекта.');
+    }
+    return v;
+  };
+
   function normalizeState(raw) {
     if (!isPlainObject(raw)) throw new Error('Файл не содержит проект структурной схемы.');
     const isMergedFile = raw.format === 'merged-asutp-project' && isPlainObject(raw.scheme);
     if (raw.format !== undefined && raw.format !== FORMAT && !isMergedFile) {
       throw new Error('Файл не является проектом структурной схемы.');
     }
-    const rawVersion = isMergedFile && typeof raw.scheme.version === 'number' ? raw.scheme.version : raw.version;
-    const version = typeof rawVersion === 'number' ? rawVersion : 1;
+    if (isMergedFile && raw.scheme.format != null && raw.scheme.format !== FORMAT) {
+      throw new Error('Вложенная схема имеет неверный формат.');
+    }
+    // В merged-файле версия обёртки и версия вложенной схемы могут отличаться.
+    // Проверяем обе, но данные всегда читаем из scheme: иначе старый merged-v1
+    // или файл без version превращается в пустой проект с значениями по умолчанию.
+    const outerVersion = isMergedFile ? readVersion(raw.version) : null;
+    const nestedVersion = isMergedFile ? readVersion(raw.scheme.version, outerVersion) : null;
+    const version = isMergedFile ? Math.max(outerVersion, nestedVersion) : readVersion(raw.version);
     if (version > FORMAT_VERSION) {
       throw new Error('Проект сохранён в более новом формате, обновите приложение.');
     }
-    const merged = version >= 2;
-    const src = merged && isPlainObject(raw.scheme) ? raw.scheme : raw;
+    const merged = isMergedFile || version >= 2;
+    const src = isMergedFile ? raw.scheme : raw;
     const plain = obj => {
       if (!isPlainObject(obj)) return obj;
-      const out = {};
+      const out = Object.create(null);
       Object.keys(obj).forEach(k => { out[k] = unwrapValue(obj[k]); });
       return out;
     };
@@ -455,17 +504,27 @@
     LIST_KEYS.forEach(k => {
       const list = Array.isArray(src[k]) ? src[k] : [];
       state[k] = list.filter(isPlainObject).map((item, idx) => {
-        const it = pickKnown(plain(item), ITEM_DEFAULTS[k]);
+        const rawItem = plain(item);
+        const it = pickKnown(rawItem, ITEM_DEFAULTS[k]);
+        // Табл. А.2 — источник только для отсутствующих количеств. Значение,
+        // уже записанное в scheme (в том числе правка пользователя), не
+        // перетираем: иначе оно молча откатывалось бы при каждом открытии.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
           const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
           const kp = tokens.find(tok => Object.prototype.hasOwnProperty.call(cabCounts, tok));
-          if (kp) Object.assign(it, cabCounts[kp]);
+          if (kp) {
+            const cab = cabCounts[kp];
+            ['diN', 'doN', 'aiN', 'aoN'].forEach(f => {
+              if (rawItem[f] === undefined) it[f] = cab[f];
+            });
+          }
         }
-        // Пустая строка скрывает количество сигнала (signalLabel), остальные
-        // числовые поля получают целое значение в допустимых пределах.
+        // Пустая строка — законное значение числового поля (пользователь может
+        // очистить его в интерфейсе); схему оно не ломает, а в файле остаётся
+        // пустым. Остальные числа приводятся к целому в допустимых пределах.
         Object.keys(ITEM_DEFAULTS[k]).forEach(f => {
           const d = ITEM_DEFAULTS[k][f];
-          if (typeof d === 'number' && !(k === 'autoCabs' && ['diN', 'doN', 'aiN', 'aoN'].includes(f) && it[f] === '')) {
+          if (typeof d === 'number' && it[f] !== '') {
             it[f] = toCount(it[f], d);
           }
         });
@@ -479,11 +538,11 @@
       });
     });
     if (merged) {
-      const prov = {};
+      const prov = Object.create(null);
       collectProvenance(src, '', prov);
       if (Object.keys(prov).length) state.provenance = prov;
       if (isPlainObject(raw.scheme)) {
-        const sections = {};
+        const sections = Object.create(null);
         Object.keys(raw).forEach(k => {
           if (k !== 'scheme') sections[k] = raw[k];
         });
@@ -494,7 +553,9 @@
   }
 
   function mergedSummary(state) {
-    const sum = key => state.autoCabs.reduce((a, c) => a + c[key], 0);
+    // Пустое количество — не строка для конкатенации: оно не даёт вклад в
+    // сводку, а числовые значения из поля ввода суммируются как числа.
+    const sum = key => state.autoCabs.reduce((a, c) => a + toCount(c && c[key], 0), 0);
     return {
       autoCabs: state.autoCabs.length,
       racks: state.racks.length,
@@ -513,12 +574,12 @@
   function projectFileName(state) {
     const v = state.sections && state.sections.meta && state.sections.meta.fileName;
     const name = unwrapValue(v) || (state.project && state.project.fileName);
-    return fileNameOf({ fileName: name == null || name === '' ? 'structural_scheme' : String(name) });
+    return fileNameOf({ fileName: name == null || name === '' ? 'structural_scheme' : name });
   }
 
   function parseState(text) {
     let raw;
-    try { raw = JSON.parse(text); } catch (e) { throw new Error('Файл повреждён или не является JSON.'); }
+    try { raw = JSON.parse(text); } catch (e) { throw new Error('Файл повреждён или не является JSON.', { cause: e }); }
     return normalizeState(raw);
   }
 
@@ -1013,7 +1074,7 @@
   function pickGapNudge(pair, nudges, model, roundKeys) {
     if (pair[0].horizontal) return null;
     for (const s of pair) {
-      for (const [app, side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
+      for (const [app, _side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
         if (!app.run || Math.abs(app.run.ax - s.fixed) >= 0.05) continue;
         const key = app.run.key;
         if (nudges.has(key)) continue;
@@ -1170,21 +1231,21 @@
     if (b.kind === 'item') return [it.type];
     if (b.kind === 'panel') return ['KVM-удлинители', `Стоек подключено: ${state.racks.filter(r => r.kvm).length}`];
     if (b.kind === 'rack') {
-      const l = [`Серверов: ${it.servers}`];
+      const l = [`Серверов: ${toCount(it.servers, 0)}`];
       if (it.ntp) l.push('Сервер NTP');
       if (it.kvm) l.push('KVM');
       if (it.ups) l.push('ИБП RACK');
       return l;
     }
     if (b.kind === 'net') {
-      const l = [`Коммутаторов: ${it.switches}`];
+      const l = [`Коммутаторов: ${toCount(it.switches, 0)}`];
       if (it.fw > 0) l.push(`Межсетевых экранов: ${it.fw}`);
       if (it.cross > 0) l.push(`Опт. кроссов: ${it.cross}`);
       if (it.external) l.push('Внешняя связь');
       if (it.ups) l.push('ИБП RACK');
       return l;
     }
-    return [`Контроллеров: ${it.ctrls}`];
+    return [`Контроллеров: ${toCount(it.ctrls, 0)}`];
   }
 
   // ============================================================
@@ -1441,12 +1502,13 @@
   return {
     COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
     PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    STORAGE_SECTIONS_KEY,
     IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
     unwrapValue, isProvenance, projectFileName, mergedSummary,
     COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
     uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,
     createDefaultState, newOpItem, newRack, newNetCab, newAutoCab,
-    serializeState, normalizeState, parseState, makeResolvers,
+    serializeState, serializeScheme, normalizeState, parseState, makeResolvers,
     cabLinkX, buildScheme, toSvg, toDrawio,
   };
 });

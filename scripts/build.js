@@ -52,7 +52,7 @@ function build({ dev = false } = {}) {
       // Ошибка экранирования или синтаксиса видна сразу при сборке, а не в
       // браузере: vm.Script проверяет тот самый текст, что попадёт в файл.
       try { new vm.Script(code, { filename: src }); }
-      catch (e) { throw new Error(`Встроенный скрипт ${src} не компилируется: ${e.message}`); }
+      catch (e) { throw new Error(`Встроенный скрипт ${src} не компилируется: ${e.message}`, { cause: e }); }
       return `  <script>\n${code}\n  </script>\n`;
     });
 
