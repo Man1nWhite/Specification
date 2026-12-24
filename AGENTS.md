@@ -16,10 +16,15 @@
 | `src/shell.html` | Каркас страницы: подключает стили и скрипты, больше ничего. Источник для сборки. |
 | `src/core.js` | Вся логика без DOM: модель проекта, раскладка и трассировка, `toSvg`, `toDrawio`, сохранение/загрузка. |
 | `src/app.js` | Интерфейс на React 18 + [htm](https://github.com/developit/htm) (шаблонные строки вместо JSX, Babel не нужен). |
+| `src/placement.js` | Порт планировщика DIN-реек IO (`Module1.bas`) на чистом JS: только для тестов (`tests/placement-*.test.js`), в `index.html` не попадает. |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js`; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
+| `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
+| `io-vba/` | VBA-конфигуратор АРКС400: `Module1.bas` (Windows-1251 + CRLF), Python-зеркала и проверки в `io-vba/tools/`, хук в `io-vba/.githooks/` (`core.hooksPath io-vba/.githooks`). Свои `README.md`, `AGENTS.md`. |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T25) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
+| `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
 ## Команды
 
@@ -32,6 +37,13 @@ npm run build:all   # полная пересборка: Tailwind CSS + index.ht
 npm run vendor      # после смены версий react/react-dom/htm в package.json
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 0.0.0.0), порт — PORT (по умолчанию 8000)
+
+# Python-части (tkp, tools, io-vba): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
+pip install -r tkp/requirements-dev.txt pypdf==7.4.2
+python3 tools/verify_all.py            # все проверки T1–T25 одной командой
+PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
+python3 io-vba/tools/check-all.py      # проверки IO-VBA (те же шаги, что джоб io-vba)
+python3 roadmap/tools/verify_roadmap.py
 ```
 
 ## Правила
@@ -102,20 +114,26 @@ npm start           # сервер на http://localhost:8000/; адрес — H
   а не текст исходников. Исправили ошибку — добавьте тест, который её ловит.
 - Изменили поведение или порядок работы — обновите `README.md` (для людей) и этот файл (для агентов).
 - Переносы строк — LF (`.gitattributes`).
-- CI (`.github/workflows/merged-ci.yml`, джобы `node` и `audit`) запускает `npm ci && npm test` на Node.js 22 и 24 и отдельную задачу `npm audit` для каждого PR; полный план слияния и остальные гейты — в `ROADMAP.md`.
-  Поддерживается Node.js 22+; обе версии CI должны быть зелёными. Не скрывайте падения тестов.
+- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm test` на Node.js 22 и 24),
+  `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
+  (`tools/* --check` + детерминизм на Python 3.11), `roadmap-gate` и `io-vba`
+  (`io-vba/tools/*`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
+  Не скрывайте падения тестов. Полный план слияния — в `ROADMAP.md`.
 
 ## npm audit
 
 Все зависимости — `devDependencies`; в `index.html` попадает только `vendor/`. Проверяйте аудит целиком:
 `npm audit --omit=dev` здесь не проверяет цепочку сборки, а `|| true` скрывает любой результат.
-Для `postcss-selector-parser` используется совместимое исправление 6.1.5 через `overrides`; принимайте
+Для `postcss-selector-parser` используется совместимое исправление 6.1.6 через `overrides`; принимайте
 изменения этой цепочки только после побайтового сравнения `src/styles.css` до и после `npm run build:css`.
+Для `parse5` закреплена 8.1.1 через `overrides` (GHSA-wp8c-jm64-5g84): jsdom 26 остаётся,
+потому что jsdom 27 меняет CSS-парсер (`@acemir/cssom`) и не разбирает пустые значения
+CSS-переменных Tailwind; с `parse5` 8.1.1 полный набор Node-тестов проходит.
 Предупреждение braces GHSA-vfj7-8cjw-p6xm отозвано 23.10.2026. Предупреждение
 GHSA-37g9-w4hg-h9qr про `ws` (8.0.0–8.22.2, транзитивная тестовая зависимость jsdom) закрыто
 03.12.2026 обычным `npm audit fix` без `--force`: ws 8.22.0 → 8.23.1 укладывается в диапазон
 `^8.18.0` самого jsdom, а `index.html` и `src/styles.css` не изменились ни байтом.
-На 03.12.2026 аудит чистый.
+На 23.12.2026 аудит чистый.
 Не делайте `npm audit fix --force` и не переходите на Tailwind 4 ради аудита: `@tailwindcss/cli` 4.3.3
 тоже зависит от `@parcel/watcher` 2.5.1 и braces. React 18 и его UMD-сборки — часть архитектуры;
 переход на React 19 требует отдельного решения об изменении сборки, а не простого обновления версии.

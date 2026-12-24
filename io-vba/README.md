@@ -1,6 +1,6 @@
 # IO-Distribution — конфигуратор раскладки модулей АРКС400 (VBA)
 
-[![VBA lint](https://github.com/Man1nWhite/IO-Distribution/actions/workflows/vba-lint.yml/badge.svg)](https://github.com/Man1nWhite/IO-Distribution/actions/workflows/vba-lint.yml)
+[![merged CI](https://github.com/Man1nWhite/Specification/actions/workflows/merged-ci.yml/badge.svg)](https://github.com/Man1nWhite/Specification/actions/workflows/merged-ci.yml)
 
 `Module1.bas` (Windows-1251 + CRLF) читает лист «1» (данные) и
 «Service» (справочник), раскладывает железо шкафов АРКС400 (P410, DIO64/DIO32,
@@ -96,21 +96,16 @@ cp1251/cp1252 и падает на «↔», «−», «—» с `UnicodeEncodeEr
 инструмент — то же переключение вывода в UTF-8 (последние строки любого
 `tools/*.py`); за этим следит `domain-spec.py`.
 
-CI `.github/workflows/vba-lint.yml`: джоб `lint` (Ubuntu) — шаги выше по
-одному, джоб `windows` — они же одной командой `python tools/check-all.py`
-(настоящий pipe в cp1252 и чекаут с `core.autocrlf=true`). Python 3.12; версии
-actions раз в месяц обновляет Dependabot (`.github/dependabot.yml`), поэтому
-README их не называет. CI падает только по ошибкам `E*`; `W*` держат нулём.
-`.github/workflows/sync-domain-spec.yml` (PR, затрагивающие `Module1.bas` и
-`tools/domain-spec.py`): запускает `tools/domain-spec.py --sync` —
-идемпотентно перегенерирует помеченные блоки README («Запасные ширины» и
-диапазон `defRows`) из кода и синхронизирует книгу (вызывает
-`tools/check-example.py --sync`, в `Example.xlsm` меняется только
-`vbaProject.bin`), затем `--check`; если после синхронизации дерево
-изменилось, в свой репозиторий коммитит `README.md` и `Example.xlsm`
-правкой `chore(sync): sync domain spec with Module1.bas [skip ci]`, а из
-форка — печатает дифф (двоичный `Example.xlsm` исключает из печати) и
-требует выполнить `--sync` локально.
+В объединённом репозитории работает один корневой workflow
+`.github/workflows/merged-ci.yml`: джоб `io-vba` (Ubuntu, Python 3.12) —
+шаги выше по одному, в том же порядке (первым — восстановление
+`Module1.bas` из `Example.xlsm` при порче кодировки). Отдельной Windows-джобы
+и sync-workflow в объединённом CI нет: синхронизацию помеченных блоков README
+и книги делайте локально `python3 io-vba/tools/domain-spec.py --sync`
+(вызывает `io-vba/tools/check-example.py --sync`, в `Example.xlsm` меняется
+только `vbaProject.bin`), затем `--check`. Версии actions раз в месяц
+обновляет Dependabot (`.github/dependabot.yml`), поэтому README их не
+называет. CI падает только по ошибкам `E*`; `W*` держат нулём.
 
 Кодировка: в `.bas` допустимы только символы Windows-1251 — `→`, `…`, `×`
 писать нельзя (линтер даст E01), `«» — •` можно; CRLF защищён `.gitattributes`
@@ -121,7 +116,7 @@ README их не называет. CI падает только по ошибк�
 
 `.githooks/pre-commit` перед каждым коммитом гоняет `tools/vba-lint.py`
 (первый шаг CI; ошибки `E*` блокируют коммит). Установка — один раз из
-корня: `git config core.hooksPath .githooks`; на Windows — в Git Bash. Хук
+корня: `git config core.hooksPath io-vba/.githooks`; на Windows — в Git Bash. Хук
 не отменяет `python3 tools/check-all.py` перед push.
 
 ## Пример: `Example.xlsm`

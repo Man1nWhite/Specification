@@ -1,10 +1,15 @@
 #!/bin/sh
 # Локальный хук: tools/vba-lint.py (первый шаг CI) перед каждым коммитом.
-# Установка — один раз из корня: git config core.hooksPath .githooks
-# На Windows — в Git Bash. Полный прогон перед push: python3 tools/check-all.py
+# Установка — один раз из корня репозитория:
+#   git config core.hooksPath io-vba/.githooks
+# На Windows — в Git Bash. Полный прогон перед push:
+#   python3 io-vba/tools/check-all.py
 # Код возврата линтера (1 — ошибки E*) блокирует коммит; W* не блокируют.
+# Путь к линтеру берём от расположения самого хука, а не от корня
+# репозитория: в объединённом репозитории линтер живёт в io-vba/tools/,
+# и cd в корень репозитория ломал бы вызов (tools/vba-lint.py там нет).
 set -e
-cd "$(git rev-parse --show-toplevel)"
+cd "$(dirname "$0")/.."
 if command -v python3 >/dev/null 2>&1; then
   exec python3 tools/vba-lint.py
 elif command -v python >/dev/null 2>&1; then

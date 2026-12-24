@@ -30,11 +30,15 @@
     }
   }
 
+  // Возвращает false при отказе хранилища (квота, приватный режим): вызывающий
+  // код показывает это пользователю, а не молчит за пределами консоли.
   function saveToStorage(state) {
     try {
       window.localStorage.setItem(C.STORAGE_KEY, C.serializeState(state));
+      return true;
     } catch (e) {
       console.warn('Не удалось сохранить проект в браузере:', e);
+      return false;
     }
   }
 
@@ -129,9 +133,10 @@
     // пользователем (правка формы, «Открыть проект», «Начать заново»).
     // touched остаётся true и после отмены: возврат отмены к демо-проекту —
     // это явное действие пользователя, хранилище должно обновиться.
+    const [saveFailed, setSaveFailed] = useState(false);
     useEffect(() => {
       if (!hist.touched && state === boot.state) return;
-      saveToStorage(state);
+      setSaveFailed(!saveToStorage(state));
     }, [hist.touched, state, boot.state]);
 
     // Ctrl+Z / Ctrl+Shift+Z (Cmd на Mac), плюс Ctrl+Y — отмена и возврат.
@@ -515,6 +520,12 @@
       <div className="p-4 bg-gray-100 min-h-screen font-sans">
         <div className="max-w-6xl mx-auto space-y-4">
           <div className="bg-white rounded-lg shadow p-4">
+            ${saveFailed && html`
+              <div role="alert" data-testid="storage-save-error"
+                className="mb-4 p-3 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+                Автосохранение в браузер не удалось (нехватка места или настройки браузера).
+                Изменения в файле проекта сохраняются только кнопкой «Сохранить проект».
+              </div>`}
             ${storageNotice()}
             <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2 mb-4">
               ${TABS.map(([k, l]) => html`

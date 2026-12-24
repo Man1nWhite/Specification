@@ -50,7 +50,7 @@ jobs:
   tkp:
     name: ТКП generator (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +88,8 @@ jobs:
       - run: python3 tools/build_tkp_full.py --check
       - run: python3 tools/fill_books.py --check
       - run: python3 tools/write_signal_register.py --check
+      - run: python3 tools/build_catalog.py --check
+      - run: python3 tools/import_macro_dump.py --check
       - run: python3 tools/check_determinism.py
       - run: python3 -m ruff check tools
 

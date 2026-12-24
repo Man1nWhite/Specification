@@ -116,6 +116,24 @@ test('после перезагрузки восстанавливается с�
   app.w.close();
 });
 
+test('отказ автосохранения виден пользователю, а не только в консоли', async () => {
+  const app = await openApp({
+    prepare(w) {
+      const setItem = w.Storage.prototype.setItem;
+      w.Storage.prototype.setItem = function (key, value) {
+        if (key === core.STORAGE_KEY) throw new DOMException('quota', 'QuotaExceededError');
+        return setItem.call(this, key, value);
+      };
+    },
+  });
+  assert.equal(app.$('[data-testid="storage-save-error"]'), null);
+  await app.type(app.field('Название схемы'), 'Не сохранится');
+  const banner = app.$('[data-testid="storage-save-error"]');
+  assert.ok(banner, 'баннер об отказе автосохранения показан');
+  assert.match(banner.textContent, /Сохранить проект/);
+  app.w.close();
+});
+
 test('повреждённое сохранение не мешает запуску', async () => {
   const app = await openApp({ storage: { [core.STORAGE_KEY]: '{oops' } });
   assert.ok(app.svgTexts().includes('Структурная схема комплекса'));

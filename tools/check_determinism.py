@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Проверка детерминизма всех 8 генераторов инструмента (T9–T25, A13).
 
-Шесть генераторов поддерживают `--out`: каждый запускается дважды в независимые
+Все 8 генераторов поддерживают `--out`: каждый запускается дважды в независимые
 временные каталоги; сравнивается не байт ZIP (openpyxl записывает в
 `docProps/core.xml` время сохранения), а содержимое — имена листов, все
 ячейки (координата + значение/формула), `xl/vbaProject.bin`, XML Word,
-а для JSON/TXT — байты. Два генератора с фиксированным путём вывода
-(`extract_tz.py`, `build_signal_map.py`) запускаются дважды с проверкой,
- что выход байт-в-байт не меняется.
+а для JSON/TXT — байты. Закоммиченные выходы `extract_tz.py` и
+`build_signal_map.py` дополнительно сверяются с генерацией во временном
+каталоге: проверка не пишет в рабочее дерево, поэтому обрыв прогона
+не оставляет грязных файлов.
 
 Команда:
     python3 tools/check_determinism.py
@@ -63,16 +64,19 @@ ISOLATED = [
     ("T14/T20 11 книг .xlsm", ["tools/fill_books.py"], "books"),
     ("T12/T15/T21/T23 Word ТКП", ["tools/build_tkp_full.py"], "docx"),
 ]
-INPLACE = [
+# (название, команда, закоммиченный выход, имя файла при --out)
+COMMITTED = [
     (
         "T9 TZ → входы",
         ["tools/extract_tz.py"],
         ROOT / "roadmap" / "data" / "tz_extraction.json",
+        "tz_extraction.json",
     ),
     (
         "T11 привязка сигналов",
         ["tools/build_signal_map.py"],
         ROOT / "project" / "signal_map.json",
+        "signal_map.json",
     ),
 ]
 
@@ -136,16 +140,22 @@ def main() -> int:
             b = generate(root / "b", cmd, kind)
             assert a == b, f"недетерминированный выход: {title}"
             print(f"ok   {title}: два прогона идентичны", flush=True)
-    for title, cmd, path in INPLACE:
-        before = path.read_bytes()
-        run(cmd, [])
-        middle = path.read_bytes()
-        run(cmd, [])
-        after = path.read_bytes()
-        assert before == middle == after, f"недетерминированный выход: {title}"
-        print(f"ok   {title}: два прогона байт-в-байт", flush=True)
+    # Закоммиченные выходы: два прогона в temp-каталогах + сверка с файлом
+    # в репозитории, без записи в рабочее дерево.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for title, cmd, path, suffix in COMMITTED:
+            a = root / "a" / suffix
+            b = root / "b" / suffix
+            a.parent.mkdir(parents=True, exist_ok=True)
+            b.parent.mkdir(parents=True, exist_ok=True)
+            run(cmd, ["--out", str(a)])
+            run(cmd, ["--out", str(b)])
+            assert a.read_bytes() == b.read_bytes(), f"недетерминированный выход: {title}"
+            assert a.read_bytes() == path.read_bytes(), f"{path} расходится с генерацией"
+            print(f"ok   {title}: два прогона байт-в-байт, совпадает с коммитом", flush=True)
     print(
-        "DETERMINISM PASS: 8/8 generators (6 isolated + 2 in-place); "
+        "DETERMINISM PASS: 8/8 generators (8 isolated, 2 сверены с коммитом); "
         "sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
         "(только docProps/core.xml modified зависит от времени)"
     )

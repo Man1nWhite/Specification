@@ -227,14 +227,15 @@ def check(extracted: dict, project: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     extracted = extract(TEXT.read_text(encoding="utf-8"))
     project = json.loads(PROJECT.read_text(encoding="utf-8"))
     check(extracted, project)
     if args.check:
-        assert OUT.is_file(), f"нет {OUT} — запустите python3 tools/extract_tz.py"
-        assert json.loads(OUT.read_text(encoding="utf-8")) == extracted, (
-            f"{OUT} расходится с ТЗ"
+        assert args.out.is_file(), f"нет {args.out} — запустите python3 tools/extract_tz.py"
+        assert json.loads(args.out.read_text(encoding="utf-8")) == extracted, (
+            f"{args.out} расходится с ТЗ"
         )
         t = extracted["totals"]
         print(
@@ -248,11 +249,15 @@ def main(argv: list[str] | None = None) -> int:
             "9819 answer-key rows; 92 HART mux / 22 CPU; 25 cabinets (D8); G16=920 (D4/D5); 0 mismatches"
         )
         return 0
-    OUT.write_text(
+    args.out.write_text(
         json.dumps(extracted, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
+    try:
+        shown = args.out.relative_to(ROOT)
+    except ValueError:
+        shown = args.out
     print(
-        f"written {OUT.relative_to(ROOT)}: {len(extracted['controller_pairs'])} pairs / "
+        f"written {shown}: {len(extracted['controller_pairs'])} pairs / "
         f"{len(extracted['totals'])} totals"
     )
     return 0
