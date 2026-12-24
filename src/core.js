@@ -201,6 +201,79 @@
   };
   const LIST_KEYS = Object.keys(ITEM_DEFAULTS);
 
+  // ---------- Раскладка IO (вкладка «Раскладка IO») ----------
+  // Состояние ввода листа «1»: параметры шкафа (B18/D18/D19/D12/D26) и
+  // количество по строкам defRows. Наименования строк — канонический
+  // finished job (столбец C); номера строк сверяет tests/io-ui.test.js с
+  // src/placement.js (DEF_ROWS движка). Резерв — доля 0..0.9 (90 % по
+  // предупреждению D19), D13 (отдельный шкаф реле) движком не поддерживается.
+  const IO_ROWS = [
+    { row: 27, name: 'PS.4/24' }, { row: 28, name: 'AIO.2.32/0.CLU22' },
+    { row: 29, name: 'AIO.2.32/2.CLU22' }, { row: 30, name: 'AIO.1.16/0.CLU2' },
+    { row: 31, name: 'AIO.1.16/2.CLU2' }, { row: 32, name: 'AIO.1.00/2.CLU2' },
+    { row: 33, name: 'DIO.64.CLD' }, { row: 34, name: 'KDI.8AC220' },
+    { row: 35, name: 'KDI.8DC24' }, { row: 36, name: 'KDO.8R' },
+    { row: 37, name: 'KDO.8SR' }, { row: 47, name: 'TREI S240HC-0' },
+    { row: 49, name: 'ЛПА-350-110' }, { row: 50, name: 'БИ-004-Б' },
+    { row: 51, name: 'ЛПА-151-111' }, { row: 52, name: 'ЛПА-310-100' },
+    { row: 53, name: 'ЛПА-340-100' }, { row: 54, name: 'ЛПА-340-100' },
+    { row: 55, name: 'ЛПА-142-101' },
+  ];
+  const IO_ROW_MAP = new Map(IO_ROWS.map(r => [r.row, r.name]));
+  const IO_RAILS = [3, 4, 6, 8]; // D18: 3/4 — односторонний, 6/8 — двухсторонний
+  const IO_DEFAULTS = { railLen: 1800, railsPerCab: 8, reserve: 0.2, ctrlPair: 'No', p410: 1, rows: [] };
+
+  // Пустой ввод (нет io в состоянии): значения по умолчанию без строк —
+  // форму показывает интерфейс, состояние заполняется первой правкой.
+  const createEmptyIo = () => normalizeIo();
+
+  // Демонстрационный расчёт первого запуска: один шкаф на две пары P410,
+  // relays уходят контроллерам и DIO, барьеры — одиночками.
+  function createDefaultIo() {
+    return {
+      railLen: 1800, railsPerCab: 8, reserve: 0.2, ctrlPair: 'Yes', p410: 2,
+      rows: [
+        { row: 27, name: 'PS.4/24', qty: 2 },
+        { row: 31, name: 'AIO.1.16/2.CLU2', qty: 1 },
+        { row: 33, name: 'DIO.64.CLD', qty: 1 },
+        { row: 35, name: 'KDI.8DC24', qty: 8 },
+        { row: 37, name: 'KDO.8SR', qty: 6 },
+        { row: 52, name: 'ЛПА-310-100', qty: 2 },
+      ],
+    };
+  }
+
+  // Нормализация — неподвижная точка: parse(serialize(x)) == x для
+  // нормализованного x. Числа из полей ввода приходят строками.
+  function normalizeIo(src) {
+    const s = isPlainObject(src) ? src : {};
+    const num = (v) => {
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+      return typeof n === 'number' && Number.isFinite(n) ? n : null;
+    };
+    const railLen = num(s.railLen);
+    const reserve = num(s.reserve);
+    const seen = new Set();
+    const rows = [];
+    for (const r of Array.isArray(s.rows) ? s.rows : []) {
+      if (!isPlainObject(r)) continue;
+      const row = Math.floor(Number(r.row));
+      if (!IO_ROW_MAP.has(row) || seen.has(row)) continue;
+      seen.add(row);
+      const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : IO_ROW_MAP.get(row);
+      rows.push({ row, name, qty: toCount(r.qty, 0) });
+    }
+    rows.sort((a, b) => a.row - b.row);
+    return {
+      railLen: railLen !== null && railLen > 0 ? railLen : IO_DEFAULTS.railLen,
+      railsPerCab: IO_RAILS.includes(Number(s.railsPerCab)) ? Number(s.railsPerCab) : IO_DEFAULTS.railsPerCab,
+      reserve: reserve !== null ? Math.min(0.9, Math.max(0, reserve)) : IO_DEFAULTS.reserve,
+      ctrlPair: s.ctrlPair === 'Yes' ? 'Yes' : 'No',
+      p410: toCount(s.p410, IO_DEFAULTS.p410),
+      rows,
+    };
+  }
+
   // Новые элементы, которые добавляются кнопками «Добавить …».
   const firstNetId = (state) => state.netCabs[0] ? state.netCabs[0].id : null;
   const newOpItem = (state) => ({
@@ -227,6 +300,7 @@
     const op = (name, type, kvmToPanel) => ({ id: uid(), name, type, link: 'Витая пара', target: net1, kvmToPanel });
     return {
       project: { ...PROJECT_DEFAULTS },
+      io: createDefaultIo(),
       opItems: [
         op('АРМ оператора №1', 'АРМ', true),
         op('АРМ оператора №2', 'АРМ', true),
@@ -292,16 +366,24 @@
     // всегда собирается normalizeState/createDefaultState, но serializeState
     // — публичный API, и частичное состояние не должно ронять сохранение.
     const list = (k) => Array.isArray(state[k]) ? state[k] : [];
+    // Раскладка IO записывается зажатой (нормализованной): автосохранение
+    // не должно получить нерабочие параметры из незавершённого ввода.
+    // Ключ появляется в файле только если io уже есть в состоянии: полный
+    // файл проекта без io восстанавливается байт-в-байт (приёмка E.6),
+    // значения подставляет интерфейс при отсутствии.
+    const io = state.io === undefined || state.io === null ? null : normalizeIo(state.io);
     if (state.sections) {
       // Полный общий файл проекта: разделы (meta, signals, cabinets, placement,
       // specification, tkp, …) сохраняются дословно вместе с source/status.
       const scheme = { format: FORMAT, version: FORMAT_VERSION, project };
+      if (io) scheme.io = io;
       LIST_KEYS.forEach(k => {
         scheme[k] = list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov));
       });
       return JSON.stringify({ ...state.sections, scheme }, null, 2);
     }
     const out = { format: FORMAT, version: FORMAT_VERSION, project };
+    if (io) out.io = io;
     LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
     return JSON.stringify(out, null, 2);
   }
@@ -365,6 +447,9 @@
     const state = { project: pickKnown(plain(src.project), PROJECT_DEFAULTS) };
     // Из поля ввода число приходит строкой: сохраняем строку, если в ней было число.
     state.project.blocksPerRow = normalizePerRow(state.project.blocksPerRow);
+    // Раскладка IO: отсутствие ключа — не значения по умолчанию, а «ввода
+    // не было» (пустую форму показывает интерфейс); файлы с io нормализуются.
+    if (src.io !== undefined) state.io = normalizeIo(src.io);
     const seen = new Set([KVM_PANEL_ID]);
     const cabCounts = merged ? deriveCabinetCounts(raw) : {};
     LIST_KEYS.forEach(k => {
@@ -1356,6 +1441,7 @@
   return {
     COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
     PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
     unwrapValue, isProvenance, projectFileName, mergedSummary,
     COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
     uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,

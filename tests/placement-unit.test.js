@@ -63,3 +63,37 @@ test('buildModules: ширина из Service, запасная ширина и 
   assert.equal(placement.SERVICE_WIDTH['PS.4/24'], 45);
   assert.equal(placement.SERVICE_CHANNELS['KDI.8DC24'], 8);
 });
+
+test('каталог файла проекта перекрывает встроенные ширины и каналы', () => {
+  const io = { params: { C27: 'PS.4/24', C34: 'KDI.8DC24' } };
+  const bom = { 'PS.4/24': 1, 'KDI.8DC24': 1 };
+  const cat = { 'PS.4/24': { width: 50, channels: null }, 'KDI.8DC24': { width: 130, channels: 16 } };
+  const withCat = placement.buildModules(io, bom, cat);
+  assert.deepEqual(withCat.map(m => [m.len, m.ch]), [[50, 0], [130, 16]]);
+  const without = placement.buildModules(io, bom);
+  assert.deepEqual(without.map(m => [m.len, m.ch]), [[45, 0], [120, 8]]);
+  // Нет каталога — строится из раздела catalog общего файла проекта.
+  const built = placement.catalogMap({ articles: [
+    { article: 'АРКС400.PS.4/24', service: [{ width: null, channels: null }, { width: 47, channels: 3 }] },
+    { article: 'АРКС400.KDO.8SR', service: [] },
+  ] });
+  assert.deepEqual(built['PS.4/24'], { width: 47, channels: 3 }, 'первая годная строка Service');
+  assert.deepEqual(built['KDO.8SR'], { width: null, channels: null }, 'без строк — пусто, не падает');
+  assert.deepEqual(placement.catalogMap(null), {}, 'нет раздела — пусто');
+});
+
+test('ошибки движка несут код из таблицы IO_ERRORS', () => {
+  const codeOf = (fn) => {
+    try { fn(); } catch (e) { return e.code; }
+    throw new Error('ожидалось исключение');
+  };
+  assert.equal(codeOf(() => placement.placeControllerPair(
+    { params: { C47: 'TREI S240HC-0' } }, { 'TREI S240HC-0': 1 },
+  )), 85);
+  assert.equal(codeOf(() => placement.placeControllerPair(
+    { params: { C35: 'KDI.8DC24' } }, { 'KDI.8DC24': 3 },
+  )), 28);
+  for (const n of [85, 28, 15, 47, 46, 10, 12]) {
+    assert.ok(placement.IO_ERRORS[n], `у кода ${n} есть пояснение для интерфейса`);
+  }
+});

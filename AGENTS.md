@@ -16,13 +16,13 @@
 | `src/shell.html` | Каркас страницы: подключает стили и скрипты, больше ничего. Источник для сборки. |
 | `src/core.js` | Вся логика без DOM: модель проекта, раскладка и трассировка, `toSvg`, `toDrawio`, сохранение/загрузка. |
 | `src/app.js` | Интерфейс на React 18 + [htm](https://github.com/developit/htm) (шаблонные строки вместо JSX, Babel не нужен). |
-| `src/placement.js` | Порт планировщика DIN-реек IO (`Module1.bas`) на чистом JS: только для тестов (`tests/placement-*.test.js`), в `index.html` не попадает. |
+| `src/placement.js` | Движок раскладки DIN-реек IO (бывший конфигуратор VBA, `Module1.bas`): считает шкафы/рейки/позиции, ошибки несут `.code` (таблица «Ошибки» в git-истории `io-vba/README.md`). Входит в страницу — вкладка «Раскладка IO»; золотая сверка — `tests/placement-match.test.js`. |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js`; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
-| `io-vba/` | VBA-конфигуратор АРКС400: `Module1.bas` (Windows-1251 + CRLF), Python-зеркала и проверки в `io-vba/tools/`, хук в `io-vba/.githooks/` (`core.hooksPath io-vba/.githooks`). Свои `README.md`, `AGENTS.md`. |
+| `io-vba/` | Исходные документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance; не перемещать) и Python-оракул укладчика `io-vba/tools/plan-spec.py`. VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
 | `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T25) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
@@ -38,11 +38,11 @@ npm run vendor      # после смены версий react/react-dom/htm в 
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 0.0.0.0), порт — PORT (по умолчанию 8000)
 
-# Python-части (tkp, tools, io-vba): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
+# Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
 pip install -r tkp/requirements-dev.txt pypdf==7.4.2
 python3 tools/verify_all.py            # все проверки T1–T25 одной командой
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
-python3 io-vba/tools/check-all.py      # проверки IO-VBA (те же шаги, что джоб io-vba)
+python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)
 python3 roadmap/tools/verify_roadmap.py
 ```
 
@@ -117,8 +117,14 @@ python3 roadmap/tools/verify_roadmap.py
 - CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm test` на Node.js 22 и 24),
   `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
   (`tools/* --check` + детерминизм на Python 3.11), `roadmap-gate` и `io-vba`
-  (`io-vba/tools/*`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
+  (`io-vba/tools/plan-spec.py`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
   Не скрывайте падения тестов. Полный план слияния — в `ROADMAP.md`.
+- **Вкладка «Раскладка IO»** — замена Excel-конфигуратора: ввод (параметры листа «1» и строки
+  27–55) живёт в `state.io` (`IO_ROWS`/`normalizeIo` в `src/core.js`), расчёт — явная кнопка
+  `src/placement.js`, результат гасится при правке полей. Коды ошибок — `IO_ERRORS` движка;
+  ширины — раздел `catalog` файла проекта либо встроенный запас. Строки ввода (`IO_ROWS`)
+  обязаны совпадать с `DEF_ROWS` движка — это держит `tests/io-ui.test.js`. VBA-конфигуратор
+  удалён: не воссоздавайте `Module1.bas` и зеркала `*-spec.py` (кроме `plan-spec.py`).
 
 ## npm audit
 

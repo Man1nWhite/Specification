@@ -94,7 +94,7 @@ jobs:
       - run: python3 -m ruff check tools
 
   io-vba:
-    name: IO VBA (Windows-1251)
+    name: IO placement oracle (Python)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -102,18 +102,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Восстановить Module1.bas из Example.xlsm при порче кодировки
-        run: python3 io-vba/tools/restore-bas.py && python3 io-vba/tools/restore-bas.py --check
-      - name: Статика Module1.bas (Windows-1251)
-        run: python3 io-vba/tools/vba-lint.py --encoding cp1251
-      - name: Разбор чисел из текста
-        run: python3 io-vba/tools/parse-spec.py
-      - name: Планировщик реек
+      - name: Планировщик реек (оракул plan-spec.py)
         run: python3 io-vba/tools/plan-spec.py
-      - name: Example.xlsm против Module1.bas, README и Service
-        run: python3 io-vba/tools/check-example.py
-      - name: Доменная модель и обещания README
-        run: python3 io-vba/tools/domain-spec.py
 
   audit:
     name: Dependency audit

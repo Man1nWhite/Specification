@@ -16,8 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STEPS = [
-    ("T16 cp1251 Module1.bas", [sys.executable, "io-vba/tools/restore-bas.py", "--check"]),
-    ("T16 io-vba check-all", [sys.executable, "io-vba/tools/check-all.py", "--quiet"]),
+    ("IO оракул plan-spec", [sys.executable, "io-vba/tools/plan-spec.py"]),
     ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
     ("T22 приёмка загруженного ТЗ", [sys.executable, "tools/ingest_tz.py", "--check"]),
     ("T9 TZ → входы", [sys.executable, "tools/extract_tz.py", "--check"]),
