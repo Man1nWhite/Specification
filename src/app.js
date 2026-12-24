@@ -9,6 +9,7 @@
   const { useState, useEffect, useMemo, useReducer, useRef } = React;
   const html = htm.bind(React.createElement);
   const C = window.SchemeCore;
+  const P = window.placement; // движок раскладки IO (src/placement.js)
 
   // ---------- Состояние проекта ----------
   // Нечитаемое сохранение не теряется при автосохранении демо-проекта:
@@ -112,7 +113,56 @@
 
   const rowLabel = (item, index, field) => `${item.name || 'Без названия'} (${index + 1}): ${field}`;
 
-  const TABS = [['project', 'Проект'], ['op', 'Операторная'], ['srv', 'Серверная'], ['auto', 'Шкафы автоматики'], ['summary', 'Сводка проекта']];
+  const TABS = [['project', 'Проект'], ['op', 'Операторная'], ['srv', 'Серверная'], ['auto', 'Шкафы автоматики'],
+    ['io', 'Раскладка IO'], ['summary', 'Сводка проекта']];
+
+  // Чертёж «1 расположение»: шкафы колонками, рейки — полосы used/capacity
+  // (зона P410/коммутаторов уже вычтена из ёмкости движком). Чистая строка
+  // SVG, без DOM — опасных данных здесь нет: только числа из отчёта движка.
+  function ioLayoutSvg(out) {
+    const rails = out.rails || [];
+    if (!rails.length) {
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="40" viewBox="0 0 360 40">'
+        + '<text x="8" y="24" font-size="13" fill="#6b7280">Нет реек — расчёт не создал ни одного шкафа.</text></svg>';
+    }
+    const cabs = new Map();
+    for (const r of rails) {
+      if (!cabs.has(r.cabinet)) cabs.set(r.cabinet, []);
+      cabs.get(r.cabinet).push(r);
+    }
+    for (const list of cabs.values()) {
+      list.sort((a, b) => (a.side === b.side ? a.side_index - b.side_index : (a.side === 'F' ? -1 : 1)));
+    }
+    const BAR_W = 280, RAIL_H = 14, RAIL_GAP = 4, CAB_TITLE = 20, PAD = 10, CAB_GAP = 14;
+    const maxCap = Math.max(...rails.map(r => r.capacity_mm), 1);
+    const labelX = 8, barX = 44;
+    const cabW = labelX + BAR_W + 96 + PAD;
+    const parts = [];
+    let y = CAB_GAP;
+    for (const [cab, list] of cabs) {
+      const cabH = CAB_TITLE + list.length * (RAIL_H + RAIL_GAP) + 6;
+      parts.push(`<rect x="4" y="${y}" width="${cabW - 8}" height="${cabH}" rx="6" fill="#f9fafb" stroke="#d1d5db"/>`);
+      const pos = out.items_per_cabinet && out.items_per_cabinet[String(cab)];
+      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${cab}`
+        + (pos !== undefined ? ` · ${pos} поз.` : '') + '</text>');
+      let ry = y + CAB_TITLE;
+      for (const r of list) {
+        const w = Math.max(2, Math.round(BAR_W * r.capacity_mm / maxCap));
+        const fill = Math.max(0, Math.round(w * (r.capacity_mm ? r.used_mm / r.capacity_mm : 0)));
+        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${r.side}${r.side_index}</text>`);
+        parts.push(`<rect x="${barX}" y="${ry}" width="${w}" height="${RAIL_H}" rx="2" fill="#e5e7eb" stroke="#9ca3af"/>`);
+        if (fill > 0) parts.push(`<rect x="${barX}" y="${ry}" width="${fill}" height="${RAIL_H}" rx="2" fill="#2563eb"/>`);
+        parts.push(`<text x="${barX + w + 6}" y="${ry + 11}" font-size="11" fill="#374151">`
+          + `${Math.round(r.used_mm)}/${Math.round(r.capacity_mm)} мм</text>`);
+        ry += RAIL_H + RAIL_GAP;
+      }
+      y += cabH + CAB_GAP;
+    }
+    const legend = 'F — фронтальная сторона, B — задняя; синяя заливка — занято от ёмкости рейки.';
+    const W = cabW + 8, H = y + 26;
+    parts.push(`<text x="8" y="${y + 4}" font-size="11" fill="#6b7280">${legend}</text>`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${parts.join('')}</svg>`;
+  }
 
   function SchemeGenerator() {
     const [tab, setTab] = useState('project');
@@ -124,6 +174,10 @@
     // привязаны к ней. key сливает последовательные правки одного поля в один шаг.
     const setState = (next, key) => dispatchHistory({ type: 'change', next, key });
     const [unreadable, setUnreadable] = useState(boot.unreadable);
+    // Результат последнего расчёта вкладки «Раскладка IO»: {ok, out|message}.
+    // Живёт здесь, а не в ioTab — тот вызывается как обычная функция, хуки
+    // в нём нарушали бы порядок. Снимок входа ловит устаревший результат.
+    const [ioRes, setIoRes] = useState(null);
     const fileInput = useRef(null);
     const { project, opItems, racks, netCabs, autoCabs } = state;
 
@@ -228,6 +282,7 @@
           // Проект открыт из файла — предупреждение о нечитаемом сохранении
           // больше не актуально (копия под STORAGE_BACKUP_KEY остаётся).
           setUnreadable(null);
+          setIoRes(null); // результат расчёта относился к прежним данным
         } catch (err) { alert('Не удалось открыть проект: ' + err.message); }
       };
       reader.onerror = () => alert('Не удалось прочитать файл: ' + (reader.error ? reader.error.message : 'ошибка чтения'));
@@ -237,6 +292,7 @@
       if (confirm('Заменить текущий проект демонстрационным примером? Несохранённые в файл изменения будут потеряны.')) {
         setState(C.createDefaultState());
         setUnreadable(null); // явное действие пользователя: баннер больше не актуален
+        setIoRes(null);
       }
     };
 
@@ -452,6 +508,127 @@
         <${AddBtn} onClick=${add('autoCabs', C.newAutoCab)}>Добавить шкаф<//>
       </div>`;
 
+    // ---------- Вкладка «Раскладка IO» ----------
+    // Ввод листа «1» и расчёт DIN-раскладки движком src/placement.js —
+    // тот же алгоритм, что у конфигуратора VBA (его замена). «Рассчитать» —
+    // явное действие, как Alt+F8: правка полей гасит результат.
+    const ioTab = () => {
+      const io = state.io || C.createEmptyIo();
+      const rowsByRow = new Map(io.rows.map(r => [r.row, r]));
+      const catArticles = state.sections && state.sections.catalog
+        && Array.isArray(state.sections.catalog.articles) ? state.sections.catalog.articles.length : 0;
+      const setIo = (patch, key) => {
+        setIoRes(null);
+        setState(s => ({ ...s, io: { ...(s.io || C.createEmptyIo()), ...patch } }), key);
+      };
+      const setIoRow = (row, field, value) => {
+        setIoRes(null);
+        setState(s => {
+          const cur = s.io || C.createEmptyIo();
+          const rows = cur.rows.some(r => r.row === row)
+            ? cur.rows.map(r => (r.row === row ? { ...r, [field]: value } : r))
+            : [...cur.rows, { row, name: (C.IO_ROWS.find(x => x.row === row) || {}).name || '', qty: 0, [field]: value }];
+          return { ...s, io: { ...cur, rows } };
+        }, 'io:row:' + row + ':' + field);
+      };
+      const calcIo = () => {
+        const fail = (code, message) => setIoRes({ ok: false, code, message });
+        try {
+          if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
+          const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
+          const bom = { 'АРКС400.P410': io.p410 };
+          const seen = new Set();
+          for (const r of io.rows) {
+            if (!(Number(r.qty) > 0)) continue;
+            if (seen.has(r.name)) {
+              return fail(null, `наименование «${r.name}» занимает больше одной строки — оставьте его в одной строке`);
+            }
+            seen.add(r.name);
+            params['C' + r.row] = r.name;
+            bom[r.name] = Number(r.qty);
+          }
+          const cat = catArticles ? P.catalogMap(state.sections.catalog) : {};
+          const out = P.placeControllerPair({ params }, bom, cat);
+          setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(io) });
+        } catch (e) {
+          fail(typeof e.code === 'number' ? e.code : null, e.message);
+        }
+      };
+      const stale = ioRes && ioRes.ok && ioRes.snapshot !== JSON.stringify(io);
+      const param = (label, control) => html`<${Lbl} label=${label}>${control}<//>`;
+      return html`<div data-testid="io-tab">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-3 bg-gray-50 rounded border border-gray-200">
+          ${param('Длина рейки, мм', html`<${Num} aria-label="Длина рейки, мм" value=${io.railLen}
+            onChange=${e => setIo({ railLen: e.target.value }, 'io:railLen')} />`)}
+          ${param('Реек в шкафу', html`<${Sel} aria-label="Реек в шкафу" value=${String(io.railsPerCab)}
+            onChange=${e => setIo({ railsPerCab: e.target.value }, 'io:railsPerCab')}>${options(C.IO_RAILS)}<//>`)}
+          ${param('Резерв рейки, доля', html`<input type="number" min="0" max="0.9" step="0.01"
+            aria-label="Резерв рейки, доля" value=${io.reserve}
+            onChange=${e => setIo({ reserve: e.target.value }, 'io:reserve')}
+            className="border border-gray-300 rounded px-2 py-1 text-sm w-16" />`)}
+          ${param('P410, шт', html`<${Num} aria-label="P410, шт" value=${io.p410}
+            onChange=${e => setIo({ p410: e.target.value === '' ? '' : C.toCount(e.target.value) }, 'io:p410')} />`)}
+          ${param('Резерв P410 (D12)', html`<${Sel} aria-label="Резерв P410" value=${io.ctrlPair}
+            onChange=${e => setIo({ ctrlPair: e.target.value }, 'io:ctrlPair')}>
+            <option value="No">No</option><option value="Yes">Yes</option><//>`)}
+        </div>
+        <div className="overflow-x-auto mt-4">
+          <div className="min-w-[620px]">
+            <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-gray-500 mb-1 px-1">
+              <div className="col-span-2">Строка</div><div className="col-span-6">Наименование (столбец C)</div>
+              <div className="col-span-2">Количество</div><div className="col-span-2"></div>
+            </div>
+            ${C.IO_ROWS.map(({ row, name: dflt }) => {
+              const r = rowsByRow.get(row);
+              const qty = r ? r.qty : 0;
+              const active = !!r && Number(qty) > 0;
+              return html`
+              <div key=${row} className=${'grid grid-cols-12 gap-2 items-center mb-1' + (active ? '' : ' opacity-60')}>
+                <div className="col-span-2 text-sm font-mono">${row}</div>
+                <div className="col-span-6"><${Inp} aria-label=${'Строка ' + row + ': наименование'}
+                  value=${r ? r.name : dflt} onChange=${e => setIoRow(row, 'name', e.target.value)} /></div>
+                <div className="col-span-2"><input type="number" min="0" max=${C.COUNT_MAX} step="1"
+                  aria-label=${'Строка ' + row + ': количество'} value=${qty}
+                  onChange=${e => setIoRow(row, 'qty', e.target.value === '' ? '' : C.toCount(e.target.value))}
+                  className="border border-gray-300 rounded px-2 py-1 text-sm w-full" /></div>
+                <div className="col-span-2 text-xs text-gray-400">${active ? 'учитывается' : ''}</div>
+              </div>`;
+            })}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 mt-4">
+          <button data-testid="io-calc" onClick=${calcIo}
+            className="px-3 py-1.5 text-sm text-white rounded bg-blue-600 hover:bg-blue-700">Рассчитать раскладку</button>
+          <span className="text-xs text-gray-500">
+            ${catArticles
+              ? 'Справочник ширин: файл проекта (' + catArticles + ' артикулов)'
+              : 'Справочник ширин: встроенный запас; откройте файл проекта для Service'}
+          </span>
+        </div>
+        ${stale && html`<div className="mt-3 text-xs text-amber-700">Входные данные изменены — показан результат предыдущего расчёта.</div>`}
+        ${ioRes && ioRes.ok && html`
+          <div data-testid="io-result"
+            className="mt-4 p-3 rounded border border-emerald-300 bg-emerald-50 text-sm text-emerald-900 space-y-2">
+            <div className="font-medium" data-testid="io-dialog">
+              ${ioRes.out.dialog.split(/\r?\n/).map((ln, i) => html`<div key=${i}>${ln}</div>`)}
+            </div>
+            <div className="text-emerald-800">
+              Шкафов: ${ioRes.out.used_cabinets} · Реек: ${ioRes.out.rail_count} ·
+              Позиций: ${ioRes.out.total_items} · Контроллеров: ${ioRes.out.controller_count}
+            </div>
+            <div className="overflow-x-auto bg-white border border-gray-200 rounded p-2"
+              data-testid="io-layout" dangerouslySetInnerHTML=${{ __html: ioLayoutSvg(ioRes.out) }} />
+          </div>`}
+        ${ioRes && !ioRes.ok && html`
+          <div data-testid="io-error" role="alert"
+            className="mt-4 p-3 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+            <div className="font-medium">Ошибка конфигуратора${ioRes.code !== null ? ' (код ' + ioRes.code + ')' : ''}: ${ioRes.message}</div>
+            ${ioRes.code !== null && P.IO_ERRORS[ioRes.code]
+              && html`<div className="text-red-600 mt-1">${P.IO_ERRORS[ioRes.code]}</div>`}
+          </div>`}
+      </div>`;
+    };
+
     const summaryTab = () => {
       const sec = state.sections;
       if (!sec) return html`<div data-testid="merged-summary"
@@ -514,7 +691,7 @@
       </div>`;
     };
 
-    const TAB_VIEWS = { project: projectTab, op: opTab, srv: srvTab, auto: autoTab, summary: summaryTab };
+    const TAB_VIEWS = { project: projectTab, op: opTab, srv: srvTab, auto: autoTab, io: ioTab, summary: summaryTab };
 
     return html`
       <div className="p-4 bg-gray-100 min-h-screen font-sans">

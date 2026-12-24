@@ -16,6 +16,28 @@ test('демо-проект проходит сохранение и загру�
   assert.deepEqual(core.parseState(core.serializeState(state)), state);
 });
 
+test('раскладка IO переживает сохранение, загрузку и чистку мусором', () => {
+  const state = core.createDefaultState();
+  state.io.railLen = 1500;
+  state.io.rows = [...state.io.rows, { row: 34, name: 'KDI.8AC220', qty: 5 }];
+  state.io = core.normalizeIo(state.io); // строки сортируются при сохранении
+  const back = core.parseState(core.serializeState(state));
+  assert.deepEqual(back.io, state.io, 'ввод IO переживает round-trip');
+  // Файл без io (сохранение до появления вкладки) не получает ключа вовсе:
+  // байт-в-байт round-trip полного файла (приёмка E.6), пустую форму
+  // показывает интерфейс.
+  const old = core.normalizeState({ format: core.FORMAT, version: 2, project: {} });
+  assert.equal(old.io, undefined);
+  const out = JSON.parse(core.serializeState(old));
+  assert.ok(!('io' in out), 'ключи io в файле без ввода нет');
+  // Грязный ввод зажимается в нормализованную форму (неподвижная точка):
+  // нечисловая длина → значение по умолчанию, реек нет в наборе → default,
+  // резерв ≥0.9 → 0.9, отрицательное p410 → 0, неизвестная строка отбрасывается.
+  const dirty = core.normalizeIo({ railLen: 'abc', railsPerCab: 5, reserve: 5, ctrlPair: 'x', p410: -1, rows: [{ row: 999 }] });
+  assert.deepEqual(dirty, { railLen: 1800, railsPerCab: 8, reserve: 0.9, ctrlPair: 'No', p410: 0, rows: [] });
+  assert.deepEqual(core.normalizeIo(dirty), dirty, 'normalizeIo идемпотентен');
+});
+
 test('недостающие поля заполняются значениями по умолчанию, лишние отбрасываются', () => {
   const state = core.normalizeState({
     project: { title: 'Моя схема', unknown: 1, showNotes: 'yes' },

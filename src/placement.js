@@ -2,8 +2,12 @@
  *
  * Вход: строка controller_pairs из roadmap/data/io_inputs.json (параметры листа «1»)
  *       + кэш спецификации roadmap/data/bom.json (1!D23:D56) + справочник ширин
- *       Service!H. Выход: раздел placement для одного контроллера (шкафы, рейки,
+ *       Service!H (встроенный или раздел catalog общего файла проекта —
+ *       третий необязательный аргумент placeControllerPair/buildModules).
+ *       Выход: раздел placement для одного контроллера (шкафы, рейки,
  *       позиции mPos) — тот же формат, что сохраняет ВыгрузитьРаскладку.
+ *       Ошибки несут .code — номер из таблицы «Ошибки» README io-vba
+ *       (см. IO_ERRORS); тексты для интерфейса берутся оттуда.
  *
  * Порядок этапов совпадает с СоздатьКонфигуратор:
  *   1. ДобавитьШкаф "M" на каждую пару P410 ( резерв зоны 224 мм );
@@ -40,12 +44,59 @@
 
   // Ширины из Service!H и каналы из Service!F реального finished job
   // (анонимизированный артикульный справочник; ключ — short name из 1!C).
+  // Встроенный запас — для расчёта без загруженного файла проекта; при
+  // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
   const SERVICE_WIDTH = {
     'PS.4/24': 45, 'AIO.1.16/0.CLU2': 165, 'AIO.1.16/2.CLU2': 165,
     'AIO.1.00/2.CLU2': 165, 'DIO.64.CLD': 165, 'KDI.8DC24': 120,
     'KDO.8SR': 110, 'TREI S240HC-0': 112,
   };
   const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
+
+  // Коды ошибок конфигуратора (таблица «Ошибки» README io-vba): номер в
+  // окне — «код N». Тексты — короткие пояснения для интерфейса.
+  const IO_ERRORS = {
+    10: 'B18 — ошибка ячейки или значение ≤0 (длина рейки)',
+    12: 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)',
+    15: 'модуль шире полезной длины рейки',
+    28: 'реле не назначены ни P410, ни DIO',
+    42: 'связка не влезает целиком даже в пустой шкаф',
+    46: 'достигнут предел поиска укладки',
+    47: 'группа не влезает целиком даже в пустой шкаф',
+    77: 'внутренняя проверка: переполнение рейки',
+    78: 'внутренняя проверка: расхождение суммы ширин',
+    85: 'Hart-мультиплексору не с чем группироваться: нет модулей AIO.1/AIO.3',
+  };
+
+  function ioError(code, message) {
+    const e = new Error(message);
+    e.code = code;
+    return e;
+  }
+
+  // Раздел catalog общего файла проекта → карта коротких имён:
+  // { width, channels } по первой годной строке Service (как VBA: первый
+  // ненулевой width и channels независимо друг от друга).
+  function catalogMap(catalogSection) {
+    const out = {};
+    if (!catalogSection || !Array.isArray(catalogSection.articles)) return out;
+    for (const a of catalogSection.articles) {
+      if (!a || typeof a.article !== 'string') continue;
+      const short = cleanName(a.article, 0);
+      if (!short || (out[short] && out[short].width != null && out[short].channels != null)) continue;
+      const svc = Array.isArray(a.service) ? a.service : [];
+      let width = out[short] ? out[short].width : null;
+      let channels = out[short] ? out[short].channels : null;
+      for (const s of svc) {
+        if (!s || typeof s !== 'object') continue;
+        if (width == null && typeof s.width === 'number' && s.width > 0) width = s.width;
+        if (channels == null && typeof s.channels === 'number' && s.channels > 0) channels = s.channels;
+        if (width != null && channels != null) break;
+      }
+      out[short] = { width, channels };
+    }
+    return out;
+  }
 
   const inList = (r, list) => list.includes(r);
   const cleanName = (s, row) => {
@@ -66,7 +117,7 @@
   };
   const bundleType = (eng, b) => { const m = eng.mods[b.head - 1]; return typeOf(m.row, m.name); };
 
-  function buildModules(io, bom) {
+  function buildModules(io, bom, cat) {
     if (!io || typeof io !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bom || typeof bom !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = io.params || {};
@@ -77,9 +128,12 @@
       const qty = Number(bom[full] || 0);
       if (!qty) return;
       const name = cleanName(full, row);
-      const len = SERVICE_WIDTH[name] || DEF_LENS_FALLBACK[t];
+      const via = cat && cat[name];
+      const len = (via && via.width) || SERVICE_WIDTH[name] || DEF_LENS_FALLBACK[t];
       const typ = typeOf(row, name);
-      const ch = typ === TYP_DI || typ === TYP_DO ? (SERVICE_CHANNELS[name] || RELAY_CH_DEFAULT) : 0;
+      const ch = typ === TYP_DI || typ === TYP_DO
+        ? ((via && via.channels) || SERVICE_CHANNELS[name] || RELAY_CH_DEFAULT)
+        : 0;
       for (let k = 0; k < qty; k++) {
         mods.push({
           idx: mods.length + 1, name, row, len, ch,
@@ -180,10 +234,10 @@
 
   function placeModule(eng, idx, ri) {
     const m = eng.mods[idx - 1];
-    if (m.mPlaced) throw new Error(`Повторное размещение элемента ${m.name}`);
-    if (ri < 1 || ri > eng.railCount) throw new Error(`Нет рейки для ${m.name}`);
+    if (m.mPlaced) throw ioError(78, `Повторное размещение элемента ${m.name}`);
+    if (ri < 1 || ri > eng.railCount) throw ioError(77, `Нет рейки для ${m.name}`);
     if (eng.rUsed[ri] + m.len > eng.rCap[ri] + EPS) {
-      throw new Error(`Переполнение рейки шкафа ${eng.rCab[ri]} элементом ${m.name}`);
+      throw ioError(77, `Переполнение рейки шкафа ${eng.rCab[ri]} элементом ${m.name}`);
     }
     m.mRail = ri;
     m.mPos = eng.rUsed[ri];
@@ -194,7 +248,7 @@
   function commitPlan(eng, items, blocks, n, plan) {
     for (let j = 1; j <= n; j++) {
       const ri = plan[blocks[j]];
-      if (!(ri >= 1 && ri <= eng.railCount)) throw new Error('Планировщик вернул неверный номер рейки');
+      if (!(ri >= 1 && ri <= eng.railCount)) throw ioError(78, 'Планировщик вернул неверный номер рейки');
       placeModule(eng, items[j], ri);
     }
   }
@@ -298,7 +352,7 @@
   function placeBundleInCab(eng, bid, cabId, state) {
     const b = eng.bundles[bid];
     if (b.placed) return b.cab === cabId;
-    if (b.dioOwner !== 0) throw new Error('Реле, закреплённое за DIO, нельзя разместить отдельно');
+    if (b.dioOwner !== 0) throw ioError(31, 'Реле, закреплённое за DIO, нельзя разместить отдельно');
     const items = collectBundle(eng, bid);
     const blocks = items.map(() => 1);
     const res = tryPlaceGroupInCab(eng, cabId, b.kind, items, blocks, items.length, 1, state);
@@ -352,7 +406,7 @@
     const kind = m.mSep ? 'S' : 'M';
     let ri = findRail(eng, kind, m.len);
     if (!ri) { addCabinet(eng, kind); ri = findRail(eng, kind, m.len); }
-    if (!ri) throw new Error(`Не найдено место для ${m.name} даже в новом шкафу`);
+    if (!ri) throw ioError(15, `Не найдено место для ${m.name} даже в новом шкафу`);
     placeModule(eng, idx, ri);
   }
 
@@ -364,12 +418,15 @@
       if (tryPlaceGroupInCab(eng, c, kind, items, blocks, n, 1, state).ok) return;
     }
     addCabinet(eng, kind);
-    if (!tryPlaceGroupInCab(eng, eng.cabCount, kind, items, blocks, n, 1, state).ok) {
-      throw new Error(`Группа из ${n} элементов не помещается даже в пустой шкаф`);
+    const res = tryPlaceGroupInCab(eng, eng.cabCount, kind, items, blocks, n, 1, state);
+    if (!res.ok) {
+      // Упёрся в бюджет перебора — исход не доказан (46); не упёрся —
+      // укладки точно нет (47). Выбор по hit последней попытки, как в VBA.
+      throw ioError(res.hit ? 46 : 47, `Группа из ${n} элементов не помещается даже в пустой шкаф`);
     }
   }
 
-  function placeControllerPair(ioEntry, bomEntry) {
+  function placeControllerPair(ioEntry, bomEntry, catalog) {
     if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
@@ -381,7 +438,7 @@
     const ctrlCount = Number(bomEntry['АРКС400.P410'] || 0);
     const eng = {
       gRailsTotal, gRailLen, gFreeFrac, gTwoSided, gCtrlPerBlock, gCtrlRemain: ctrlCount,
-      mods: buildModules(ioEntry, bomEntry), bundles: [], bundleCount: 0,
+      mods: buildModules(ioEntry, bomEntry, catalog), bundles: [], bundleCount: 0,
       railCount: 0, cabCount: 0, cabCtrl: [],
       rCab: [], rKind: [], rSide: [], rSideIdx: [], rCap: [], rUsed: [], rPhys: [],
       state: { nodes: 0 },
@@ -471,7 +528,7 @@
         if (a.cnt < b.cnt || (a.cnt === b.cnt && (a.len < b.len - EPS ||
             (Math.abs(a.len - b.len) <= EPS && a.idx < b.idx)))) best = k;
       }
-      if (ownerMods.length === 0) throw new Error('Нет модулей AIO.1/AIO.3 для мультиплексора');
+      if (ownerMods.length === 0) throw ioError(85, 'Нет модулей AIO.1/AIO.3 для мультиплексора');
       mods[mi - 1].mAnalogOwner = ownerMods[best].idx;
       ownerMods[best].cnt++;
       ownerMods[best].len += mods[mi - 1].len;
@@ -500,10 +557,13 @@
     }
 
     // Неразмещённые модули (например, связки реле без шкафов P410) раньше
-    // молча превращались в cabinet: undefined в отчёте. Падаем явно.
+    // молча превращались в cabinet: undefined в отчёте. Падаем явно:
+    // остаток неразмещённых реле — ошибка исходных данных 28.
     const unplaced = mods.filter(m => !m.mPlaced);
     if (unplaced.length) {
-      throw new Error(`Не размещено модулей: ${unplaced.slice(0, 5).map(m => `#${m.idx} ${m.name}`).join(', ')}`);
+      const hasRelay = unplaced.some(m => m.grpType === TYP_DI || m.grpType === TYP_DO);
+      throw ioError(hasRelay ? 28 : 47,
+        `Не размещено модулей: ${unplaced.slice(0, 5).map(m => `#${m.idx} ${m.name}`).join(', ')}`);
     }
 
     // Сборка отчёта в формате ВыгрузитьРаскладку.
@@ -539,7 +599,10 @@
     };
   }
 
-  const api = { placeControllerPair, buildModules, SERVICE_WIDTH, SERVICE_CHANNELS };
+  const api = {
+    placeControllerPair, buildModules, catalogMap, ioError,
+    SERVICE_WIDTH, SERVICE_CHANNELS, DEF_ROWS, IO_ERRORS,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.placement = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -18,6 +18,7 @@ function parseXml(text) {
 function sampleState(overrides = {}) {
   const state = {
     project: { ...core.PROJECT_DEFAULTS, kvmPanel: true, showSignalCounts: true, notesText: 'Первое\nВторое' },
+    io: core.createDefaultIo(),
     opItems: [
       { id: 'op1', name: 'АРМ 1', type: 'АРМ', link: 'Витая пара', target: 'net1', kvmToPanel: true },
       { id: 'op2', name: 'Принтер', type: 'Принтер', link: 'Оптика', target: 'rack1', kvmToPanel: false },
