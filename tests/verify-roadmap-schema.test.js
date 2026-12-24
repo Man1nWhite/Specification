@@ -3,7 +3,6 @@
 // Раньше при additionalProperties: {$ref} / {type} лишние ключи не проверялись.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const path = require('node:path');
 const test = require('node:test');
 const { ROOT } = require('./helpers');
 

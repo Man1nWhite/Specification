@@ -12,6 +12,16 @@ const { build } = require('../scripts/build');
 const ORIGIN = 'http://scheme.test/';
 const PAGE = build({ dev: true });
 
+function mergedState(title) {
+  return core.normalizeState({
+    format: 'merged-asutp-project', meta: { fileName: 'merged', customer: 'Customer' },
+    scheme: {
+      format: core.FORMAT, version: core.FORMAT_VERSION,
+      project: { ...core.PROJECT_DEFAULTS, title }, opItems: [], racks: [], netCabs: [], autoCabs: [],
+    },
+  });
+}
+
 // Ожидание условия с опросом раз в 20 мс (темпом UI-тестов) до таймаута.
 // Возвращает true, если условие наступило; false — по истечении таймаута.
 const waitFor = async (predicate, timeoutMs = 10000) => {
@@ -113,6 +123,48 @@ test('после перезагрузки восстанавливается с�
   const app = await openApp({ storage: { [core.STORAGE_KEY]: core.serializeState(state) } });
   assert.ok(app.svgTexts().includes('Сохранённая схема'));
   assert.ok(!app.svgTexts().includes('Серверная стойка №1'));
+  app.w.close();
+});
+
+test('разделённое автосохранение merged-проекта восстанавливается целиком', async () => {
+  const app = await openApp({ storage: { [core.STORAGE_KEY]: core.serializeState(mergedState('Merged')) } });
+  await app.type(app.field('Название схемы'), 'Edited merged');
+  const scheme = app.w.localStorage.getItem(core.STORAGE_KEY);
+  const sections = app.w.localStorage.getItem(core.STORAGE_SECTIONS_KEY);
+  assert.equal(JSON.parse(scheme).meta, undefined, 'в ключе схемы нет больших разделов');
+  assert.equal(JSON.parse(sections).meta.customer, 'Customer');
+  app.w.close();
+
+  const reloaded = await openApp({ storage: {
+    [core.STORAGE_KEY]: scheme, [core.STORAGE_SECTIONS_KEY]: sections,
+  } });
+  assert.ok(reloaded.svgTexts().includes('Edited merged'));
+  await reloaded.tab('Сводка проекта');
+  assert.ok(reloaded.$('[data-testid="merged-summary"]').textContent.includes('Customer'),
+    'разделы проекта восстановлены из отдельного ключа');
+  reloaded.w.close();
+});
+
+test('старый полный файл не смешивается с устаревшими разделёнными данными', async () => {
+  const app = await openApp({ storage: {
+    [core.STORAGE_KEY]: core.serializeState(mergedState('Full saved')),
+    [core.STORAGE_SECTIONS_KEY]: JSON.stringify(mergedState('Stale').sections),
+  } });
+  assert.ok(app.svgTexts().includes('Full saved'));
+  assert.ok(!app.svgTexts().includes('Stale'));
+  app.w.close();
+});
+
+test('повреждённые разделённые данные не принимаются за пустой проект', async () => {
+  const state = mergedState('Saved');
+  const scheme = core.serializeScheme(state);
+  const app = await openApp({ storage: {
+    [core.STORAGE_KEY]: scheme, [core.STORAGE_SECTIONS_KEY]: '{bad',
+  } });
+  assert.ok(app.$('[data-testid="storage-notice"]'), 'показывается предупреждение');
+  const backup = JSON.parse(app.w.localStorage.getItem(core.STORAGE_BACKUP_KEY));
+  assert.equal(backup.saved, scheme, 'исходная схема сохранена в копии');
+  assert.equal(backup.sections, '{bad', 'исходные разделы сохранены в копии');
   app.w.close();
 });
 

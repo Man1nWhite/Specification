@@ -15,27 +15,70 @@
   // Нечитаемое сохранение не теряется при автосохранении демо-проекта:
   // отдельно откладываем исходный текст и предлагаем скачать его копию.
   function loadInitialState() {
-    let saved;
-    try { saved = window.localStorage.getItem(C.STORAGE_KEY); }
-    catch (_) { return { state: C.createDefaultState(), unreadable: null }; }
-    if (!saved) return { state: C.createDefaultState(), unreadable: null };
-    try { return { state: C.parseState(saved), unreadable: null }; }
+    let saved, sectionsText;
+    try {
+      saved = window.localStorage.getItem(C.STORAGE_KEY);
+      sectionsText = window.localStorage.getItem(C.STORAGE_SECTIONS_KEY);
+    } catch (_) { return { state: C.createDefaultState(), unreadable: null }; }
+    if (!saved && sectionsText === null) return { state: C.createDefaultState(), unreadable: null };
+    // Новый формат: схема лежит в STORAGE_KEY, чтение-только разделы — в
+    // STORAGE_SECTIONS_KEY. Старые полные файлы (разделы внутри STORAGE_KEY)
+    // остаются рабочими: тогда ключа разделов нет.
+    let text = saved, storageError = null;
+    if (sectionsText !== null) {
+      try {
+        const savedObject = JSON.parse(saved);
+        const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+        // Старый полный merged-файл уже содержит разделы. Не складываем его
+        // поверх устаревшего ключа sections: иначе проект теряет свои данные.
+        const completeMerged = isObject(savedObject) && isObject(savedObject.scheme)
+          && (savedObject.format === 'merged-asutp-project' || savedObject.project === undefined);
+        if (completeMerged) {
+          text = saved;
+        } else {
+          const sectionsObject = JSON.parse(sectionsText);
+          if (!isObject(savedObject) || !isObject(sectionsObject)) throw new Error('Повреждён разделённый проект');
+          // format принудительно merged: разделы не должны переопределить его
+          // и превратить вложенную схему в невалидный v1-проект.
+          text = JSON.stringify({ ...sectionsObject, format: 'merged-asutp-project', scheme: savedObject });
+        }
+      } catch (e) {
+        // Конверт с нераспознаваемым format гарантированно не будет принят как
+        // v1-проект. В нём сохраняются оба исходных куска для резервной копии.
+        storageError = e;
+        text = JSON.stringify({ format: 'structural-scheme:split-storage-backup', saved, sections: sectionsText });
+      }
+    }
+    try { return { state: C.parseState(text), unreadable: null }; }
     catch (e) {
-      console.warn('Не удалось восстановить сохранённый проект:', e);
+      console.warn('Не удалось восстановить сохранённый проект:', storageError || e);
       let backedUp = false;
       try {
-        window.localStorage.setItem(C.STORAGE_BACKUP_KEY, saved);
+        window.localStorage.setItem(C.STORAGE_BACKUP_KEY, text);
         backedUp = true;
       } catch (_) { /* Копию ещё можно скачать, даже если хранилище заполнено. */ }
-      return { state: C.createDefaultState(), unreadable: { text: saved, reason: e.message, backedUp } };
+      return { state: C.createDefaultState(), unreadable: { text, reason: (storageError || e).message, backedUp } };
     }
   }
 
   // Возвращает false при отказе хранилища (квота, приватный режим): вызывающий
   // код показывает это пользователю, а не молчит за пределами консоли.
+  // Разделы общего файла не перезаписываются на каждый символ: они чтение-только
+  // и меняются только при открытии другого файла, поэтому пишутся один раз.
+  let savedSections = null;
   function saveToStorage(state) {
     try {
-      window.localStorage.setItem(C.STORAGE_KEY, C.serializeState(state));
+      if (state.sections) {
+        if (state.sections !== savedSections) {
+          window.localStorage.setItem(C.STORAGE_SECTIONS_KEY, JSON.stringify(state.sections));
+          savedSections = state.sections;
+        }
+        window.localStorage.setItem(C.STORAGE_KEY, C.serializeScheme(state));
+      } else {
+        window.localStorage.removeItem(C.STORAGE_SECTIONS_KEY);
+        savedSections = null;
+        window.localStorage.setItem(C.STORAGE_KEY, C.serializeState(state));
+      }
       return true;
     } catch (e) {
       console.warn('Не удалось сохранить проект в браузере:', e);
@@ -117,8 +160,12 @@
     ['io', 'Раскладка IO'], ['summary', 'Сводка проекта']];
 
   // Чертёж «1 расположение»: шкафы колонками, рейки — полосы used/capacity
-  // (зона P410/коммутаторов уже вычтена из ёмкости движком). Чистая строка
-  // SVG, без DOM — опасных данных здесь нет: только числа из отчёта движка.
+  // (зона P410/коммутаторов уже вычтена из ёмкости движком). Результат — строка
+  // SVG, поэтому значения из отчёта экранируем перед
+  // dangerouslySetInnerHTML: имя шкафа/стороны может прийти из чужого файла.
+  const escapeSvgText = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
   function ioLayoutSvg(out) {
     const rails = out.rails || [];
     if (!rails.length) {
@@ -143,13 +190,13 @@
       const cabH = CAB_TITLE + list.length * (RAIL_H + RAIL_GAP) + 6;
       parts.push(`<rect x="4" y="${y}" width="${cabW - 8}" height="${cabH}" rx="6" fill="#f9fafb" stroke="#d1d5db"/>`);
       const pos = out.items_per_cabinet && out.items_per_cabinet[String(cab)];
-      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${cab}`
-        + (pos !== undefined ? ` · ${pos} поз.` : '') + '</text>');
+      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${escapeSvgText(cab)}`
+        + (pos !== undefined ? ` · ${escapeSvgText(pos)} поз.` : '') + '</text>');
       let ry = y + CAB_TITLE;
       for (const r of list) {
         const w = Math.max(2, Math.round(BAR_W * r.capacity_mm / maxCap));
         const fill = Math.max(0, Math.round(w * (r.capacity_mm ? r.used_mm / r.capacity_mm : 0)));
-        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${r.side}${r.side_index}</text>`);
+        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${escapeSvgText(r.side)}${escapeSvgText(r.side_index)}</text>`);
         parts.push(`<rect x="${barX}" y="${ry}" width="${w}" height="${RAIL_H}" rx="2" fill="#e5e7eb" stroke="#9ca3af"/>`);
         if (fill > 0) parts.push(`<rect x="${barX}" y="${ry}" width="${fill}" height="${RAIL_H}" rx="2" fill="#2563eb"/>`);
         parts.push(`<text x="${barX + w + 6}" y="${ry + 11}" font-size="11" fill="#374151">`
@@ -211,7 +258,10 @@
       return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    const model = useMemo(() => C.buildScheme(state), [state]);
+    // Модель зависит только от проекта и списков: правка io/сводки не должна
+    // перестраивать чертёж. Ссылки на срезы стабильны между правками (reducer
+    // создаёт новый state через спред, сохраняя неизменные списки).
+    const model = useMemo(() => C.buildScheme(state), [project, opItems, racks, netCabs, autoCabs]);
     const svg = useMemo(() => C.toSvg(model), [model]);
     const { effTarget, effNet, effAutoTarget } = C.makeResolvers(state);
 
@@ -426,7 +476,7 @@
               ${racks.map((r, row) => html`
                 <div key=${r.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(r, row, 'Название')} value=${r.name} onChange=${e => updRack(r.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
                   <div className="col-span-3">${netSelect(effNet(r.netTarget), e => updRack(r.id, 'netTarget', e.target.value), rowLabel(r, row, 'Подключение к'))}</div>
                   <div><${Chk} aria-label=${rowLabel(r, row, 'KVM')} checked=${r.kvm} title="Стойка подключается к щиту КВМ-удлинителей (вкладка «Операторная»)"
                     onChange=${e => updRack(r.id, 'kvm', e.target.checked)} /></div>
@@ -451,9 +501,9 @@
               ${netCabs.map((c, row) => html`
                 <div key=${c.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updNet(c.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', C.toCount(e.target.value))} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', C.toCount(e.target.value))} /></div>
-                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
+                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
                   <div className="col-span-2"><${Chk} aria-label=${rowLabel(c, row, 'Внешняя связь')} checked=${c.external} onChange=${e => updNet(c.id, 'external', e.target.checked)} /></div>
                   <div><${Chk} aria-label=${rowLabel(c, row, 'ИБП')} checked=${c.ups} onChange=${e => updNet(c.id, 'ups', e.target.checked)} /></div>
                   <${DelBtn} label=${rowLabel(c, row, 'Удалить')} onClick=${() => del('netCabs')(c.id)} />
@@ -478,7 +528,7 @@
         ${autoCabs.map((c, row) => html`
           <div key=${c.id} className="flex items-start gap-2 mb-1">
             <div className="w-40 shrink-0"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updAuto(c.id, 'name', e.target.value)} /></div>
-            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', C.toCount(e.target.value))} /></div>
+            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
             <div className="w-28 shrink-0">
               <${Sel} aria-label=${rowLabel(c, row, 'Связь сверху')} value=${c.uplink} onChange=${e => updAuto(c.id, 'uplink', e.target.value)}>${options(C.AUTO_UPLINK_OPTIONS)}<//>
             </div>
@@ -536,7 +586,8 @@
         try {
           if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
           const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
-          const bom = { 'АРКС400.P410': io.p410 };
+          const bom = Object.create(null);
+          bom['АРКС400.P410'] = io.p410;
           const seen = new Set();
           for (const r of io.rows) {
             if (!(Number(r.qty) > 0)) continue;
@@ -547,7 +598,7 @@
             params['C' + r.row] = r.name;
             bom[r.name] = Number(r.qty);
           }
-          const cat = catArticles ? P.catalogMap(state.sections.catalog) : {};
+          const cat = P.catalogMap(state.sections && state.sections.catalog);
           const out = P.placeControllerPair({ params }, bom, cat);
           setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(io) });
         } catch (e) {
@@ -635,6 +686,8 @@
         className="text-sm text-gray-600">Загрузите общий файл проекта (v2), чтобы увидеть сводку ТЗ,
         сигналов, шкафов, раскладки и работ ТКП.</div>`;
       const v = (obj, key) => obj && obj[key] !== undefined ? C.unwrapValue(obj[key]) : null;
+      // Отсутствующее значение показываем тире, а не литерал «null».
+      const show = (x) => x === null || x === undefined || x === '' ? '—' : String(x);
       const meta = sec.meta || {};
       const sum = C.mergedSummary(state);
       const tkp = sec.tkp || {};
@@ -643,14 +696,14 @@
       const plc = sec.placement || {};
       const rows = [
         ['Номер ТЗ', v(meta, 'project_code')],
-        ['Заказчик / объект', `${v(meta, 'customer') || ''} / ${v(meta, 'object') || ''}`.trim()],
+        ['Заказчик / объект', `${show(v(meta, 'customer'))} / ${show(v(meta, 'object'))}`],
         ['Разделов в файле', sum.sections],
         ['Полей с происхождением', sum.provenance],
         ['Шкафов АСУ ТП (D8)', cab.length],
         ['Позиций размещения', plc.total_items !== undefined ? C.unwrapValue(plc.total_items) : '—'],
         ['Строк реестра сигналов', sig.rows !== undefined ? C.unwrapValue(sig.rows) : '—'],
         ['Классов сигналов', Array.isArray(sec.signal_classes) ? sec.signal_classes.length : '—'],
-        ['G10 / G12:G16', `${v(tkp, 'G10') || '—'} / ${['G12', 'G13', 'G14', 'G15', 'G16'].map(k => v(tkp, k)).join('/')}`],
+        ['G10 / G12:G16', `${show(v(tkp, 'G10'))} / ${['G12', 'G13', 'G14', 'G15', 'G16'].map(k => show(v(tkp, k))).join('/')}`],
         ['Схема: autoCabs / racks / netCabs / opItems', `${sum.autoCabs} / ${sum.racks} / ${sum.netCabs} / ${sum.opItems}`],
         ['Схема: DI / DO / AI / AO', `${sum.di} / ${sum.do} / ${sum.ai} / ${sum.ao}`],
       ];
@@ -668,7 +721,7 @@
           <tbody>
             ${rows.map(([k, val]) => html`<tr key=${k} className="border-b border-gray-100">
               <td className="py-1 pr-3 text-gray-600">${k}</td>
-              <td className="py-1 font-mono">${String(val)}</td>
+              <td className="py-1 font-mono">${show(val)}</td>
             </tr>`)}
           </tbody>
         </table>
@@ -684,7 +737,7 @@
           </thead>
           <tbody>
             ${cabRows.map(r => html`<tr key=${String(r[0])} className="border-b border-gray-100">
-              ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${String(cell)}</td>`)}
+              ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${show(cell)}</td>`)}
             </tr>`)}
           </tbody>
         </table>

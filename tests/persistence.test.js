@@ -38,6 +38,40 @@ test('раскладка IO переживает сохранение, загр�
   assert.deepEqual(core.normalizeIo(dirty), dirty, 'normalizeIo идемпотентен');
 });
 
+test('provenance раскладки IO сохраняется вместе со значениями', () => {
+  const source = (locator) => ({ document: 'IO', locator });
+  const wrapped = (value, locator) => ({ value, status: 'stated', source: source(locator) });
+  const state = core.normalizeState({
+    format: core.FORMAT,
+    version: core.FORMAT_VERSION,
+    project: {},
+    io: {
+      railLen: wrapped(1500, 'D18'),
+      railsPerCab: wrapped(4, 'D18'),
+      reserve: wrapped(0.1, 'D19'),
+      ctrlPair: wrapped('Yes', 'D12'),
+      p410: wrapped(2, 'D26'),
+      rows: [{
+        row: wrapped(27, 'C27'), name: wrapped('PS.4/24', 'C27'), qty: wrapped(2, 'D27'),
+      }],
+    },
+  });
+  assert.equal(state.io.railLen, 1500);
+  assert.equal(state.io.railsPerCab, 4);
+  assert.equal(state.io.ctrlPair, 'Yes');
+  assert.equal(state.io.rows[0].qty, 2);
+  assert.equal(state.provenance['io.rows.0.qty'].source.locator, 'D27');
+
+  const saved = JSON.parse(core.serializeState(state));
+  assert.equal(saved.io.railLen.value, 1500);
+  assert.equal(saved.io.rows[0].qty.value, 2);
+  assert.equal(saved.io.rows[0].qty.source.locator, 'D27');
+  const restored = core.parseState(JSON.stringify(saved));
+  assert.deepEqual(restored.io, state.io);
+  assert.equal(restored.provenance['io.railLen'].status, 'stated');
+  assert.equal(restored.provenance['io.rows.0.qty'].source.locator, 'D27');
+});
+
 test('недостающие поля заполняются значениями по умолчанию, лишние отбрасываются', () => {
   const state = core.normalizeState({
     project: { title: 'Моя схема', unknown: 1, showNotes: 'yes' },
@@ -115,6 +149,22 @@ test('перечислимые поля принимают только изве
   assert.equal(ok.autoCabs[1].uplink, 'Оптика');
 });
 
+test('ключи __proto__ из файла не меняют прототипы внутреннего состояния', () => {
+  const state = core.normalizeState(JSON.parse('{"project":{"__proto__":{"title":"polluted"}}}'));
+  assert.equal(state.project.title, core.PROJECT_DEFAULTS.title);
+  const merged = core.normalizeState(JSON.parse('{"format":"merged-asutp-project","__proto__":{"meta":{"fileName":"evil"}},"scheme":{"format":"structural-scheme","version":2,"project":{}}}'));
+  assert.equal(Object.getPrototypeOf(merged.sections), null);
+  assert.equal(merged.sections.meta, undefined);
+});
+
+test('provenance из файла не наследует прототип и сохраняет собственные поля', () => {
+  const state = core.normalizeState(JSON.parse('{"format":"merged-asutp-project","version":1,"scheme":{"format":"structural-scheme","version":2,"project":{"title":{"value":"x","status":"stated","source":{"document":"d","locator":"l"}}},"__proto__":{"value":1,"status":"stated","source":{"document":"d","locator":"l"}}}}'));
+  assert.equal(Object.getPrototypeOf(state.provenance), null);
+  assert.equal(state.project.title, 'x');
+  assert.equal(state.provenance['project.title'].status, 'stated');
+  assert.equal(Object.prototype.hasOwnProperty.call(state.provenance, 'project.title'), true);
+});
+
 test('количества из чужого файла — целые неотрицательные числа', () => {
   const s = core.normalizeState({
     racks: [{ servers: -3 }, { servers: 'abc' }, { servers: '' }],
@@ -123,7 +173,7 @@ test('количества из чужого файла — целые неот�
   });
   assert.equal(s.racks[0].servers, 0);
   assert.equal(s.racks[1].servers, core.ITEM_DEFAULTS.racks.servers);
-  assert.equal(s.racks[2].servers, 0, 'пустое количество оборудования не остаётся строкой');
+  assert.equal(s.racks[2].servers, '', 'пустое количество оборудования остаётся пустым');
   assert.equal(s.netCabs[0].switches, 2);
   assert.equal(s.netCabs[0].fw, core.ITEM_DEFAULTS.netCabs.fw);
   assert.equal(s.autoCabs[0].diN, core.COUNT_MAX);
@@ -145,4 +195,18 @@ test('serializeState зажимает blocksPerRow «грязного» сост
   state.project.blocksPerRow = '99';
   const once = core.parseState(core.serializeState(state));
   assert.deepEqual(core.parseState(core.serializeState(once)), once);
+});
+
+test('сводка суммирует количества числами, не склеивая пустые значения', () => {
+  const state = core.normalizeState({ autoCabs: [
+    { id: 'a', diN: '', doN: 2, aiN: '3', aoN: '' },
+    { id: 'b', diN: 4, doN: '', aiN: 5, aoN: 6 },
+  ] });
+  assert.equal(state.autoCabs[0].diN, '', 'пустое значение остаётся пустым после загрузки');
+  const summary = core.mergedSummary(state);
+  assert.deepEqual(
+    [summary.di, summary.do, summary.ai, summary.ao],
+    [4, 2, 8, 6],
+    'пустое значение не даёт вклад, а числовая строка суммируется как число',
+  );
 });

@@ -423,7 +423,16 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (c.rs485) s.push({ k: 'RS-485' });
     return s;
   };
-  const fileNameOf = (project) => (project.fileName || 'scheme').replace(/[^\wа-яА-ЯёЁ-]+/g, '_');
+  const fileNameOf = (project) => {
+    let name = 'scheme';
+    try {
+      const raw = project && project.fileName;
+      if (raw) name = String(raw);
+    } catch (_) { /* Необычный объект из импорта не должен ломать экспорт. */ }
+    // Пустой массив и объект с пустым toString не должны дать пустое имя
+    // файла после очистки разделителей.
+    return name.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'scheme';
+  };
 
   // ---------- Концы связей шкаф-шкаф на нижней грани ----------
   // По нижней грани шкафа равномерно стоят стрелки DI/DO/AI/AO/RS-485. Связь
@@ -571,25 +580,28 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
       return typeof n === 'number' && Number.isFinite(n) ? n : null;
     };
-    const railLen = num(s.railLen);
-    const reserve = num(s.reserve);
+    const railLen = num(unwrapValue(s.railLen));
+    const reserve = num(unwrapValue(s.reserve));
+    const railsPerCab = Number(unwrapValue(s.railsPerCab));
+    const ctrlPair = unwrapValue(s.ctrlPair);
     const seen = new Set();
     const rows = [];
     for (const r of Array.isArray(s.rows) ? s.rows : []) {
       if (!isPlainObject(r)) continue;
-      const row = Math.floor(Number(r.row));
+      const row = Math.floor(Number(unwrapValue(r.row)));
       if (!IO_ROW_MAP.has(row) || seen.has(row)) continue;
       seen.add(row);
-      const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : IO_ROW_MAP.get(row);
-      rows.push({ row, name, qty: toCount(r.qty, 0) });
+      const rawName = unwrapValue(r.name);
+      const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : IO_ROW_MAP.get(row);
+      rows.push({ row, name, qty: toCount(unwrapValue(r.qty), 0) });
     }
     rows.sort((a, b) => a.row - b.row);
     return {
       railLen: railLen !== null && railLen > 0 ? railLen : IO_DEFAULTS.railLen,
-      railsPerCab: IO_RAILS.includes(Number(s.railsPerCab)) ? Number(s.railsPerCab) : IO_DEFAULTS.railsPerCab,
+      railsPerCab: IO_RAILS.includes(railsPerCab) ? railsPerCab : IO_DEFAULTS.railsPerCab,
       reserve: reserve !== null ? Math.min(0.9, Math.max(0, reserve)) : IO_DEFAULTS.reserve,
-      ctrlPair: s.ctrlPair === 'Yes' ? 'Yes' : 'No',
-      p410: toCount(s.p410, IO_DEFAULTS.p410),
+      ctrlPair: ctrlPair === 'Yes' ? 'Yes' : 'No',
+      p410: toCount(unwrapValue(s.p410), IO_DEFAULTS.p410),
       rows,
     };
   }
@@ -644,12 +656,19 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const FORMAT_VERSION = 2;
   const STORAGE_KEY = 'structural-scheme:project';
   const STORAGE_BACKUP_KEY = STORAGE_KEY + ':unreadable';
+  // Разделы общего файла (meta, signals, cabinets, placement, tkp, …) — только
+  // для чтения в интерфейсе и занимают основную часть файла. Автосохранение
+  // пишет их отдельно и только когда они сменились, а в STORAGE_KEY держит
+  // лишь редактируемую схему: иначе каждый символ перезаписывал бы 1,6 МБ.
+  const STORAGE_SECTIONS_KEY = STORAGE_KEY + ':sections';
 
   const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
   // Обёртка происхождения: { value, status, source }. Во внутреннем состоянии
   // хранятся «голые» значения, а provenance — отдельной картой по путям,
   // чтобы buildScheme/app.js не менялись и v1-проекты работали как раньше.
-  const unwrapValue = v => (isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v) ? v.value : v;
+  function unwrapValue(v) {
+    return (isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v) ? v.value : v;
+  }
   const isProvenance = v => isPlainObject(v) && 'status' in v && 'source' in v && 'value' in v;
 
   function collectProvenance(src, prefix, out) {
@@ -667,13 +686,16 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function wrapFields(obj, prefix, prov) {
     const out = {};
     Object.keys(obj).forEach(k => {
-      const pv = prov && prov[`${prefix}.${k}`];
+      const path = `${prefix}.${k}`;
+      const pv = prov && Object.prototype.hasOwnProperty.call(prov, path) ? prov[path] : null;
       out[k] = pv ? { value: obj[k], status: pv.status, source: pv.source } : obj[k];
     });
     return out;
   }
 
-  function serializeState(state) {
+  // Объект схемы — редактируемая часть файла: проект, io и списки. Входит и в
+  // полный файл ({ ...sections, scheme }), и в автосохранение.
+  function schemeObject(state) {
     // blocksPerRow записывается зажатым: даже если поле ввода отредактировано
     // в мусор, файл не получит недопустимое значение (лист не растянется,
     // PNG не выйдет за пределы canvas). Формат задаёт normalizePerRow —
@@ -692,26 +714,38 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // файл проекта без io восстанавливается байт-в-байт (приёмка E.6),
     // значения подставляет интерфейс при отсутствии.
     const io = state.io === undefined || state.io === null ? null : normalizeIo(state.io);
+    const out = { format: FORMAT, version: FORMAT_VERSION, project };
+    if (io) {
+      if (prov) {
+        out.io = wrapFields(io, 'io', prov);
+        out.io.rows = io.rows.map((row, i) => wrapFields(row, `io.rows.${i}`, prov));
+      } else {
+        out.io = io;
+      }
+    }
+    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
+    return out;
+  }
+
+  function serializeState(state) {
+    const scheme = schemeObject(state);
     if (state.sections) {
       // Полный общий файл проекта: разделы (meta, signals, cabinets, placement,
       // specification, tkp, …) сохраняются дословно вместе с source/status.
-      const scheme = { format: FORMAT, version: FORMAT_VERSION, project };
-      if (io) scheme.io = io;
-      LIST_KEYS.forEach(k => {
-        scheme[k] = list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov));
-      });
       return JSON.stringify({ ...state.sections, scheme }, null, 2);
     }
-    const out = { format: FORMAT, version: FORMAT_VERSION, project };
-    if (io) out.io = io;
-    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
-    return JSON.stringify(out, null, 2);
+    return JSON.stringify(scheme, null, 2);
+  }
+
+  // Только схема, без разделов: её пишет автосохранение на каждый символ.
+  function serializeScheme(state) {
+    return JSON.stringify(schemeObject(state), null, 2);
   }
 
   // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ),
   // а не из демонстрационных значений поля.
   function deriveCabinetCounts(raw) {
-    const totals = {};
+    const totals = Object.create(null);
     if (!Array.isArray(raw.cabinets)) return totals;
     raw.cabinets.forEach(cab => {
       const kp = unwrapValue(cab && cab.kp);
@@ -745,22 +779,37 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return out;
   }
 
+  const readVersion = (value, fallback = 1) => {
+    const v = value == null || value === '' ? fallback : value;
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      throw new Error('Файл содержит недопустимую версию проекта.');
+    }
+    return v;
+  };
+
   function normalizeState(raw) {
     if (!isPlainObject(raw)) throw new Error('Файл не содержит проект структурной схемы.');
     const isMergedFile = raw.format === 'merged-asutp-project' && isPlainObject(raw.scheme);
     if (raw.format !== undefined && raw.format !== FORMAT && !isMergedFile) {
       throw new Error('Файл не является проектом структурной схемы.');
     }
-    const rawVersion = isMergedFile && typeof raw.scheme.version === 'number' ? raw.scheme.version : raw.version;
-    const version = typeof rawVersion === 'number' ? rawVersion : 1;
+    if (isMergedFile && raw.scheme.format != null && raw.scheme.format !== FORMAT) {
+      throw new Error('Вложенная схема имеет неверный формат.');
+    }
+    // В merged-файле версия обёртки и версия вложенной схемы могут отличаться.
+    // Проверяем обе, но данные всегда читаем из scheme: иначе старый merged-v1
+    // или файл без version превращается в пустой проект с значениями по умолчанию.
+    const outerVersion = isMergedFile ? readVersion(raw.version) : null;
+    const nestedVersion = isMergedFile ? readVersion(raw.scheme.version, outerVersion) : null;
+    const version = isMergedFile ? Math.max(outerVersion, nestedVersion) : readVersion(raw.version);
     if (version > FORMAT_VERSION) {
       throw new Error('Проект сохранён в более новом формате, обновите приложение.');
     }
-    const merged = version >= 2;
-    const src = merged && isPlainObject(raw.scheme) ? raw.scheme : raw;
+    const merged = isMergedFile || version >= 2;
+    const src = isMergedFile ? raw.scheme : raw;
     const plain = obj => {
       if (!isPlainObject(obj)) return obj;
-      const out = {};
+      const out = Object.create(null);
       Object.keys(obj).forEach(k => { out[k] = unwrapValue(obj[k]); });
       return out;
     };
@@ -775,17 +824,27 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     LIST_KEYS.forEach(k => {
       const list = Array.isArray(src[k]) ? src[k] : [];
       state[k] = list.filter(isPlainObject).map((item, idx) => {
-        const it = pickKnown(plain(item), ITEM_DEFAULTS[k]);
+        const rawItem = plain(item);
+        const it = pickKnown(rawItem, ITEM_DEFAULTS[k]);
+        // Табл. А.2 — источник только для отсутствующих количеств. Значение,
+        // уже записанное в scheme (в том числе правка пользователя), не
+        // перетираем: иначе оно молча откатывалось бы при каждом открытии.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
           const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
           const kp = tokens.find(tok => Object.prototype.hasOwnProperty.call(cabCounts, tok));
-          if (kp) Object.assign(it, cabCounts[kp]);
+          if (kp) {
+            const cab = cabCounts[kp];
+            ['diN', 'doN', 'aiN', 'aoN'].forEach(f => {
+              if (rawItem[f] === undefined) it[f] = cab[f];
+            });
+          }
         }
-        // Пустая строка скрывает количество сигнала (signalLabel), остальные
-        // числовые поля получают целое значение в допустимых пределах.
+        // Пустая строка — законное значение числового поля (пользователь может
+        // очистить его в интерфейсе); схему оно не ломает, а в файле остаётся
+        // пустым. Остальные числа приводятся к целому в допустимых пределах.
         Object.keys(ITEM_DEFAULTS[k]).forEach(f => {
           const d = ITEM_DEFAULTS[k][f];
-          if (typeof d === 'number' && !(k === 'autoCabs' && ['diN', 'doN', 'aiN', 'aoN'].includes(f) && it[f] === '')) {
+          if (typeof d === 'number' && it[f] !== '') {
             it[f] = toCount(it[f], d);
           }
         });
@@ -799,11 +858,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       });
     });
     if (merged) {
-      const prov = {};
+      const prov = Object.create(null);
       collectProvenance(src, '', prov);
       if (Object.keys(prov).length) state.provenance = prov;
       if (isPlainObject(raw.scheme)) {
-        const sections = {};
+        const sections = Object.create(null);
         Object.keys(raw).forEach(k => {
           if (k !== 'scheme') sections[k] = raw[k];
         });
@@ -814,7 +873,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   function mergedSummary(state) {
-    const sum = key => state.autoCabs.reduce((a, c) => a + c[key], 0);
+    // Пустое количество — не строка для конкатенации: оно не даёт вклад в
+    // сводку, а числовые значения из поля ввода суммируются как числа.
+    const sum = key => state.autoCabs.reduce((a, c) => a + toCount(c && c[key], 0), 0);
     return {
       autoCabs: state.autoCabs.length,
       racks: state.racks.length,
@@ -833,12 +894,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function projectFileName(state) {
     const v = state.sections && state.sections.meta && state.sections.meta.fileName;
     const name = unwrapValue(v) || (state.project && state.project.fileName);
-    return fileNameOf({ fileName: name == null || name === '' ? 'structural_scheme' : String(name) });
+    return fileNameOf({ fileName: name == null || name === '' ? 'structural_scheme' : name });
   }
 
   function parseState(text) {
     let raw;
-    try { raw = JSON.parse(text); } catch (e) { throw new Error('Файл повреждён или не является JSON.'); }
+    try { raw = JSON.parse(text); } catch (e) { throw new Error('Файл повреждён или не является JSON.', { cause: e }); }
     return normalizeState(raw);
   }
 
@@ -1333,7 +1394,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function pickGapNudge(pair, nudges, model, roundKeys) {
     if (pair[0].horizontal) return null;
     for (const s of pair) {
-      for (const [app, side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
+      for (const [app, _side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
         if (!app.run || Math.abs(app.run.ax - s.fixed) >= 0.05) continue;
         const key = app.run.key;
         if (nudges.has(key)) continue;
@@ -1490,21 +1551,21 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (b.kind === 'item') return [it.type];
     if (b.kind === 'panel') return ['KVM-удлинители', `Стоек подключено: ${state.racks.filter(r => r.kvm).length}`];
     if (b.kind === 'rack') {
-      const l = [`Серверов: ${it.servers}`];
+      const l = [`Серверов: ${toCount(it.servers, 0)}`];
       if (it.ntp) l.push('Сервер NTP');
       if (it.kvm) l.push('KVM');
       if (it.ups) l.push('ИБП RACK');
       return l;
     }
     if (b.kind === 'net') {
-      const l = [`Коммутаторов: ${it.switches}`];
+      const l = [`Коммутаторов: ${toCount(it.switches, 0)}`];
       if (it.fw > 0) l.push(`Межсетевых экранов: ${it.fw}`);
       if (it.cross > 0) l.push(`Опт. кроссов: ${it.cross}`);
       if (it.external) l.push('Внешняя связь');
       if (it.ups) l.push('ИБП RACK');
       return l;
     }
-    return [`Контроллеров: ${it.ctrls}`];
+    return [`Контроллеров: ${toCount(it.ctrls, 0)}`];
   }
 
   // ============================================================
@@ -1761,12 +1822,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   return {
     COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
     PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    STORAGE_SECTIONS_KEY,
     IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
     unwrapValue, isProvenance, projectFileName, mergedSummary,
     COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
     uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,
     createDefaultState, newOpItem, newRack, newNetCab, newAutoCab,
-    serializeState, normalizeState, parseState, makeResolvers,
+    serializeState, serializeScheme, normalizeState, parseState, makeResolvers,
     cabLinkX, buildScheme, toSvg, toDrawio,
   };
 });
@@ -1796,18 +1858,20 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
   const RELAY_CH_DEFAULT = 8;
-  const BAR_CH_DEFAULT = 1;
   const RELAYS_PER_DIO64 = 8;
   const RELAYS_PER_DIO32 = 4;
   const DI_PER_CTRL = 4;
   const DO_PER_CTRL = 4;
-  const SWITCH_RESERVE_ALL_RAILS = true;
   const PLAN_NODE_LIMIT = 300000;
   const PLAN_SEARCH_BLOCK_LIMIT = 120;
+  // Защита от повреждённого BOM: результат раскладки также является выводом
+  // для пользователя, поэтому бесконечно большой вход нельзя развернуть в
+  // циклы. Запас значительно выше реального job (1 539 позиций / 25 шкафов).
+  const PLAN_ITEM_LIMIT = 10000;
+  const PLAN_CABINET_LIMIT = 1000;
 
   const TYP_NONE = 0, TYP_DI = 1, TYP_DO = 2, TYP_DIO32 = 32, TYP_DIO64 = 64;
   const FAM_TC = 1, FAM_AI = 2, FAM_DIO = 3;
-  const DIR_AI = 1, DIR_AI_AO = 3;
 
   const DEF_ROWS = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 47, 49, 50, 51, 52, 53, 54, 55];
   const DEF_LENS_FALLBACK = [35, 164, 164, 157, 157, 157, 157, 110, 110, 100, 100, 23, 13, 23, 23, 13, 13, 13, 23];
@@ -1834,6 +1898,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     12: 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)',
     15: 'модуль шире полезной длины рейки',
     28: 'реле не назначены ни P410, ни DIO',
+    31: 'реле, закреплённое за DIO, нельзя разместить отдельно',
     42: 'связка не влезает целиком даже в пустой шкаф',
     46: 'достигнут предел поиска укладки',
     47: 'группа не влезает целиком даже в пустой шкаф',
@@ -1852,7 +1917,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // { width, channels } по первой годной строке Service (как VBA: первый
   // ненулевой width и channels независимо друг от друга).
   function catalogMap(catalogSection) {
-    const out = {};
+    // Прототип -null: артикул из чужого файла может называться «__proto__»,
+    // «constructor» или «toString» и не должен попадать в разметку или менять
+    // прототип словаря.
+    const out = Object.create(null);
     if (!catalogSection || !Array.isArray(catalogSection.articles)) return out;
     for (const a of catalogSection.articles) {
       if (!a || typeof a.article !== 'string') continue;
@@ -1863,8 +1931,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       let channels = out[short] ? out[short].channels : null;
       for (const s of svc) {
         if (!s || typeof s !== 'object') continue;
-        if (width == null && typeof s.width === 'number' && s.width > 0) width = s.width;
-        if (channels == null && typeof s.channels === 'number' && s.channels > 0) channels = s.channels;
+        if (width == null && typeof s.width === 'number' && Number.isFinite(s.width) && s.width > 0) width = s.width;
+        if (channels == null && typeof s.channels === 'number' && Number.isFinite(s.channels) && s.channels > 0) channels = s.channels;
         if (width != null && channels != null) break;
       }
       out[short] = { width, channels };
@@ -1873,6 +1941,18 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   const inList = (r, list) => list.includes(r);
+  // Все словари, ключи которых могут прийти из файла проекта, читаются только
+  // как собственные свойства: «constructor»/«toString» не должны стать функциями.
+  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+  function readQuantity(value, label) {
+    if (value == null || value === '') return 0;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+      throw new Error(`placement: ${label} должно быть целым неотрицательным числом`);
+    }
+    return n;
+  }
+  const paramNumber = (value, fallback) => value == null || value === '' ? fallback : Number(value);
   const cleanName = (s, row) => {
     const p = String(s || '').indexOf('АРКС400.');
     const res = (p >= 0 ? String(s).slice(p + 'АРКС400.'.length) : String(s || '')).trim();
@@ -1899,15 +1979,24 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     DEF_ROWS.forEach((row, t) => {
       const full = params[`C${row}`];
       if (typeof full !== 'string') return;
-      const qty = Number(bom[full] || 0);
+      const qty = readQuantity(own(bom, full), `количество строки ${row}`);
       if (!qty) return;
+      if (qty > PLAN_ITEM_LIMIT - mods.length) {
+        throw new Error(`placement: превышен предел ${PLAN_ITEM_LIMIT} позиций раскладки`);
+      }
       const name = cleanName(full, row);
-      const via = cat && cat[name];
-      const len = (via && via.width) || SERVICE_WIDTH[name] || DEF_LENS_FALLBACK[t];
+      const via = cat && own(cat, name);
+      const len = (via && via.width) || own(SERVICE_WIDTH, name) || DEF_LENS_FALLBACK[t];
       const typ = typeOf(row, name);
       const ch = typ === TYP_DI || typ === TYP_DO
-        ? ((via && via.channels) || SERVICE_CHANNELS[name] || RELAY_CH_DEFAULT)
+        ? ((via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT)
         : 0;
+      if (!Number.isFinite(len) || len <= 0) {
+        throw new Error(`placement: некорректная ширина модуля ${name}`);
+      }
+      if (!Number.isFinite(ch) || ch < 0) {
+        throw new Error(`placement: некорректное число каналов модуля ${name}`);
+      }
       for (let k = 0; k < qty; k++) {
         mods.push({
           idx: mods.length + 1, name, row, len, ch,
@@ -2135,6 +2224,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   function addCabinet(eng, kind) {
+    if (eng.cabCount >= PLAN_CABINET_LIMIT) {
+      throw new Error(`placement: превышен предел ${PLAN_CABINET_LIMIT} шкафов`);
+    }
     eng.cabCount++;
     const firstRail = eng.railCount + 1;
     const frontN = eng.gTwoSided ? Math.floor(eng.gRailsTotal / 2) : eng.gRailsTotal;
@@ -2204,12 +2296,24 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
-    const gRailsTotal = Number(params.D18 || 8);
-    const gRailLen = Number(params.B18 || 1800);
-    const gFreeFrac = Number(params.D19 || 0);
+    const gRailsTotal = paramNumber(params.D18, 8);
+    const gRailLen = paramNumber(params.B18, 1800);
+    const gFreeFrac = paramNumber(params.D19, 0);
+    if (![3, 4, 6, 8].includes(gRailsTotal)) {
+      throw ioError(12, 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)');
+    }
+    if (!Number.isFinite(gRailLen) || gRailLen <= 0) {
+      throw ioError(10, 'B18 — ошибка ячейки или значение ≤0 (длина рейки)');
+    }
+    if (!Number.isFinite(gFreeFrac) || gFreeFrac < 0 || gFreeFrac >= 1) {
+      throw new Error('placement: D19 должен быть конечным числом от 0 до 1 (не включая 1)');
+    }
     const gTwoSided = gRailsTotal === 6 || gRailsTotal === 8;
     const gCtrlPerBlock = String(params.D12 || '').toLowerCase() === 'yes' ? 2 : 1;
-    const ctrlCount = Number(bomEntry['АРКС400.P410'] || 0);
+    const ctrlCount = readQuantity(own(bomEntry, 'АРКС400.P410'), 'количество P410');
+    if (ctrlCount > PLAN_CABINET_LIMIT * gCtrlPerBlock) {
+      throw new Error(`placement: превышен предел ${PLAN_CABINET_LIMIT} шкафов для P410`);
+    }
     const eng = {
       gRailsTotal, gRailLen, gFreeFrac, gTwoSided, gCtrlPerBlock, gCtrlRemain: ctrlCount,
       mods: buildModules(ioEntry, bomEntry, catalog), bundles: [], bundleCount: 0,
@@ -2255,7 +2359,6 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const freeForDio = (typ) => bundles.slice(1).filter(b =>
       !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ).length;
     const dioIdxList = mods.map((m, i) => m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0).filter(Boolean);
-    const lastDio = dioIdxList[dioIdxList.length - 1] || 0;
     for (const modIdx of dioIdxList) {
       const limit = mods[modIdx - 1].grpType === TYP_DIO64 ? RELAYS_PER_DIO64 : RELAYS_PER_DIO32;
       let takeDI = Math.min(freeForDio(TYP_DI), limit);
@@ -2376,6 +2479,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   const api = {
     placeControllerPair, buildModules, catalogMap, ioError,
     SERVICE_WIDTH, SERVICE_CHANNELS, DEF_ROWS, IO_ERRORS,
+    PLAN_ITEM_LIMIT, PLAN_CABINET_LIMIT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.placement = api;
@@ -2404,27 +2508,70 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // Нечитаемое сохранение не теряется при автосохранении демо-проекта:
   // отдельно откладываем исходный текст и предлагаем скачать его копию.
   function loadInitialState() {
-    let saved;
-    try { saved = window.localStorage.getItem(C.STORAGE_KEY); }
-    catch (_) { return { state: C.createDefaultState(), unreadable: null }; }
-    if (!saved) return { state: C.createDefaultState(), unreadable: null };
-    try { return { state: C.parseState(saved), unreadable: null }; }
+    let saved, sectionsText;
+    try {
+      saved = window.localStorage.getItem(C.STORAGE_KEY);
+      sectionsText = window.localStorage.getItem(C.STORAGE_SECTIONS_KEY);
+    } catch (_) { return { state: C.createDefaultState(), unreadable: null }; }
+    if (!saved && sectionsText === null) return { state: C.createDefaultState(), unreadable: null };
+    // Новый формат: схема лежит в STORAGE_KEY, чтение-только разделы — в
+    // STORAGE_SECTIONS_KEY. Старые полные файлы (разделы внутри STORAGE_KEY)
+    // остаются рабочими: тогда ключа разделов нет.
+    let text = saved, storageError = null;
+    if (sectionsText !== null) {
+      try {
+        const savedObject = JSON.parse(saved);
+        const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+        // Старый полный merged-файл уже содержит разделы. Не складываем его
+        // поверх устаревшего ключа sections: иначе проект теряет свои данные.
+        const completeMerged = isObject(savedObject) && isObject(savedObject.scheme)
+          && (savedObject.format === 'merged-asutp-project' || savedObject.project === undefined);
+        if (completeMerged) {
+          text = saved;
+        } else {
+          const sectionsObject = JSON.parse(sectionsText);
+          if (!isObject(savedObject) || !isObject(sectionsObject)) throw new Error('Повреждён разделённый проект');
+          // format принудительно merged: разделы не должны переопределить его
+          // и превратить вложенную схему в невалидный v1-проект.
+          text = JSON.stringify({ ...sectionsObject, format: 'merged-asutp-project', scheme: savedObject });
+        }
+      } catch (e) {
+        // Конверт с нераспознаваемым format гарантированно не будет принят как
+        // v1-проект. В нём сохраняются оба исходных куска для резервной копии.
+        storageError = e;
+        text = JSON.stringify({ format: 'structural-scheme:split-storage-backup', saved, sections: sectionsText });
+      }
+    }
+    try { return { state: C.parseState(text), unreadable: null }; }
     catch (e) {
-      console.warn('Не удалось восстановить сохранённый проект:', e);
+      console.warn('Не удалось восстановить сохранённый проект:', storageError || e);
       let backedUp = false;
       try {
-        window.localStorage.setItem(C.STORAGE_BACKUP_KEY, saved);
+        window.localStorage.setItem(C.STORAGE_BACKUP_KEY, text);
         backedUp = true;
       } catch (_) { /* Копию ещё можно скачать, даже если хранилище заполнено. */ }
-      return { state: C.createDefaultState(), unreadable: { text: saved, reason: e.message, backedUp } };
+      return { state: C.createDefaultState(), unreadable: { text, reason: (storageError || e).message, backedUp } };
     }
   }
 
   // Возвращает false при отказе хранилища (квота, приватный режим): вызывающий
   // код показывает это пользователю, а не молчит за пределами консоли.
+  // Разделы общего файла не перезаписываются на каждый символ: они чтение-только
+  // и меняются только при открытии другого файла, поэтому пишутся один раз.
+  let savedSections = null;
   function saveToStorage(state) {
     try {
-      window.localStorage.setItem(C.STORAGE_KEY, C.serializeState(state));
+      if (state.sections) {
+        if (state.sections !== savedSections) {
+          window.localStorage.setItem(C.STORAGE_SECTIONS_KEY, JSON.stringify(state.sections));
+          savedSections = state.sections;
+        }
+        window.localStorage.setItem(C.STORAGE_KEY, C.serializeScheme(state));
+      } else {
+        window.localStorage.removeItem(C.STORAGE_SECTIONS_KEY);
+        savedSections = null;
+        window.localStorage.setItem(C.STORAGE_KEY, C.serializeState(state));
+      }
       return true;
     } catch (e) {
       console.warn('Не удалось сохранить проект в браузере:', e);
@@ -2506,8 +2653,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     ['io', 'Раскладка IO'], ['summary', 'Сводка проекта']];
 
   // Чертёж «1 расположение»: шкафы колонками, рейки — полосы used/capacity
-  // (зона P410/коммутаторов уже вычтена из ёмкости движком). Чистая строка
-  // SVG, без DOM — опасных данных здесь нет: только числа из отчёта движка.
+  // (зона P410/коммутаторов уже вычтена из ёмкости движком). Результат — строка
+  // SVG, поэтому значения из отчёта экранируем перед
+  // dangerouslySetInnerHTML: имя шкафа/стороны может прийти из чужого файла.
+  const escapeSvgText = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
   function ioLayoutSvg(out) {
     const rails = out.rails || [];
     if (!rails.length) {
@@ -2532,13 +2683,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       const cabH = CAB_TITLE + list.length * (RAIL_H + RAIL_GAP) + 6;
       parts.push(`<rect x="4" y="${y}" width="${cabW - 8}" height="${cabH}" rx="6" fill="#f9fafb" stroke="#d1d5db"/>`);
       const pos = out.items_per_cabinet && out.items_per_cabinet[String(cab)];
-      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${cab}`
-        + (pos !== undefined ? ` · ${pos} поз.` : '') + '</text>');
+      parts.push(`<text x="${labelX}" y="${y + 14}" font-size="12" font-weight="bold" fill="#111827">Шкаф ${escapeSvgText(cab)}`
+        + (pos !== undefined ? ` · ${escapeSvgText(pos)} поз.` : '') + '</text>');
       let ry = y + CAB_TITLE;
       for (const r of list) {
         const w = Math.max(2, Math.round(BAR_W * r.capacity_mm / maxCap));
         const fill = Math.max(0, Math.round(w * (r.capacity_mm ? r.used_mm / r.capacity_mm : 0)));
-        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${r.side}${r.side_index}</text>`);
+        parts.push(`<text x="${labelX}" y="${ry + 11}" font-size="11" fill="#374151">${escapeSvgText(r.side)}${escapeSvgText(r.side_index)}</text>`);
         parts.push(`<rect x="${barX}" y="${ry}" width="${w}" height="${RAIL_H}" rx="2" fill="#e5e7eb" stroke="#9ca3af"/>`);
         if (fill > 0) parts.push(`<rect x="${barX}" y="${ry}" width="${fill}" height="${RAIL_H}" rx="2" fill="#2563eb"/>`);
         parts.push(`<text x="${barX + w + 6}" y="${ry + 11}" font-size="11" fill="#374151">`
@@ -2600,7 +2751,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    const model = useMemo(() => C.buildScheme(state), [state]);
+    // Модель зависит только от проекта и списков: правка io/сводки не должна
+    // перестраивать чертёж. Ссылки на срезы стабильны между правками (reducer
+    // создаёт новый state через спред, сохраняя неизменные списки).
+    const model = useMemo(() => C.buildScheme(state), [project, opItems, racks, netCabs, autoCabs]);
     const svg = useMemo(() => C.toSvg(model), [model]);
     const { effTarget, effNet, effAutoTarget } = C.makeResolvers(state);
 
@@ -2815,7 +2969,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
               ${racks.map((r, row) => html`
                 <div key=${r.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(r, row, 'Название')} value=${r.name} onChange=${e => updRack(r.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(r, row, 'Серверов')} value=${r.servers} onChange=${e => updRack(r.id, 'servers', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
                   <div className="col-span-3">${netSelect(effNet(r.netTarget), e => updRack(r.id, 'netTarget', e.target.value), rowLabel(r, row, 'Подключение к'))}</div>
                   <div><${Chk} aria-label=${rowLabel(r, row, 'KVM')} checked=${r.kvm} title="Стойка подключается к щиту КВМ-удлинителей (вкладка «Операторная»)"
                     onChange=${e => updRack(r.id, 'kvm', e.target.checked)} /></div>
@@ -2840,9 +2994,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
               ${netCabs.map((c, row) => html`
                 <div key=${c.id} className="grid grid-cols-12 gap-2 items-center mb-1">
                   <div className="col-span-4"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updNet(c.id, 'name', e.target.value)} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', C.toCount(e.target.value))} /></div>
-                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', C.toCount(e.target.value))} /></div>
-                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Коммутаторов')} value=${c.switches} onChange=${e => updNet(c.id, 'switches', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
+                  <div><${Num} aria-label=${rowLabel(c, row, 'Межсетевых экранов')} value=${c.fw} onChange=${e => updNet(c.id, 'fw', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
+                  <div className="col-span-2"><${Num} aria-label=${rowLabel(c, row, 'Оптических кроссов')} value=${c.cross} onChange=${e => updNet(c.id, 'cross', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
                   <div className="col-span-2"><${Chk} aria-label=${rowLabel(c, row, 'Внешняя связь')} checked=${c.external} onChange=${e => updNet(c.id, 'external', e.target.checked)} /></div>
                   <div><${Chk} aria-label=${rowLabel(c, row, 'ИБП')} checked=${c.ups} onChange=${e => updNet(c.id, 'ups', e.target.checked)} /></div>
                   <${DelBtn} label=${rowLabel(c, row, 'Удалить')} onClick=${() => del('netCabs')(c.id)} />
@@ -2867,7 +3021,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         ${autoCabs.map((c, row) => html`
           <div key=${c.id} className="flex items-start gap-2 mb-1">
             <div className="w-40 shrink-0"><${Inp} aria-label=${rowLabel(c, row, 'Название')} value=${c.name} onChange=${e => updAuto(c.id, 'name', e.target.value)} /></div>
-            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', C.toCount(e.target.value))} /></div>
+            <div className="w-16 shrink-0"><${Num} aria-label=${rowLabel(c, row, 'Контроллеров')} value=${c.ctrls} onChange=${e => updAuto(c.id, 'ctrls', e.target.value === '' ? '' : C.toCount(e.target.value))} /></div>
             <div className="w-28 shrink-0">
               <${Sel} aria-label=${rowLabel(c, row, 'Связь сверху')} value=${c.uplink} onChange=${e => updAuto(c.id, 'uplink', e.target.value)}>${options(C.AUTO_UPLINK_OPTIONS)}<//>
             </div>
@@ -2925,7 +3079,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         try {
           if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
           const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
-          const bom = { 'АРКС400.P410': io.p410 };
+          const bom = Object.create(null);
+          bom['АРКС400.P410'] = io.p410;
           const seen = new Set();
           for (const r of io.rows) {
             if (!(Number(r.qty) > 0)) continue;
@@ -2936,7 +3091,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
             params['C' + r.row] = r.name;
             bom[r.name] = Number(r.qty);
           }
-          const cat = catArticles ? P.catalogMap(state.sections.catalog) : {};
+          const cat = P.catalogMap(state.sections && state.sections.catalog);
           const out = P.placeControllerPair({ params }, bom, cat);
           setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(io) });
         } catch (e) {
@@ -3024,6 +3179,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         className="text-sm text-gray-600">Загрузите общий файл проекта (v2), чтобы увидеть сводку ТЗ,
         сигналов, шкафов, раскладки и работ ТКП.</div>`;
       const v = (obj, key) => obj && obj[key] !== undefined ? C.unwrapValue(obj[key]) : null;
+      // Отсутствующее значение показываем тире, а не литерал «null».
+      const show = (x) => x === null || x === undefined || x === '' ? '—' : String(x);
       const meta = sec.meta || {};
       const sum = C.mergedSummary(state);
       const tkp = sec.tkp || {};
@@ -3032,14 +3189,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       const plc = sec.placement || {};
       const rows = [
         ['Номер ТЗ', v(meta, 'project_code')],
-        ['Заказчик / объект', `${v(meta, 'customer') || ''} / ${v(meta, 'object') || ''}`.trim()],
+        ['Заказчик / объект', `${show(v(meta, 'customer'))} / ${show(v(meta, 'object'))}`],
         ['Разделов в файле', sum.sections],
         ['Полей с происхождением', sum.provenance],
         ['Шкафов АСУ ТП (D8)', cab.length],
         ['Позиций размещения', plc.total_items !== undefined ? C.unwrapValue(plc.total_items) : '—'],
         ['Строк реестра сигналов', sig.rows !== undefined ? C.unwrapValue(sig.rows) : '—'],
         ['Классов сигналов', Array.isArray(sec.signal_classes) ? sec.signal_classes.length : '—'],
-        ['G10 / G12:G16', `${v(tkp, 'G10') || '—'} / ${['G12', 'G13', 'G14', 'G15', 'G16'].map(k => v(tkp, k)).join('/')}`],
+        ['G10 / G12:G16', `${show(v(tkp, 'G10'))} / ${['G12', 'G13', 'G14', 'G15', 'G16'].map(k => show(v(tkp, k))).join('/')}`],
         ['Схема: autoCabs / racks / netCabs / opItems', `${sum.autoCabs} / ${sum.racks} / ${sum.netCabs} / ${sum.opItems}`],
         ['Схема: DI / DO / AI / AO', `${sum.di} / ${sum.do} / ${sum.ai} / ${sum.ao}`],
       ];
@@ -3057,7 +3214,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           <tbody>
             ${rows.map(([k, val]) => html`<tr key=${k} className="border-b border-gray-100">
               <td className="py-1 pr-3 text-gray-600">${k}</td>
-              <td className="py-1 font-mono">${String(val)}</td>
+              <td className="py-1 font-mono">${show(val)}</td>
             </tr>`)}
           </tbody>
         </table>
@@ -3073,7 +3230,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           </thead>
           <tbody>
             ${cabRows.map(r => html`<tr key=${String(r[0])} className="border-b border-gray-100">
-              ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${String(cell)}</td>`)}
+              ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${show(cell)}</td>`)}
             </tr>`)}
           </tbody>
         </table>

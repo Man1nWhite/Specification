@@ -24,7 +24,9 @@ test('сервер переживает некорректные запросы 
   assert.equal(await status('/node_modules/react/package.json'), 403);
   assert.equal(await status('/src/%2e%2e/node_modules/react/package.json'), 403);
   assert.equal(await status('/..%2fpackage.json'), 403, 'выход за корень');
-  assert.equal(await status('/missing-file'), 404);
+  assert.equal(await status('/io-vba/Projects/2026-11-23/%D0%90%D0%A1%D0%A3_%D0%A2%D0%9F.pdf'), 403, 'данные заказчика не отдаются');
+  assert.equal(await status('/project/anonymised-project.json'), 403, 'файл проекта вне рантайм-путей');
+  assert.equal(await status('/missing-file'), 403, 'несуществующий путь вне рантайм-списка');
   const page = await request('/');
   assert.equal(page.status, 200, 'сервер жив после всех запросов');
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
@@ -60,7 +62,7 @@ test('сервер отвечает только GET и HEAD: остальным
   assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(body), 'HEAD сообщает размер ресурса');
   assert.equal(Number(get.headers.get('content-length')), Buffer.byteLength(body), 'GET сообщает размер тела');
   const headMissing = await fetch(url('/missing-file'), { method: 'HEAD' });
-  assert.equal(headMissing.status, 404);
+  assert.equal(headMissing.status, 403);
   assert.equal(await headMissing.text(), '', 'HEAD на 404 без тела');
   const headHidden = await fetch(url('/.git/config'), { method: 'HEAD' });
   assert.equal(headHidden.status, 403);
@@ -72,8 +74,15 @@ test('resolveFile работает при корне «/»: скрытые ка�
   const os = require('node:os');
   const path = require('node:path');
   // Раньше проверка startsWith(root + path.sep) при корне '/' давала 403 везде.
-  assert.equal(resolveFile('/package.json', '/').status, 200, 'файл внутри корня «/»');
   assert.equal(resolveFile('/index.html', '/').status, 200);
+  assert.equal(resolveFile('/src/core.js', '/').status, 200, 'src/ — рантайм страницы');
+  assert.equal(resolveFile('/vendor/react.production.min.js', '/').status, 200);
+  // Всё остальное — не публичное: сервер не отдаёт ни репозиторий, ни данные
+  // заказчика из io-vba/Projects/.
+  assert.equal(resolveFile('/package.json', '/').status, 403);
+  assert.equal(resolveFile('/ROADMAP.md', '/').status, 403);
+  assert.equal(resolveFile('/project/anonymised-project.json', '/').status, 403);
+  assert.equal(resolveFile('/io-vba/Projects/2026-11-23/%D0%9A%D0%9F-1.xlsm', '/').status, 403);
   assert.equal(resolveFile('/.git/config', '/').status, 403);
   assert.equal(resolveFile('/node_modules/react/package.json', '/').status, 403);
   assert.equal(resolveFile('/%00', '/').status, 400);
@@ -92,17 +101,19 @@ test('символические ссылки не открывают файлы
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-server-'));
   const root = path.join(tmp, 'root');
   fs.mkdirSync(root);
+  fs.mkdirSync(path.join(root, 'src'));
   fs.mkdirSync(path.join(root, '.hidden'));
   fs.mkdirSync(path.join(root, 'node_modules'));
   fs.writeFileSync(path.join(tmp, 'secret'), 'outside');
   fs.writeFileSync(path.join(root, '.hidden', 'secret'), 'hidden');
   fs.writeFileSync(path.join(root, 'node_modules', 'secret'), 'modules');
-  fs.writeFileSync(path.join(root, 'public.txt'), 'public');
+  fs.writeFileSync(path.join(root, 'src', 'public.txt'), 'public');
+  fs.writeFileSync(path.join(root, 'secret.txt'), 'repo');
   try {
-    fs.symlinkSync(path.join(tmp, 'secret'), path.join(root, 'outside.txt'));
-    fs.symlinkSync('.hidden', path.join(root, 'hidden-link'));
-    fs.symlinkSync('node_modules', path.join(root, 'modules-link'));
-    fs.symlinkSync('public.txt', path.join(root, 'public-link'));
+    fs.symlinkSync(path.join(tmp, 'secret'), path.join(root, 'src', 'outside-link'));
+    fs.symlinkSync('../.hidden', path.join(root, 'src', 'hidden-link'));
+    fs.symlinkSync('../node_modules', path.join(root, 'src', 'modules-link'));
+    fs.symlinkSync('public.txt', path.join(root, 'src', 'public-link'));
   } catch (e) {
     // На Windows символические ссылки требуют developer mode или прав администратора:
     // пропускаем только эту проверку, на Linux/macOS она обязательна.
@@ -117,8 +128,9 @@ test('символические ссылки не открывают файлы
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(() => { fs.rmSync(tmp, { recursive: true, force: true }); resolve(); })));
   const request = p => fetch(`http://127.0.0.1:${server.address().port}${p}`);
-  for (const p of ['/outside.txt', '/hidden-link/secret', '/modules-link/secret']) {
+  for (const p of ['/src/outside-link', '/src/hidden-link/secret', '/src/modules-link/secret']) {
     assert.equal((await request(p)).status, 403, p);
   }
-  assert.equal(await (await request('/public-link')).text(), 'public');
+  assert.equal(await (await request('/src/public-link')).text(), 'public');
+  assert.equal((await request('/secret.txt')).status, 403, 'файл вне рантайм-путей');
 });

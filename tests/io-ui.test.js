@@ -142,3 +142,28 @@ test('ввод вкладки переживает перезагрузку и �
   assert.deepEqual(app3.errors, []);
   app3.w.close();
 });
+
+test('чертёж IO экранирует разметку в полях отчёта', async () => {
+  const app = await openApp();
+  await app.tab('Раскладка IO');
+  const payload = '<img src=x onerror="window.__ioXss=1">';
+  // Движок возвращает числовые шкафы, но чертёж — публичный вывод: проверяем
+  // и чужой/повреждённый отчёт, не полагаясь на текущие значения движка.
+  app.w.placement.placeControllerPair = () => ({
+    used_cabinets: 1, rail_count: 1, total_items: 1, controller_count: 0,
+    dialog: 'Готово!', items_per_cabinet: { [payload]: payload },
+    rails: [{
+      rail: 1, cabinet: payload, side: payload, side_index: payload,
+      used_mm: 10, capacity_mm: 100,
+    }],
+  });
+  await app.click(app.$('[data-testid="io-calc"]'));
+  assert.ok(await waitFor(() => app.$('[data-testid="io-layout"]')), 'чертёж появился');
+  const layout = app.$('[data-testid="io-layout"]');
+  assert.equal(layout.querySelector('img'), null, 'в SVG не появился элемент из текста');
+  assert.ok(layout.textContent.includes(payload), 'текст сохранился как текст');
+  assert.ok(!layout.innerHTML.includes('<img'), 'в разметке нет непэкранированного img');
+  assert.equal(app.w.__ioXss, undefined);
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});

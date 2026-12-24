@@ -11,6 +11,15 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
 };
 
+// По умолчанию отдаём только файлы, которые нужны самой странице: индекс,
+// src/ и vendor/. Остальное (io-vba/ с исходными документами заказчика, tkp/,
+// project/, tests/, tools/, схема) — не публичное: dev-сервер не должен
+// выставлять его в сеть. Список намеренно узкий.
+const isRuntimePath = (rel) => {
+  const head = rel.split(path.sep)[0];
+  return rel === 'index.html' || head === 'src' || head === 'vendor';
+};
+
 // Кривые адреса — 400, а не падение процесса. Выход за корень, скрытые каталоги
 // (.git, .github) и node_modules запрещены, в том числе после декодирования пути.
 function resolveFile(reqUrl, root = ROOT) {
@@ -25,6 +34,7 @@ function resolveFile(reqUrl, root = ROOT) {
   const rel = path.relative(root, file);
   if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return { status: 403 };
   if (rel.split(path.sep).some(p => p.startsWith('.') || p === 'node_modules')) return { status: 403 };
+  if (!isRuntimePath(rel)) return { status: 403 };
   return { status: 200, file };
 }
 
@@ -55,7 +65,8 @@ function createServer(root = ROOT) {
         if (pathError) { respond(404, undefined, 'Not found'); return; }
         const relative = path.relative(realRoot, realFile);
         if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) ||
-            relative.split(path.sep).some(p => p.startsWith('.') || p === 'node_modules')) {
+            relative.split(path.sep).some(p => p.startsWith('.') || p === 'node_modules') ||
+            !isRuntimePath(relative)) {
           respond(403, undefined, 'Forbidden'); return;
         }
         fs.readFile(realFile, (err, data) => {
@@ -73,7 +84,9 @@ function createServer(root = ROOT) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 8000;
-  const host = process.env.HOST || '0.0.0.0';
+  // По умолчанию — только loopback: HOST=0.0.0.0 включает доступ из сети
+  // осознанно, и тогда сервер отдаёт лишь index.html, src/ и vendor/.
+  const host = process.env.HOST || '127.0.0.1';
   createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
 }
 

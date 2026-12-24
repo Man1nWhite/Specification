@@ -4,8 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Единственный Python-манифест репозитория — tkp/requirements*.txt; корня нет,
+  # поэтому pip-обновления указывают на /tkp (иначе Dependabot молча не находит
+  # манифест и не открывает ни одного PR).
   - package-ecosystem: pip
-    directory: /
+    directory: /tkp
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

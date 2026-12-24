@@ -79,7 +79,29 @@ test('каталог файла проекта перекрывает встро
   ] });
   assert.deepEqual(built['PS.4/24'], { width: 47, channels: 3 }, 'первая годная строка Service');
   assert.deepEqual(built['KDO.8SR'], { width: null, channels: null }, 'без строк — пусто, не падает');
-  assert.deepEqual(placement.catalogMap(null), {}, 'нет раздела — пусто');
+  const empty = placement.catalogMap(null);
+  assert.equal(Object.getPrototypeOf(empty), null, 'словарь не наследует Object.prototype');
+  assert.deepEqual({ ...empty }, {}, 'нет раздела — пусто');
+});
+
+test('ключи каталога и BOM не наследуют прототип Object', () => {
+  const cat = placement.catalogMap({ articles: [
+    { article: 'АРКС400.__proto__', service: [{ width: 50, channels: 4 }] },
+    { article: 'АРКС400.constructor', service: [{ width: 60, channels: 6 }] },
+  ] });
+  assert.equal(Object.getPrototypeOf(cat), null);
+  assert.deepEqual(cat['__proto__'], { width: 50, channels: 4 });
+  assert.deepEqual(cat.constructor, { width: 60, channels: 6 });
+
+  const bom = Object.create(null);
+  bom.__proto__ = 1;
+  bom.constructor = 1;
+  const mods = placement.buildModules(
+    { params: { C27: '__proto__', C34: 'constructor' } }, bom, placement.catalogMap(null),
+  );
+  assert.deepEqual(mods.map(m => [m.name, m.len, m.ch]), [
+    ['__proto__', 35, 0], ['constructor', 110, 8],
+  ], 'наследуемые свойства не подменяют ширину и каналы');
 });
 
 test('ошибки движка несут код из таблицы IO_ERRORS', () => {
@@ -93,7 +115,73 @@ test('ошибки движка несут код из таблицы IO_ERRORS'
   assert.equal(codeOf(() => placement.placeControllerPair(
     { params: { C35: 'KDI.8DC24' } }, { 'KDI.8DC24': 3 },
   )), 28);
-  for (const n of [85, 28, 15, 47, 46, 10, 12]) {
+  for (const n of [85, 31, 28, 15, 47, 46, 10, 12]) {
     assert.ok(placement.IO_ERRORS[n], `у кода ${n} есть пояснение для интерфейса`);
+  }
+});
+
+test('повреждённые количества и геометрия отклоняются до циклов размещения', () => {
+  for (const qty of [Infinity, -Infinity, NaN, 1e9, -1, 1.5, 'мусор']) {
+    assert.throws(
+      () => placement.buildModules(
+        { params: { C27: 'АРКС400.PS.4/24' } }, { 'АРКС400.PS.4/24': qty },
+      ),
+      /количество строки 27|предел/,
+      `значение ${String(qty)} не должно запускать размещение`,
+    );
+  }
+  for (const qty of [Infinity, 1e9]) {
+    assert.throws(
+      () => placement.placeControllerPair({ params: {} }, { 'АРКС400.P410': qty }),
+      /P410|предел/,
+    );
+  }
+  assert.throws(() => placement.placeControllerPair({ params: { D18: Infinity } }, {}), /D18/);
+  assert.throws(() => placement.placeControllerPair({ params: { D18: 2 } }, {}), /D18/);
+  assert.throws(() => placement.placeControllerPair({ params: { B18: Infinity } }, {}), /B18/);
+  assert.throws(() => placement.placeControllerPair({ params: { D19: Infinity } }, {}), /D19/);
+});
+
+test('лимит раскладки предотвращает неограниченный рост вывода', () => {
+  assert.throws(
+    () => placement.buildModules(
+      { params: { C27: 'PS.4/24' } }, { 'PS.4/24': placement.PLAN_ITEM_LIMIT + 1 },
+    ),
+    /предел/,
+  );
+  assert.throws(
+    () => placement.placeControllerPair(
+      { params: {} },
+      { 'АРКС400.P410': placement.PLAN_CABINET_LIMIT + 1 },
+    ),
+    /предел/,
+  );
+});
+
+test('каталог и прямой вход не принимают бесконечную геометрию модулей', () => {
+  const cat = placement.catalogMap({ articles: [{
+    article: 'АРКС400.PS.4/24',
+    service: [{ width: Infinity, channels: Infinity }, { width: 50, channels: 4 }],
+  }] });
+  assert.deepEqual(cat['PS.4/24'], { width: 50, channels: 4 }, 'непригодная строка пропускается');
+  assert.throws(
+    () => placement.buildModules(
+      { params: { C27: 'PS.4/24' } }, { 'PS.4/24': 1 },
+      { 'PS.4/24': { width: Infinity, channels: 0 } },
+    ),
+    /ширина/,
+  );
+  assert.throws(
+    () => placement.buildModules(
+      { params: { C34: 'KDI.8DC24' } }, { 'KDI.8DC24': 1 },
+      { 'KDI.8DC24': { width: 120, channels: Infinity } },
+    ),
+    /каналов/,
+  );
+});
+
+test('явные нулевые и NaN параметры рейки не заменяются молча', () => {
+  for (const params of [{ D18: 0 }, { D18: NaN }, { B18: 0 }, { B18: NaN }, { D19: NaN }]) {
+    assert.throws(() => placement.placeControllerPair({ params }, {}));
   }
 });

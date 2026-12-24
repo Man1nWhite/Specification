@@ -19,7 +19,7 @@
 | `src/placement.js` | Движок раскладки DIN-реек IO (бывший конфигуратор VBA, `Module1.bas`): считает шкафы/рейки/позиции, ошибки несут `.code` (таблица «Ошибки» в git-истории `io-vba/README.md`). Входит в страницу — вкладка «Раскладка IO»; золотая сверка — `tests/placement-match.test.js`. |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
 | `io-vba/` | Исходные документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance; не перемещать) и Python-оракул укладчика `io-vba/tools/plan-spec.py`. VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
@@ -30,13 +30,15 @@
 
 ```bash
 npm ci              # один раз: зависимости для тестов и сборки
+npm run lint        # ESLint для JavaScript; запускается также в CI
 npm test            # все тесты; должны проходить перед каждым коммитом, ожидаемых падений нет
+npm run test:coverage # тесты с информационным отчётом покрытия Node.js (без порога)
 npm run build       # пересобрать index.html — обязательный шаг после любой правки src/
 npm run build:css   # после добавления/удаления Tailwind-классов
 npm run build:all   # полная пересборка: Tailwind CSS + index.html одной командой
 npm run vendor      # после смены версий react/react-dom/htm в package.json
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
-npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 0.0.0.0), порт — PORT (по умолчанию 8000)
+npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
 
 # Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
 pip install -r tkp/requirements-dev.txt pypdf==7.4.2
@@ -58,7 +60,7 @@ python3 roadmap/tools/verify_roadmap.py
 - **Одна модель — все форматы.** `buildScheme(state)` считает всю геометрию и тексты; `toSvg` (предпросмотр,
   SVG, PNG, JPG) и `toDrawio` только рисуют эту модель. Новый элемент схемы добавляйте в модель и в **оба**
   рендера; `tests/render.test.js` сверяет, что подписи в SVG и Draw.io совпадают.
-- **Трассировка основана на пользовательском `index backup.html`.** Точки выхода идут в порядке
+- **Трассировка основана на пользовательском `index backup.html`.** Сам файл в репозитории отсутствует; его геометрия закреплена в `tests/fixtures/backup-routes.json`. Точки выхода идут в порядке
   положения целей, входы — в порядке подходов, слоты зазоров распределяются отдельно по уровням,
   с пересчётом после добавления целей. `layoutWithRepair` сначала строит эту геометрию, затем
   устраняет совпавшие отрезки: сдвиг конца обычной связи на половину `EXIT_STEP`, выбор порядка
@@ -97,16 +99,21 @@ python3 roadmap/tools/verify_roadmap.py
   а не молча ничего не сохранить (`src/app.js`). Ошибка чтения файла проекта тоже выводится пользователю.
 - **Автосохранение не должно уничтожать нечитаемые данные.** До записи демо-проекта исходный текст
   сохраняется под `STORAGE_BACKUP_KEY`; интерфейс предлагает скачать копию и честно сообщает, если
-  резервная запись не удалась. Скрытие предупреждения не удаляет копию. Проверяйте также более новый
-  `FORMAT_VERSION` и отказ `localStorage.setItem`.
-- **Количества** нормализуются через `toCount`: целые от 0 до `COUNT_MAX`. Пустое количество сигнала
-  допускает `''`, чтобы не показывать число; `blocksPerRow` отдельно ограничивается `clampPerRow`.
+  резервная запись не удалась. Скрытие предупреждения не удаляет копию. Для merged-проекта разделы
+  хранятся под `STORAGE_SECTIONS_KEY`, а под `STORAGE_KEY` — только схема; старый полный файл имеет
+  приоритет над устаревшим ключом разделов. Проверяйте также более новый `FORMAT_VERSION` и отказ
+  `localStorage.setItem`.
+- **Количества** нормализуются через `toCount`: целые от 0 до `COUNT_MAX`. Пустое значение числового
+  поля допускает `''`, чтобы пользователь мог очистить его и сохранить пустоту; `blocksPerRow` отдельно
+  ограничивается `clampPerRow`.
   Идентификаторы из файла экранируются в XML-атрибутах Draw.io, а не подставляются как готовая разметка.
 - **Доступность и переносы.** `Lbl` оборачивает поле в связанный `<label>`; поля строк таблиц получают
   `aria-label` с именем и номером элемента. Заголовки и примечания заранее переносит `wrapText` в общей
   модели; оба рендера используют одни строки. Подписи сигналов имеют белую обводку/подложку.
 - **Интерфейс** пишется на htm: `` html`<${Comp} prop=${value}>…<//>` ``. JSX не работает.
-- **Локальный сервер** запрещает выход из корня, скрытые пути и `node_modules`, в том числе через
+- **Локальный сервер** по умолчанию слушает `127.0.0.1` и отдаёт только рантайм страницы
+  (`index.html`, `src/`, `vendor/`): данные заказчика и остальной репозиторий не публичные.
+  Он также запрещает выход из корня, скрытые пути и `node_modules`, в том числе через
   символические ссылки; некорректные URL не должны завершать процесс. Проверяйте `tests/serve.test.js`.
 - **Без внешних ресурсов**: никаких CDN и `fetch` — `tests/repo.test.js` проверяет, что собранная страница
   не ссылается на внешние файлы и работает офлайн.
@@ -114,7 +121,8 @@ python3 roadmap/tools/verify_roadmap.py
   а не текст исходников. Исправили ошибку — добавьте тест, который её ловит.
 - Изменили поведение или порядок работы — обновите `README.md` (для людей) и этот файл (для агентов).
 - Переносы строк — LF (`.gitattributes`).
-- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm test` на Node.js 22 и 24),
+- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm run lint && npm test` на Node.js 22 и 24),
+  `coverage` (`npm run test:coverage` на Node.js 24, информационный отчёт без порога),
   `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
   (`tools/* --check` + детерминизм на Python 3.11), `roadmap-gate` и `io-vba`
   (`io-vba/tools/plan-spec.py`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
@@ -122,7 +130,9 @@ python3 roadmap/tools/verify_roadmap.py
 - **Вкладка «Раскладка IO»** — замена Excel-конфигуратора: ввод (параметры листа «1» и строки
   27–55) живёт в `state.io` (`IO_ROWS`/`normalizeIo` в `src/core.js`), расчёт — явная кнопка
   `src/placement.js`, результат гасится при правке полей. Коды ошибок — `IO_ERRORS` движка;
-  ширины — раздел `catalog` файла проекта либо встроенный запас. Строки ввода (`IO_ROWS`)
+  ширины — раздел `catalog` файла проекта либо встроенный запас. Некорректные количества,
+  геометрия и параметры рейки отклоняются до циклов; выход ограничен `PLAN_ITEM_LIMIT` и
+  `PLAN_CABINET_LIMIT`, чтобы повреждённый BOM не зависил браузер. Строки ввода (`IO_ROWS`)
   обязаны совпадать с `DEF_ROWS` движка — это держит `tests/io-ui.test.js`. VBA-конфигуратор
   удалён: не воссоздавайте `Module1.bas` и зеркала `*-spec.py` (кроме `plan-spec.py`).
 

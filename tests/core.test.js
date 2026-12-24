@@ -26,6 +26,11 @@ test('fit обрезает длинные строки многоточием', 
 test('fileNameOf заменяет недопустимые символы, оставляя кириллицу', () => {
   assert.equal(core.fileNameOf({ fileName: 'Схема цеха №1 / v2' }), 'Схема_цеха_1_v2');
   assert.equal(core.fileNameOf({ fileName: '' }), 'scheme');
+  assert.equal(core.fileNameOf({ fileName: 123 }), '123', 'число из импортированного поля не ломает экспорт');
+  assert.equal(core.fileNameOf(null), 'scheme');
+  assert.equal(core.fileNameOf({ fileName: [] }), 'scheme', 'пустой массив не даёт пустое имя файла');
+  assert.equal(core.fileNameOf({ fileName: Object.create(null) }), 'scheme', 'объект без примитивного преобразования не ломает экспорт');
+  assert.equal(core.projectFileName({ project: { fileName: [] }, sections: { meta: { fileName: Object.create(null) } } }), 'scheme');
 });
 
 test('routeBand раскладывает пересекающиеся пролёты по разным каналам', () => {
