@@ -16,7 +16,7 @@ const waitFor = async (predicate, timeoutMs = 10000) => {
   for (;;) {
     if (predicate()) return true;
     if (Date.now() >= deadline) return false;
-    await new Promise(r => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 20));
   }
 };
 
@@ -25,9 +25,12 @@ async function openApp({ storage } = {}) {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('error', (...a) => errors.push(a.join(' ')));
   virtualConsole.on('warn', (...a) => errors.push(a.join(' ')));
-  virtualConsole.on('jsdomError', e => errors.push(String(e.stack || e)));
+  virtualConsole.on('jsdomError', (e) => errors.push(String(e.stack || e)));
   const dom = new JSDOM(PAGE, {
-    url: ORIGIN, runScripts: 'dangerously', virtualConsole, pretendToBeVisual: true,
+    url: ORIGIN,
+    runScripts: 'dangerously',
+    virtualConsole,
+    pretendToBeVisual: true,
     beforeParse(w) {
       if (storage) Object.entries(storage).forEach(([k, v]) => w.localStorage.setItem(k, v));
       w.URL.createObjectURL = () => 'blob:1';
@@ -36,35 +39,48 @@ async function openApp({ storage } = {}) {
   });
   const w = dom.window;
   const app = {
-    w, errors,
-    $: sel => w.document.querySelector(sel),
-    $$: sel => [...w.document.querySelectorAll(sel)],
-    button: text => {
-      const b = [...w.document.querySelectorAll('button')].find(x => x.textContent.trim() === text);
+    w,
+    errors,
+    $: (sel) => w.document.querySelector(sel),
+    $$: (sel) => [...w.document.querySelectorAll(sel)],
+    button: (text) => {
+      const b = [...w.document.querySelectorAll('button')].find((x) => x.textContent.trim() === text);
       assert.ok(b, `кнопка «${text}» существует`);
       return b;
     },
-    async click(el) { el.click(); await new Promise(r => setTimeout(r, 20)); },
+    async click(el) {
+      el.click();
+      await new Promise((r) => setTimeout(r, 20));
+    },
     async type(el, value) {
       Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, value);
       el.dispatchEvent(new w.Event('input', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 20));
     },
-    async tab(name) { await app.click(app.button(name)); },
-    field: aria => {
+    async tab(name) {
+      await app.click(app.button(name));
+    },
+    field: (aria) => {
       const el = w.document.querySelector(`[aria-label="${aria}"]`);
       assert.ok(el, `поле «${aria}» существует`);
       return el;
     },
-    stored: () => JSON.parse(w.localStorage.getItem(core.STORAGE_KEY)),
+    // Автосохранение отложенное: перед чтением хранилища сбрасываем хвост записи.
+    stored: () => {
+      if (typeof w.__flushSchemeSave === 'function') w.__flushSchemeSave();
+      return JSON.parse(w.localStorage.getItem(core.STORAGE_KEY));
+    },
   };
   assert.ok(await waitFor(() => app.$('[data-testid="preview"] svg')), 'приложение отрисовало схему');
   return app;
 }
 
 test('строки ввода ядра совпадают с DEF_ROWS движка', () => {
-  assert.deepEqual(core.IO_ROWS.map(r => r.row), placement.DEF_ROWS,
-    'набор строк листа «1» в core.js и src/placement.js не должен разъезжаться');
+  assert.deepEqual(
+    core.IO_ROWS.map((r) => r.row),
+    placement.DEF_ROWS,
+    'набор строк листа «1» в core.js и src/placement.js не должен разъезжаться',
+  );
   for (const { row, name } of core.IO_ROWS) assert.ok(name, `у строки ${row} есть имя по умолчанию`);
 });
 
@@ -126,7 +142,10 @@ test('ввод вкладки переживает перезагрузку и �
   await app.type(app.field('Длина рейки, мм'), '1500');
   await app.type(app.field('Строка 33: количество'), '2');
   assert.equal(app.stored().io.railLen, 1500, 'параметр в автосохранении');
-  assert.ok(app.stored().io.rows.some(r => r.row === 33 && r.qty === 2), 'количество строки в автосохранении');
+  assert.ok(
+    app.stored().io.rows.some((r) => r.row === 33 && r.qty === 2),
+    'количество строки в автосохранении',
+  );
   // Результат гаснет при правке: старые цифры не висят рядом с новым вводом.
   await app.click(app.$('[data-testid="io-calc"]'));
   assert.ok(await waitFor(() => app.$('[data-testid="io-result"]')), 'расчёт после правок');
@@ -150,12 +169,22 @@ test('чертёж IO экранирует разметку в полях отч
   // Движок возвращает числовые шкафы, но чертёж — публичный вывод: проверяем
   // и чужой/повреждённый отчёт, не полагаясь на текущие значения движка.
   app.w.placement.placeControllerPair = () => ({
-    used_cabinets: 1, rail_count: 1, total_items: 1, controller_count: 0,
-    dialog: 'Готово!', items_per_cabinet: { [payload]: payload },
-    rails: [{
-      rail: 1, cabinet: payload, side: payload, side_index: payload,
-      used_mm: 10, capacity_mm: 100,
-    }],
+    used_cabinets: 1,
+    rail_count: 1,
+    total_items: 1,
+    controller_count: 0,
+    dialog: 'Готово!',
+    items_per_cabinet: { [payload]: payload },
+    rails: [
+      {
+        rail: 1,
+        cabinet: payload,
+        side: payload,
+        side_index: payload,
+        used_mm: 10,
+        capacity_mm: 100,
+      },
+    ],
   });
   await app.click(app.$('[data-testid="io-calc"]'));
   assert.ok(await waitFor(() => app.$('[data-testid="io-layout"]')), 'чертёж появился');

@@ -16,6 +16,12 @@ __pycache__/
 ~$*
 *.tmp
 
+# Сырые документы заказчика (finished job): ТЗ, 11 книг, опросный лист.
+# Локальные входы инструментов tools/ — в публичный репозиторий не попадают;
+# анонимизированные производные лежат в roadmap/data/ и project/.
+/io-vba/Projects/
+/io-vba/*.xlsx
+
 # Editor and OS noise
 .DS_Store
 Thumbs.db

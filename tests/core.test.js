@@ -12,9 +12,7 @@ test('signalLabel показывает явно заданный ноль и с�
 
 test('signalsOf перечисляет включённые сигналы в постоянном порядке', () => {
   const cab = { di: true, dO: false, ai: true, ao: true, rs485: true, diN: 8, aiN: 4, aoN: 0 };
-  assert.deepEqual(core.signalsOf(cab), [
-    { k: 'DI', n: 8 }, { k: 'AI', n: 4 }, { k: 'AO', n: 0 }, { k: 'RS-485' },
-  ]);
+  assert.deepEqual(core.signalsOf(cab), [{ k: 'DI', n: 8 }, { k: 'AI', n: 4 }, { k: 'AO', n: 0 }, { k: 'RS-485' }]);
 });
 
 test('fit обрезает длинные строки многоточием', () => {
@@ -49,7 +47,9 @@ test('routeBand раскладывает пересекающиеся пролё
 test('makeResolvers подменяет ссылки на удалённые элементы', () => {
   const state = {
     project: { kvmPanel: false },
-    racks: [{ id: 'r1' }], netCabs: [{ id: 'n1' }, { id: 'n2' }], autoCabs: [{ id: 'a1' }, { id: 'a2' }],
+    racks: [{ id: 'r1' }],
+    netCabs: [{ id: 'n1' }, { id: 'n2' }],
+    autoCabs: [{ id: 'a1' }, { id: 'a2' }],
   };
   const r = core.makeResolvers(state);
   assert.equal(r.effTarget('n2'), 'n2');
@@ -95,15 +95,24 @@ test('rasterScale укладывает картинку в предел canvas �
 
 test('rasterScale ограничивает сторону картинки пределом 16384 px', () => {
   assert.equal(core.RASTER_MAX_DIM, 16384, 'предел стороны canvas экспортируется из core');
-  for (const [w, h] of [[880, 25000], [25000, 880]]) {
+  for (const [w, h] of [
+    [880, 25000],
+    [25000, 880],
+  ]) {
     const s = core.rasterScale(w, h);
     assert.ok(s > 0 && Number.isFinite(s), `масштаб для ${w}×${h} положителен и конечен`);
-    assert.ok(Math.round(w * s) <= core.RASTER_MAX_DIM && Math.round(h * s) <= core.RASTER_MAX_DIM,
-      `стороны листа ${w}×${h} не превышают предела canvas`);
+    assert.ok(
+      Math.round(w * s) <= core.RASTER_MAX_DIM && Math.round(h * s) <= core.RASTER_MAX_DIM,
+      `стороны листа ${w}×${h} не превышают предела canvas`,
+    );
     assert.ok(w * s * h * s <= core.RASTER_MAX_PIXELS + 1, 'площадь не превышает предела');
   }
   // Вырожденные размеры не должны давать ноль, NaN или бесконечность.
-  for (const [w, h] of [[0, 0], [Infinity, 500], [500, NaN]]) {
+  for (const [w, h] of [
+    [0, 0],
+    [Infinity, 500],
+    [500, NaN],
+  ]) {
     const s = core.rasterScale(w, h);
     assert.ok(s > 0 && Number.isFinite(s), `rasterScale(${w}, ${h}) положителен и конечен`);
   }
@@ -134,14 +143,21 @@ test('wrapText переносит слова и разбивает слово д
   assert.deepEqual(core.wrapText('', 10), []);
 });
 
-
 test('пары RS-485 с разделителем в id не смешиваются', () => {
-  const state = core.normalizeState({ autoCabs: [
-    { id: 'a|b', rs485Cab: true, rs485Target: 'c' },
-    { id: 'c' },
-    { id: 'a', rs485Cab: true, rs485Target: 'b|c' },
-    { id: 'b|c' },
-  ] });
-  const links = core.buildScheme(state).conns.filter(c => c.cabLink);
-  assert.deepEqual(links.map(c => [c.src.id, c.tgt.id]), [['a|b', 'c'], ['a', 'b|c']]);
+  const state = core.normalizeState({
+    autoCabs: [
+      { id: 'a|b', rs485Cab: true, rs485Target: 'c' },
+      { id: 'c' },
+      { id: 'a', rs485Cab: true, rs485Target: 'b|c' },
+      { id: 'b|c' },
+    ],
+  });
+  const links = core.buildScheme(state).conns.filter((c) => c.cabLink);
+  assert.deepEqual(
+    links.map((c) => [c.src.id, c.tgt.id]),
+    [
+      ['a|b', 'c'],
+      ['a', 'b|c'],
+    ],
+  );
 });

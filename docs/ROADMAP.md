@@ -486,7 +486,7 @@ End Sub
 
 ### T1. Корневой CI и приёмка фикстур finished job (доказательный gates)
 
-* **Читать:** `ROADMAP.md`, `roadmap/schema/project.schema.json`,
+* **Читать:** `docs/ROADMAP.md`, `roadmap/schema/project.schema.json`,
   `roadmap/data/*`, `roadmap/tools/verify_roadmap.py`, `.github/workflows/merged-ci.yml`,
   `package.json`.
 * **Менять:** `.github/workflows/merged-ci.yml` (единственный корневой CI: `npm test`,
@@ -651,7 +651,7 @@ End Sub
 
 ### T8. Финальная приёмка = повтор шага 5 на объединённом инструменте
 
-* **Читать:** `ROADMAP.md` раздел 5 и E, `roadmap/tools/verify_roadmap.py`,
+* **Читать:** `docs/ROADMAP.md` раздел 5 и E, `roadmap/tools/verify_roadmap.py`,
   все отчёты T1–T7.
 * **Менять:** `tests/acceptance.test.js` + `roadmap/acceptance-report.md` (таблица
   из раздела E с фактом повторной сверки по объединённому инструменту); **не** менять
@@ -672,7 +672,7 @@ End Sub
 
 ### T9. ТЗ → входы проекта (таблицы и якори с происхождением)
 
-* **Читать:** `ROADMAP.md` разделы 0.2, 1 и C (D2, D3, D4, D5, D8, D9, A1),
+* **Читать:** `docs/ROADMAP.md` разделы 0.2, 1 и C (D2, D3, D4, D5, D8, D9, A1),
   `roadmap/data/tz_text.txt`, `project/anonymised-project.json`,
   `roadmap/data/signals_answer_key.csv`.
 * **Менять:** `tools/extract_tz.py` + `roadmap/data/tz_extraction.json` (извлечение
@@ -699,7 +699,7 @@ End Sub
 
 ### T10. Запись листа «1» и «1 расположение» в Excel
 
-* **Читать:** `ROADMAP.md` раздел C (A2), `roadmap/data/io_inputs.json`,
+* **Читать:** `docs/ROADMAP.md` раздел C (A2), `roadmap/data/io_inputs.json`,
   `roadmap/data/macro_dump.json`, `project/placement.json`, `project/catalog.json`.
 * **Менять:** `tools/write_positions.py` (запись 11 листов «<KP>»: параметры
   `B/C/D`, заголовки `G4:AJ7`, строки 8/9, сохранённый `D21`; и 11 листов
@@ -721,7 +721,7 @@ End Sub
 
 ### T11. Привязка 9 819 сигналов к позициям модулей
 
-* **Читать:** `ROADMAP.md` разделы 1 и C (D2, D3, D4, D5, A3),
+* **Читать:** `docs/ROADMAP.md` разделы 1 и C (D2, D3, D4, D5, A3),
   `roadmap/data/signals_answer_key.csv`, `project/placement.json`,
   `roadmap/data/io_inputs.json`, `src/placement.js` (`FAM_*`, `DEF_ROWS`).
 * **Менять:** `tools/build_signal_map.py` + `project/signal_map.json`: по
@@ -745,7 +745,7 @@ End Sub
 
 ### T12. Полный Word ТКП из файла проекта
 
-* **Читать:** `ROADMAP.md` разделы C (D1, D6, A4) и E,
+* **Читать:** `docs/ROADMAP.md` разделы C (D1, D6, A4) и E,
   `tkp/generate_tkp.py` (`generate_tkp`, `open_word_template`),
   `tkp/work_lines.py`, `project/anonymised-project.json`,
   `project/placement.json`, `tkp/ТКП_шаблон.dotx`.
@@ -774,7 +774,7 @@ End Sub
 
 ### T13. Исходный PDF ТЗ → воспроизводимая анонимизация (вход T9)
 
-* **Читать:** `ROADMAP.md` §0.2 и C (A5), `io-vba/Projects/2026-11-23/АСУ_ТП.pdf`,
+* **Читать:** `docs/ROADMAP.md` §0.2 и C (A5), `io-vba/Projects/2026-11-23/АСУ_ТП.pdf`,
   `roadmap/data/tz_text.txt`.
 * **Менять:** `tools/anonymise_tz.py` (`pypdf==7.4.2`, 55 с. → стр. 34/47/54,
   замена номера ТЗ на `TZ-ANON-001`, нормализация хвостов страниц, `--check`
@@ -792,7 +792,7 @@ End Sub
 
 ### T14. Заполнение настоящих 11 книг finished job (*.xlsm)
 
-* **Читать:** `ROADMAP.md` раздел C (A2, A6), `roadmap/data/macro_dump.json`,
+* **Читать:** `docs/ROADMAP.md` раздел C (A2, A6), `roadmap/data/macro_dump.json`,
   `project/placement.json`, `io-vba/Projects/2026-11-23/*.xlsm`.
 * **Менять:** `tools/fill_books.py` + `project/filled/*.xlsm` (в `.gitignore`):
   для каждой из 11 книг `keep_vba=True`, запись 10 колонок позиций в пустой
@@ -814,7 +814,7 @@ End Sub
 
 ### T15. Раскладка по рейкам в Word ТКП
 
-* **Читать:** `ROADMAP.md` разделы C (A4) и E, `project/placement.json`,
+* **Читать:** `docs/ROADMAP.md` разделы C (A4) и E, `project/placement.json`,
   `tools/build_tkp_full.py`.
 * **Менять:** в `tools/build_tkp_full.py` добавляется таблица «Раскладка по рейкам
   (200 реек)» (Шкаф `KP/cab`, Рейка, Тип, Сторона, Занято мм, Ёмкость мм,
@@ -833,7 +833,7 @@ End Sub
 
 ### T16. Устойчивость к порче cp1251 и корневой CI
 
-* **Читать:** `ROADMAP.md` C (A7), `io-vba/Example.xlsm`, `io-vba/Module1.bas`,
+* **Читать:** `docs/ROADMAP.md` C (A7), `io-vba/Example.xlsm`, `io-vba/Module1.bas`,
   `.github/workflows/merged-ci.yml`.
 * **Менять:** `io-vba/tools/restore-bas.py` (восстановление `Module1.bas` из
   `Example.xlsm!xl/vbaProject.bin` при U+FFFD; `--check` для CI) + шаги в
@@ -855,7 +855,7 @@ End Sub
 
 ### T17. Полный реестр сигналов в Excel (9 819 строк × 21 атрибут)
 
-* **Читать:** `ROADMAP.md` разделы 1 и C (D2, D3, D4, D5, A3, A8),
+* **Читать:** `docs/ROADMAP.md` разделы 1 и C (D2, D3, D4, D5, A3, A8),
   `roadmap/data/signals_answer_key.csv`, `project/signal_map.json`,
   `project/anonymised-project.json`.
 * **Менять:** `tools/write_signal_register.py` + `project/signal-register.xlsx`
@@ -880,7 +880,7 @@ End Sub
 
 ### T18. Structural-Scheme: сводка общего файла проекта в UI
 
-* **Читать:** `ROADMAP.md` C (A9), `src/core.js` (`mergedSummary`, `unwrapValue`),
+* **Читать:** `docs/ROADMAP.md` C (A9), `src/core.js` (`mergedSummary`, `unwrapValue`),
   `src/app.js`, `src/styles.css`, `scripts/build.js`, `project/anonymised-project.json`.
 * **Менять:** `src/app.js` (пятая вкладка «Сводка проекта» с `data-testid="merged-summary"`,
   читает `state.sections`/`C.mergedSummary`, для v1 показывает приглашение загрузить
@@ -899,7 +899,7 @@ End Sub
 
 ### T19. Одна команда проверки всего инструмента
 
-* **Читать:** `ROADMAP.md` раздел E, `.github/workflows/merged-ci.yml`.
+* **Читать:** `docs/ROADMAP.md` раздел E, `.github/workflows/merged-ci.yml`.
 * **Менять:** `tools/verify_all.py` (14 шагов по порядку: T16 → T13 → T22 → T9–T15 →
   T17 → T1–T8 → `npm test` → `check_determinism.py`), `tools/check_determinism.py`,
   CI job `roadmap-t9-t25` (+`write_signal_register.py --check`,
@@ -916,7 +916,7 @@ End Sub
 
 ### T20. Поименный реестр сигналов в каждой из 11 книг finished job
 
-* **Читать:** `ROADMAP.md` C (A10), `tools/write_signal_register.py`
+* **Читать:** `docs/ROADMAP.md` C (A10), `tools/write_signal_register.py`
   (`headers`, `read_sources`, `row_line`), `tools/fill_books.py`.
 * **Менять:** `tools/fill_books.py` — помимо «1 расположение» записывает в каждую
   копию `project/filled/<KP>.xlsm` лист «1 реестр сигналов» (79 колонок, только
@@ -936,7 +936,7 @@ End Sub
 
 ### T21. Позиции модулей item-by-item в Word ТКП
 
-* **Читать:** `ROADMAP.md` C (A10), `project/placement.json`,
+* **Читать:** `docs/ROADMAP.md` C (A10), `project/placement.json`,
   `tools/build_tkp_full.py`.
 * **Менять:** в `tools/build_tkp_full.py` добавляется таблица «Позиции модулей
   (1539)» (Шкаф `KP/cab`, Рейка, Сторона, Позиция мм, Ширина мм, Артикул,
@@ -956,7 +956,7 @@ End Sub
 
 ### T22. Приёмка загруженного ТЗ (PDF) и отчёт расхождений
 
-* **Читать:** `ROADMAP.md` C (A11), `tools/anonymise_tz.py`, `tools/extract_tz.py`,
+* **Читать:** `docs/ROADMAP.md` C (A11), `tools/anonymise_tz.py`, `tools/extract_tz.py`,
   `io-vba/Projects/2026-11-23/АСУ_ТП.pdf`, `project/anonymised-project.json`.
 * **Менять:** `tools/ingest_tz.py` (поиск страниц по маркерам Табл. А.1/А.2,
   4.11, Д.1, анонимизация, извлечение через `extract_tz.extract_from_pages`,
@@ -977,7 +977,7 @@ End Sub
 
 ### T23. Структура сигналов (115 классов) в Word ТКП
 
-* **Читать:** `ROADMAP.md` C (A12), `project/anonymised-project.json`,
+* **Читать:** `docs/ROADMAP.md` C (A12), `project/anonymised-project.json`,
   `tools/build_tkp_full.py`.
 * **Менять:** в `tools/build_tkp_full.py` таблица «Структура сигналов (115 классов)»
   (Класс, КП, Направление, ГОСТ, Резерв, Кол-во, Статус, Описание, Источник) из
@@ -997,7 +997,7 @@ End Sub
 
 ### T24. Структура 25 шкафов во вкладке «Сводка проекта»
 
-* **Читать:** `ROADMAP.md` C (A12), `src/app.js`, `tests/app.test.js`,
+* **Читать:** `docs/ROADMAP.md` C (A12), `src/app.js`, `tests/app.test.js`,
   `project/anonymised-project.json`.
 * **Менять:** `src/app.js` — во вкладке «Сводка проекта» таблица
   `data-testid="merged-cabinets"` (Шкаф, КП, №, ЦП, Рейки, DI/DO/AI/AO) из
@@ -1015,7 +1015,7 @@ End Sub
 
 ### T25. Сквозная синхронизация входов из загруженного PDF
 
-* **Читать:** `ROADMAP.md` C (A11), `tools/ingest_tz.py`, `tools/anonymise_tz.py`,
+* **Читать:** `docs/ROADMAP.md` C (A11), `tools/ingest_tz.py`, `tools/anonymise_tz.py`,
   `tools/extract_tz.py`.
 * **Менять:** `tools/ingest_tz.py` — `read_pages` + `--sync`: только при
   `status=matched` (0 расхождений) перезаписывает `tz_text.txt` и

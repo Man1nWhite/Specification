@@ -46,10 +46,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
 
   coverage:
-    name: Coverage signal
+    name: Coverage signal (95/90 gate)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -58,6 +59,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Пороги зашиты в npm run test:coverage: падение покрытия ниже
+      # 95% строк / 90% ветвей валит джобу, а не только пишет в лог.
       - run: npm ci
       - run: npm run test:coverage
 
@@ -93,19 +96,37 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: tkp/requirements.txt
-      - run: python -m pip install -r tkp/requirements.txt pypdf==7.4.2 ruff==0.17.1
-      - run: python3 tools/anonymise_tz.py --check
-      - run: python3 tools/ingest_tz.py --check
+      - run: python -m pip install -r tkp/requirements.txt -r tools/requirements.txt
+      # Сырые документы заказчика (io-vba/Projects) — локальные входы:
+      # в публичный репозиторий не входят, поэтому проверки, которые их читают,
+      # на CI пропускаются с уведомлением, а не падают.
+      - name: Сырые входы заказчика
+        id: raw
+        run: |
+          if [ -f "io-vba/Projects/2026-11-23/АСУ_ТП.pdf" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Сырые документы заказчика отсутствуют — anonymise/ingest/fill_books/determinism пропущены"
+          fi
+      - if: steps.raw.outputs.present == 'true'
+        run: python3 tools/anonymise_tz.py --check
+      - if: steps.raw.outputs.present == 'true'
+        run: python3 tools/ingest_tz.py --check
       - run: python3 tools/extract_tz.py --check
       - run: python3 tools/write_positions.py --check
       - run: python3 tools/build_signal_map.py --check
       - run: python3 tools/build_tkp_full.py --check
-      - run: python3 tools/fill_books.py --check
+      - if: steps.raw.outputs.present == 'true'
+        run: python3 tools/fill_books.py --check
       - run: python3 tools/write_signal_register.py --check
       - run: python3 tools/build_catalog.py --check
       - run: python3 tools/import_macro_dump.py --check
+      # check_determinism сам пропускает проверки сырого входа (kind raw/books),
+      # остальные его проверки работают по закоммиченным фикстурам.
       - run: python3 tools/check_determinism.py
-      - run: python3 -m ruff check tools
+      - run: python3 -m ruff check tools roadmap/tools
+      - run: python3 -m ruff format --check tools roadmap/tools
 
   io-vba:
     name: IO placement oracle (Python)
@@ -116,6 +137,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      # ruff — та же версия, что для tools/ (tools/requirements.txt).
+      - run: python -m pip install -r tools/requirements.txt
+      - run: python -m ruff check io-vba/tools roadmap/tools
+      - run: python -m ruff format --check io-vba/tools roadmap/tools
       - name: Планировщик реек (оракул plan-spec.py)
         run: python3 io-vba/tools/plan-spec.py
 

@@ -15,12 +15,24 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Сырой вход заказчика (ТЗ + 11 книг) — локальные данные: в публичный
+# репозиторий не входят, поэтому проверки, которые его читают, при его
+# отсутствии пропускаются, а не падают.
+RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
+RAW_STEPS = {
+    "T13 PDF → TZ",
+    "T22 приёмка загруженного ТЗ",
+    "T14/T20 настоящие .xlsm",
+}
 STEPS = [
     ("IO оракул plan-spec", [sys.executable, "io-vba/tools/plan-spec.py"]),
     ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
     ("T22 приёмка загруженного ТЗ", [sys.executable, "tools/ingest_tz.py", "--check"]),
     ("T9 TZ → входы", [sys.executable, "tools/extract_tz.py", "--check"]),
-    ("T10 Excel IO/расположение", [sys.executable, "tools/write_positions.py", "--check"]),
+    (
+        "T10 Excel IO/расположение",
+        [sys.executable, "tools/write_positions.py", "--check"],
+    ),
     ("T11 привязка сигналов", [sys.executable, "tools/build_signal_map.py", "--check"]),
     ("T12/T15/T21 Word ТКП", [sys.executable, "tools/build_tkp_full.py", "--check"]),
     ("T14/T20 настоящие .xlsm", [sys.executable, "tools/fill_books.py", "--check"]),
@@ -36,7 +48,17 @@ STEPS = [
 
 
 def main() -> int:
+    passed = 0
+    skipped = 0
     for title, cmd in STEPS:
+        if title in RAW_STEPS and not RAW_PDF.exists():
+            skipped += 1
+            print(
+                f"skip {title}: сырые документы заказчика отсутствуют "
+                "(io-vba/Projects, локальные входы)",
+                flush=True,
+            )
+            continue
         proc = subprocess.run(
             cmd, check=False, cwd=ROOT, capture_output=True, text=True
         )
@@ -56,7 +78,9 @@ def main() -> int:
             tail[-1] if tail else "",
         )
         print(f"ok   {title}: {last}", flush=True)
-    print(f"VERIFY-ALL PASS: {len(STEPS)}/{len(STEPS)} gates (T1–T25)")
+        passed += 1
+    note = f", пропущено без сырого входа: {skipped}" if skipped else ""
+    print(f"VERIFY-ALL PASS: {passed}/{len(STEPS)} gates (T1–T25){note}")
     return 0
 
 

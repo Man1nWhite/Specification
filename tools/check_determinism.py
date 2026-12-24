@@ -27,6 +27,10 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+# Сырой вход finished job (ТЗ и 11 книг) — локальные данные заказчика, в
+# публичный репозиторий не входят: без них пропускаются только проверки,
+# которые его читают (kind raw/books); остальные работают по фикстурам.
+RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
 
 BOOKS = {
     "KP-1": "КП-1.xlsm",
@@ -133,9 +137,18 @@ def generate(out: Path, cmd: list[str], kind: str):
 
 
 def main() -> int:
+    skipped: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for title, cmd, kind in ISOLATED:
+            if kind in ("raw", "books") and not RAW_PDF.exists():
+                skipped.append(title)
+                print(
+                    f"skip {title}: сырые документы заказчика отсутствуют "
+                    "(io-vba/Projects, локальные входы)",
+                    flush=True,
+                )
+                continue
             a = generate(root / "a", cmd, kind)
             b = generate(root / "b", cmd, kind)
             assert a == b, f"недетерминированный выход: {title}"
@@ -151,12 +164,22 @@ def main() -> int:
             b.parent.mkdir(parents=True, exist_ok=True)
             run(cmd, ["--out", str(a)])
             run(cmd, ["--out", str(b)])
-            assert a.read_bytes() == b.read_bytes(), f"недетерминированный выход: {title}"
-            assert a.read_bytes() == path.read_bytes(), f"{path} расходится с генерацией"
-            print(f"ok   {title}: два прогона байт-в-байт, совпадает с коммитом", flush=True)
+            assert a.read_bytes() == b.read_bytes(), (
+                f"недетерминированный выход: {title}"
+            )
+            assert a.read_bytes() == path.read_bytes(), (
+                f"{path} расходится с генерацией"
+            )
+            print(
+                f"ok   {title}: два прогона байт-в-байт, совпадает с коммитом",
+                flush=True,
+            )
+    total = len(ISOLATED) + len(COMMITTED)
     print(
-        "DETERMINISM PASS: 8/8 generators (8 isolated, 2 сверены с коммитом); "
-        "sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
+        f"DETERMINISM PASS: {total - len(skipped)}/{total} generators "
+        f"({len(ISOLATED) - len(skipped)} isolated, 2 сверены с коммитом"
+        + (f"; пропущено без сырого входа: {', '.join(skipped)}" if skipped else "")
+        + "); sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
         "(только docProps/core.xml modified зависит от времени)"
     )
     return 0

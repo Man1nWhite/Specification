@@ -37,24 +37,29 @@ const inlineCss = (css) => css.replace(/<\/(style)/gi, '<\\/$1');
 // dev: в сборку попадают development-сборки React и ReactDOM — их использует
 // tests/app.test.js, чтобы поймать предупреждения React о неверной разметке.
 function build({ dev = false } = {}) {
-  const devFile = (file) => dev
-    ? file
-      .replace('vendor/react.production.min.js', 'node_modules/react/umd/react.development.js')
-      .replace('vendor/react-dom.production.min.js', 'node_modules/react-dom/umd/react-dom.development.js')
-    : file;
+  const devFile = (file) =>
+    dev
+      ? file
+          .replace('vendor/react.production.min.js', 'node_modules/react/umd/react.development.js')
+          .replace('vendor/react-dom.production.min.js', 'node_modules/react-dom/umd/react-dom.development.js')
+      : file;
 
   let html = read(SHELL);
-  html = html.replace(/[ \t]*<link rel="stylesheet" href="([^"]+)">[ \t]*\n?/g,
-    (m, href) => `  <style>\n${inlineCss(read(href).trim())}\n  </style>\n`);
-  html = html.replace(/[ \t]*<script src="([^"]+)"><\/script>[ \t]*\n?/g,
-    (m, src) => {
-      const code = inlineCode(read(devFile(src)).trim());
-      // Ошибка экранирования или синтаксиса видна сразу при сборке, а не в
-      // браузере: vm.Script проверяет тот самый текст, что попадёт в файл.
-      try { new vm.Script(code, { filename: src }); }
-      catch (e) { throw new Error(`Встроенный скрипт ${src} не компилируется: ${e.message}`, { cause: e }); }
-      return `  <script>\n${code}\n  </script>\n`;
-    });
+  html = html.replace(
+    /[ \t]*<link rel="stylesheet" href="([^"]+)">[ \t]*\n?/g,
+    (m, href) => `  <style>\n${inlineCss(read(href).trim())}\n  </style>\n`,
+  );
+  html = html.replace(/[ \t]*<script src="([^"]+)"><\/script>[ \t]*\n?/g, (m, src) => {
+    const code = inlineCode(read(devFile(src)).trim());
+    // Ошибка экранирования или синтаксиса видна сразу при сборке, а не в
+    // браузере: vm.Script проверяет тот самый текст, что попадёт в файл.
+    try {
+      new vm.Script(code, { filename: src });
+    } catch (e) {
+      throw new Error(`Встроенный скрипт ${src} не компилируется: ${e.message}`, { cause: e });
+    }
+    return `  <script>\n${code}\n  </script>\n`;
+  });
 
   const externals = html.match(/(?:src|href)="(?:https?:)?\/\//g);
   if (externals) throw new Error('В сборку попали внешние ресурсы: ' + externals.join(', '));

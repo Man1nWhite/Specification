@@ -1,4 +1,4 @@
-// T8: финальная приёмка = повтор шага 5 ROADMAP.md на объединённом инструменте.
+// T8: финальная приёмка = повтор шага 5 docs/ROADMAP.md на объединённом инструменте.
 // Полный путь: saved macro output → project file → diagram → ТКП + JS placement engine.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -26,9 +26,9 @@ test('E.1 число шкафов: 25 = G10, 11 autoCabs, причина 114/119
   for (const [k, g] of Object.entries(macro)) {
     assert.equal(placement.placeControllerPair(io[k], bom[k]).used_cabinets, g.used_cabinets, k);
   }
-  // Остальные 103 шкафа из ТЗ не выдуманы: решение владельца D8 (ROADMAP.md раздел C).
+  // Остальные 103 шкафа из ТЗ не выдуманы: решение владельца D8 (docs/ROADMAP.md раздел C).
   assert.equal(core.mergedSummary(core.normalizeState(project)).autoCabs, 11);
-  assert.ok(fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8').includes('D8'));
+  assert.ok(fs.readFileSync(path.join(ROOT, 'docs/ROADMAP.md'), 'utf8').includes('D8'));
 });
 
 test('E.2 позиции на шкаф: 1 539, 0 расхождений с макросом, 12 строк вне defRows', () => {
@@ -49,10 +49,10 @@ test('E.2 позиции на шкаф: 1 539, 0 расхождений с ма�
   assert.equal(macro['KP-1'].items[0].position_mm, 1125);
   // Строки 23–26, 41–46, 48, 56 (12 строк кэша 1!D23:D56) вне defRows:
   // в placement их нет, в specification они хранятся без cabinet (= null, B10).
-  const kp1Rows = new Set(macro['KP-1'].items.map(i => i.source_row));
+  const kp1Rows = new Set(macro['KP-1'].items.map((i) => i.source_row));
   const outside = [23, 24, 25, 26, 41, 42, 43, 44, 45, 46, 48, 56];
-  assert.equal(outside.filter(r => kp1Rows.has(r)).length, 0);
-  assert.equal(project.specification.rows.filter(r => 'cabinet' in r).length, 0);
+  assert.equal(outside.filter((r) => kp1Rows.has(r)).length, 0);
+  assert.equal(project.specification.rows.filter((r) => 'cabinet' in r).length, 0);
   assert.equal(project.specification.rows.length, 206);
 });
 
@@ -60,11 +60,14 @@ test('E.3 строки спецификации: 206 / 4408 / 20 артикул�
   assert.equal(project.specification.total_rows, 206);
   assert.equal(project.specification.total_quantity, 4408);
   assert.equal(project.specification.rows.length, 206);
-  const articles = new Set(project.specification.rows.map(r => r.article.value));
+  const articles = new Set(project.specification.rows.map((r) => r.article.value));
   assert.equal(articles.size, 20);
-  const kp1 = project.specification.rows.filter(r => r.kp === 'KP-1');
+  const kp1 = project.specification.rows.filter((r) => r.kp === 'KP-1');
   assert.equal(kp1.length, 19);
-  assert.equal(kp1.reduce((a, r) => a + r.quantity.value, 0), 775);
+  assert.equal(
+    kp1.reduce((a, r) => a + r.quantity.value, 0),
+    775,
+  );
   assert.equal(catalog.exact_join.shared, 36);
   assert.equal(catalog.exact_join.only_service.length, 59);
   assert.equal(catalog.exact_join.only_pricebook.length, 39);
@@ -76,41 +79,46 @@ test('E.3 строки спецификации: 206 / 4408 / 20 артикул�
 });
 
 test('E.4 якоря: 92 HART, 22 P410, 322 линка, G12:G16 и 5 строк работ', () => {
-  const qty = (article) => project.specification.rows
-    .filter(r => r.article.value === article)
-    .reduce((a, r) => a + r.quantity.value, 0);
+  const qty = (article) => project.specification.rows.filter((r) => r.article.value === article).reduce((a, r) => a + r.quantity.value, 0);
   assert.equal(qty('TREI S240HC-0'), 92);
   assert.equal(qty('АРКС400.P410'), 22);
   assert.equal(project.links[0].count.value, 322);
   assert.equal(project.tkp.G16.value, 920);
   assert.deepEqual(
-    ['G12', 'G13', 'G14', 'G15', 'G16', 'G18'].map(c => project.tkp[c].value),
-    [2257, 759, 3205, 1064, 920, 1]
+    ['G12', 'G13', 'G14', 'G15', 'G16', 'G18'].map((c) => project.tkp[c].value),
+    [2257, 759, 3205, 1064, 920, 1],
   );
   const wl = project.tkp.work_lines;
-  assert.deepEqual(wl.map(w => w.cell), ['G21', 'G22', 'G23', 'G24', 'G25']);
-  const drivers = Object.fromEntries(['G10', 'G12', 'G13', 'G14', 'G15', 'G16', 'G18']
-    .map(c => [c, project.tkp[c].value]));
-  const values = wl.map(w => {
+  assert.deepEqual(
+    wl.map((w) => w.cell),
+    ['G21', 'G22', 'G23', 'G24', 'G25'],
+  );
+  const drivers = Object.fromEntries(['G10', 'G12', 'G13', 'G14', 'G15', 'G16', 'G18'].map((c) => [c, project.tkp[c].value]));
+  const values = wl.map((w) => {
     const expr = w.formula.replace(/^=/, '').replace(/\b(G\d+)\b/g, (_, c) => String(drivers[c]));
     return Number(Function(`"use strict"; return (${expr});`)()).toFixed(2);
   });
   assert.deepEqual(values, ['15361639.88', '18775337.63', '1400000.00', '5250000.00', '300000.00']);
-  assert.ok(Math.abs(values.reduce((a, v) => a + Number(v), 0) - 41086977.50) <= 0.02);
+  assert.ok(Math.abs(values.reduce((a, v) => a + Number(v), 0) - 41086977.5) <= 0.02);
 });
 
 test('E.5 полнота сигналов: 9 819 = 8 899 + 920; 598 вибро по Ethernet (D4/D5)', () => {
   assert.equal(project.signals_answer_key.rows.value, 9819);
   assert.equal(project.signal_classes.length, 115);
-  assert.equal(project.signal_classes.reduce((a, c) => a + c.count.value, 0), 9819);
-  const vibro = project.links.find(l => l.id === 'L4');
+  assert.equal(
+    project.signal_classes.reduce((a, c) => a + c.count.value, 0),
+    9819,
+  );
+  const vibro = project.links.find((l) => l.id === 'L4');
   assert.equal(vibro.status, 'stated');
   assert.equal(vibro.protocol, 'Ethernet');
   assert.equal(vibro.count.value, 598);
   assert.ok(vibro.source.locator.includes('D4'));
-  assert.equal(project.signals_answer_key.rows.source.locator,
-    '8 899 физических с резервом + 920 цифровых абонентов');
-  assert.ok(project.signal_classes.every(c => !('tag_pattern' in c)), 'D2: кодирования нет');
+  assert.equal(project.signals_answer_key.rows.source.locator, '8 899 физических с резервом + 920 цифровых абонентов');
+  assert.ok(
+    project.signal_classes.every((c) => !('tag_pattern' in c)),
+    'D2: кодирования нет',
+  );
   const csv = fs.readFileSync(path.join(ROOT, project.signals_answer_key.path), 'utf8');
   const sha = require('node:crypto').createHash('sha256').update(csv).digest('hex');
   assert.equal(sha, project.signals_answer_key.sha256);
@@ -119,7 +127,10 @@ test('E.5 полнота сигналов: 9 819 = 8 899 + 920; 598 вибро �
     const raw = line.slice(start).replace(/^"|"$/g, '').replace(/""/g, '"');
     const attrs = JSON.parse(raw);
     assert.ok(!('tag' in attrs), 'D2: тегов нет');
-    assert.ok(Object.values(attrs).every(cp => cp.s !== 'ask_customer'), 'D3: допущения');
+    assert.ok(
+      Object.values(attrs).every((cp) => cp.s !== 'ask_customer'),
+      'D3: допущения',
+    );
   }
 });
 
@@ -151,7 +162,10 @@ function sum(arr, key) {
 }
 
 process.on('beforeExit', () => {
-  fs.writeSync(1, 'ACCEPTANCE PASS: 25 cabinets; 1539 items (11/11 books item-by-item); ' +
-    '206 spec rows / 4408 qty / 20 articles; G12:G16=2257/759/3205/1064/920; ' +
-    '9819 answer-key rows; 598 vibration on Ethernet; no tag coding; provenance lossless\n');
+  fs.writeSync(
+    1,
+    'ACCEPTANCE PASS: 25 cabinets; 1539 items (11/11 books item-by-item); ' +
+      '206 spec rows / 4408 qty / 20 articles; G12:G16=2257/759/3205/1064/920; ' +
+      '9819 answer-key rows; 598 vibration on Ethernet; no tag coding; provenance lossless\n',
+  );
 });

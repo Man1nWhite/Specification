@@ -21,8 +21,12 @@ test('round-trip keeps provenance and all sections', () => {
 
 test('FORMAT_VERSION 2 migrates v1 without loss', () => {
   assert.equal(core.FORMAT_VERSION, 2);
-  const v1 = JSON.stringify({ format: core.FORMAT, version: 1, project: { title: 'Схема v1' },
-    autoCabs: [{ id: 'a1', name: 'ША-01', diN: 32 }] });
+  const v1 = JSON.stringify({
+    format: core.FORMAT,
+    version: 1,
+    project: { title: 'Схема v1' },
+    autoCabs: [{ id: 'a1', name: 'ША-01', diN: 32 }],
+  });
   const state = core.parseState(v1);
   assert.equal(state.project.title, 'Схема v1');
   assert.equal(state.autoCabs[0].diN, 32);
@@ -39,7 +43,10 @@ test('merged v1 и отсутствующая вложенная версия н
     ['No nested version', { format: core.FORMAT, project: { title: 'No nested version' }, autoCabs: [{ id: 'b' }] }],
   ]) {
     const state = core.normalizeState({
-      format: 'merged-asutp-project', version: 1, meta: { fileName: 'old' }, scheme,
+      format: 'merged-asutp-project',
+      version: 1,
+      meta: { fileName: 'old' },
+      scheme,
     });
     assert.equal(state.project.title, title);
     assert.equal(state.autoCabs.length, 1);
@@ -53,22 +60,39 @@ test('merged v1 и отсутствующая вложенная версия н
 
 test('merged wrapper отклоняет будущие версии и неверный формат вложенной схемы', () => {
   const scheme = { format: core.FORMAT, version: 2, project: { title: 'x' }, autoCabs: [] };
-  assert.throws(() => core.normalizeState({
-    format: 'merged-asutp-project', version: 99, scheme,
-  }), /более новом формате/);
-  assert.throws(() => core.normalizeState({
-    format: 'merged-asutp-project', version: 1, scheme: { ...scheme, format: 'other' },
-  }), /неверный формат/);
-  assert.throws(() => core.normalizeState({
-    format: 'merged-asutp-project', version: 1, scheme: { ...scheme, version: '2' },
-  }), /верси/);
+  assert.throws(
+    () =>
+      core.normalizeState({
+        format: 'merged-asutp-project',
+        version: 99,
+        scheme,
+      }),
+    /более новом формате/,
+  );
+  assert.throws(
+    () =>
+      core.normalizeState({
+        format: 'merged-asutp-project',
+        version: 1,
+        scheme: { ...scheme, format: 'other' },
+      }),
+    /неверный формат/,
+  );
+  assert.throws(
+    () =>
+      core.normalizeState({
+        format: 'merged-asutp-project',
+        version: 1,
+        scheme: { ...scheme, version: '2' },
+      }),
+    /верси/,
+  );
 });
 
 test('KP-1 autoCab signals DI 752 DO 203 AI 208 AO 66', () => {
   const st = core.normalizeState(raw);
-  const kp1 = st.autoCabs.find(c => c.id === 'AUTO-KP-1');
-  assert.deepEqual({ diN: kp1.diN, doN: kp1.doN, aiN: kp1.aiN, aoN: kp1.aoN },
-    { diN: 752, doN: 203, aiN: 208, aoN: 66 });
+  const kp1 = st.autoCabs.find((c) => c.id === 'AUTO-KP-1');
+  assert.deepEqual({ diN: kp1.diN, doN: kp1.doN, aiN: kp1.aiN, aoN: kp1.aoN }, { diN: 752, doN: 203, aiN: 208, aoN: 66 });
   assert.equal(st.provenance['autoCabs.0.diN'].status, 'stated');
   assert.equal(st.provenance['autoCabs.0.diN'].source.page, 47);
 });

@@ -6,6 +6,24 @@
 Приложение — **один файл `index.html`**: открывается двойным щелчком, не требует установки, сборки в браузере
 и доступа к интернету (библиотеки и стили встроены в файл).
 
+## Overview (English)
+
+Structural Scheme is a generator of structural diagrams for industrial automation (ASU TP) systems:
+operator rooms, server racks, network cabinets and automation cabinets, exported to SVG, PNG, JPG
+or Draw.io. The app is a single offline `index.html` — no build step, no internet access required.
+
+This repository bundles three tools that share one project file:
+
+- **Structural Scheme** (`src/`, `index.html`, `tests/`) — the browser app: React 18 + htm without
+  a bundler, geometry and routing in `src/core.js`, DIN-rail placement in `src/placement.js`.
+- **ТКП generator** (`tkp/`) — Python generator of the commercial-proposal Word document (Python 3.10+).
+- **IO placement oracle** (`io-vba/tools/plan-spec.py`) — independent Python oracle of the rail
+  packing algorithm; raw customer inputs live only in your local checkout (see `io-vba/README.md`).
+
+Development: `npm ci && npm run lint && npm run format:check && npm test`; `npm run test:coverage`
+enforces the 95 % lines / 90 % branches coverage gate. CI runs all of the above plus Python
+(`ruff`, unittest) on every push. Everything is MIT — see [LICENSE](LICENSE).
+
 ## Состав репозитория
 
 Это объединённый репозиторий трёх инструментов; главный продукт — генератор
@@ -16,12 +34,12 @@
 | --- | --- |
 | `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (движок раскладки DIN-реек — вкладка «Раскладка IO», входит в страницу), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер) |
 | `tkp/` | Генератор ТКП (Word Приложение 3) из `Gen_TKP.xlsm`: `generate_tkp.py`, дифференциальные тесты VBA/Python (`PYTHONPATH=tkp`, Python 3.10+) |
-| `io-vba/` | Исходные документы finished job (ТЗ и 11 книг) и Python-оракул укладчика `tools/plan-spec.py`; VBA-конфигуратор выведен из эксплуатации — см. `io-vba/README.md` |
+| `io-vba/` | Python-оракул укладчика `tools/plan-spec.py`; сырые документы finished job (ТЗ и 11 книг) — **локальные входы**: в `.gitignore`, в публичный репозиторий не входят, читают их `tools/ingest_tz.py`, `anonymise_tz.py`, `fill_books.py` — см. `io-vba/README.md` |
 | `tools/` | Генераторы полного пути ТЗ → Excel/Word: `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `build_tkp_full.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
-| `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта (`project.schema.json`, `anonymised-project.json` — дубликаты в `project/` и `roadmap/`, сверяются тестом), план слияния в `ROADMAP.md` |
+| `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта (`project.schema.json`, `anonymised-project.json` — дубликаты в `project/` и `roadmap/`, сверяются тестом), план слияния в `docs/ROADMAP.md` |
 
-Python-части требуют установленных зависимостей: `pip install -r tkp/requirements-dev.txt`
-(плюс `pypdf==7.4.2` для `tools/anonymise_tz.py`/`ingest_tz.py`, как в CI).
+Python-части требуют установленных зависимостей: `pip install -r tkp/requirements-dev.txt -r tools/requirements.txt`
+(`tools/requirements.txt` — pypdf и ruff для `tools/`, `io-vba/tools` и `roadmap/tools`, их обновляет Dependabot).
 Локальный прогон всех проверок (T1–T25) — `python3 tools/verify_all.py`
 (использует тот же интерпретатор, что и сам скрипт).
 
@@ -64,7 +82,8 @@ BOM не зависил браузер, результат ограничен `P
 ### Построение линий
 
 За основу взята трассировка из `index backup.html` (сам файл в репозитории отсутствует, его геометрия
-закреплена в `tests/fixtures/backup-routes.json`): выходы распределяются по положению целей,
+закреплена в `tests/fixtures/backup-routes.json`; приложите файл как `tests/fixtures/index-backup.html`
+и запишите SHA-256 в `_source` фикстуры — `tests/backup.test.js` сверит его): выходы распределяются по положению целей,
 входы — по порядку подходящих линий, обходы рядов — по межколоночным зазорам. Затем схема
 проверяется на совпавшие участки и при необходимости уточняется: немного сдвигается конец
 обычной связи, выбирается более компактный порядок каналов или разносятся внутренние обходы.
@@ -87,7 +106,10 @@ npm start   # http://localhost:8000/ (адрес — HOST, порт — PORT; п
 документы заказчика (`io-vba/Projects/`), `project/`, `tkp/`, `tests/`, `tools/` и остальной
 репозиторий не публичные. Скрытые файлы, `node_modules` и файлы вне корня запрещены, в том
 числе через символические ссылки; некорректные адреса не прерывают его работу. Адрес `0.0.0.0`
-включается осознанно через `HOST` и всё равно ограничен тем же списком.
+включается осознанно через `HOST` и всё равно ограничен тем же списком. Все ответы — включая
+ошибочные — несут заголовки безопасности: `Content-Security-Policy` (только свои источники,
+без сети и встраивания), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`
+и `Referrer-Policy: no-referrer`.
 
 Для воспроизводимого замера построения плотной схемы и SVG (без времени отрисовки браузером)
 используйте `npm run benchmark` (скрипт `scripts/benchmark-routing.js`). Он сравнивает два профиля
@@ -115,13 +137,14 @@ npm start   # http://localhost:8000/ (адрес — HOST, порт — PORT; п
 
 ## Разработка
 
-Требуется Node.js 22 или новее. CI проверяет Node.js 22 и 24 и отдельно запускает полный `npm audit`; все проверки должны проходить, ожидаемых падений нет. `index.html` — **собранный файл**: правьте исходники в `src/` и пересобирайте.
+Требуется Node.js 22.8 или новее (пороги покрытия в `test:coverage`). CI проверяет Node.js 22 и 24 и отдельно запускает полный `npm audit`; все проверки должны проходить, ожидаемых падений нет. `index.html` — **собранный файл**: правьте исходники в `src/` и пересобирайте.
 
 ```bash
 npm ci            # зависимости для тестов, сборки страницы и CSS
 npm run lint      # статическая проверка JavaScript (ESLint)
+npm run format:check # форматирование JavaScript (Prettier); npm run format — записать
 npm test          # все тесты, включая сквозные в jsdom и проверку свежести сборки
-npm run test:coverage # все тесты с отчётом покрытия Node.js (информационный сигнал)
+npm run test:coverage # тесты с отчётом покрытия и порогом 95 % строк / 90 % ветвей
 npm run build     # собрать index.html из src/ (обязательно после правок)
 npm run build:css # пересобрать src/styles.css после изменения Tailwind-классов
 npm run build:all # полная пересборка: Tailwind CSS + index.html одной командой
@@ -130,9 +153,9 @@ npm run benchmark # замер модели и SVG плотного проект
 npm start         # локальный сервер: http://localhost:8000/ (HOST/PORT — переменные окружения)
 ```
 
-Покрытие не является порогом CI: `npm run test:coverage` показывает, какие файлы и ветки
-покрыты тестами, и помогает найти непокрытые участки перед изменением логики. Перед коммитом
-достаточно `npm run lint && npm test`; `index.html` нужно пересобрать отдельной командой.
+Покрытие — порог CI: `npm run test:coverage` падает, если покрытие опускается ниже 95 % строк
+или 90 % ветвей (в отчёте видно, какие файлы тянут вниз). Перед коммитом
+достаточно `npm run lint && npm run format:check && npm test`; `index.html` нужно пересобрать отдельной командой.
 
 ### Зависимости и аудит
 

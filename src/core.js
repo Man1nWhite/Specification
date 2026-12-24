@@ -19,16 +19,18 @@
   // код подставляет запасное значение.
   const COLORS = Object.assign(Object.create(null), {
     'Витая пара': '#2563eb',
-    'Оптика': '#f97316',
-    'KVM': '#6b7280',
+    Оптика: '#f97316',
+    KVM: '#6b7280',
     'RS-485': '#16a34a',
-    'DI': '#0891b2',
-    'DO': '#7c3aed',
-    'AI': '#db2777',
-    'AO': '#a16207',
+    DI: '#0891b2',
+    DO: '#7c3aed',
+    AI: '#db2777',
+    AO: '#a16207',
   });
   const NAME_BY_COLOR = Object.assign(Object.create(null), {});
-  Object.keys(COLORS).forEach(k => { NAME_BY_COLOR[COLORS[k]] = k; });
+  Object.keys(COLORS).forEach((k) => {
+    NAME_BY_COLOR[COLORS[k]] = k;
+  });
 
   const OP_TYPES = ['АРМ', 'Принтер', 'Панель управления'];
   const OP_LINKS = ['Витая пара', 'Оптика', 'KVM'];
@@ -41,37 +43,55 @@
 
   // ---------- Утилиты ----------
   const uid = () => Math.random().toString(36).slice(2, 9);
-  const chunk = (a, n) => { const r = []; for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n)); return r; };
+  const chunk = (a, n) => {
+    const r = [];
+    for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n));
+    return r;
+  };
   const groupBy = (arr, keyFn) => {
     const m = new Map();
-    arr.forEach(x => { const k = keyFn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+    arr.forEach((x) => {
+      const k = keyFn(x);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(x);
+    });
     return [...m.values()];
   };
-  const fit = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const fit = (s, n) => {
+    s = String(s == null ? '' : s);
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  };
   // Перенос по словам с разбивкой слишком длинного слова. Оценка ширины символа
   // та же, что у fit; модель заранее готовит одинаковые строки для SVG и Draw.io.
   const wrapText = (value, width) => {
     const limit = Math.max(1, Math.floor(width));
-    return String(value == null ? '' : value).split(/\r?\n/).flatMap(line => {
-      const words = line.trim().split(/\s+/).filter(Boolean), lines = [];
-      let current = '';
-      words.forEach(word => {
-        while (word.length > limit) {
-          if (current) { lines.push(current); current = ''; }
-          lines.push(word.slice(0, limit));
-          word = word.slice(limit);
-        }
-        if (!word) return;
-        if (current && current.length + 1 + word.length > limit) { lines.push(current); current = word; }
-        else current += (current ? ' ' : '') + word;
+    return String(value == null ? '' : value)
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        const words = line.trim().split(/\s+/).filter(Boolean),
+          lines = [];
+        let current = '';
+        words.forEach((word) => {
+          while (word.length > limit) {
+            if (current) {
+              lines.push(current);
+              current = '';
+            }
+            lines.push(word.slice(0, limit));
+            word = word.slice(limit);
+          }
+          if (!word) return;
+          if (current && current.length + 1 + word.length > limit) {
+            lines.push(current);
+            current = word;
+          } else current += (current ? ' ' : '') + word;
+        });
+        if (current) lines.push(current);
+        return lines;
       });
-      if (current) lines.push(current);
-      return lines;
-    });
   };
-  const pad2 = n => String(n).padStart(2, '0');
-  const signalLabel = (signal, showCounts) =>
-    showCounts && signal.n != null && signal.n !== '' ? `${signal.k} (${signal.n})` : signal.k;
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const signalLabel = (signal, showCounts) => (showCounts && signal.n != null && signal.n !== '' ? `${signal.k} (${signal.n})` : signal.k);
   // Блоков в ряду: значение из поля ввода может быть строкой, пустым или мусором.
   // Верхний предел нужен, чтобы лист не растянулся на десятки тысяч пикселей
   // (экспорт в PNG ограничен размерами canvas).
@@ -108,7 +128,9 @@
     try {
       const raw = project && project.fileName;
       if (raw) name = String(raw);
-    } catch (_) { /* Необычный объект из импорта не должен ломать экспорт. */ }
+    } catch (_) {
+      /* Необычный объект из импорта не должен ломать экспорт. */
+    }
     // Пустой массив и объект с пустым toString не должны дать пустое имя
     // файла после очистки разделителей.
     return name.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'scheme';
@@ -123,34 +145,37 @@
   const cabEdge = (b) => {
     const n = signalsOf(b.item).length;
     return {
-      first: b.x + b.w / (n + 1),                    // первая стрелка
-      last: b.x + b.w * n / (n + 1),                 // последняя стрелка
+      first: b.x + b.w / (n + 1), // первая стрелка
+      last: b.x + (b.w * n) / (n + 1), // последняя стрелка
       hasSignals: n > 0,
     };
   };
   // index — номер связи на своей стороне (0 — ближняя к стрелкам), count — сколько их.
   function cabLinkX(b, side, index, count) {
     const e = cabEdge(b);
-    const x0 = b.x, x1 = b.x + b.w;
-    if (!e.hasSignals) {                             // стрелок нет: делим всю грань
-      return x0 + (x1 - x0) * (index + 1) / (count + 1);
+    const x0 = b.x,
+      x1 = b.x + b.w;
+    if (!e.hasSignals) {
+      // стрелок нет: делим всю грань
+      return x0 + ((x1 - x0) * (index + 1)) / (count + 1);
     }
     if (side === 'out') {
-      const free = (x1 - CAB_EDGE_PAD) - e.last;     // поле справа от стрелок
-      return e.last + free * (index + 1) / (count + 1);
+      const free = x1 - CAB_EDGE_PAD - e.last; // поле справа от стрелок
+      return e.last + (free * (index + 1)) / (count + 1);
     }
-    const free = e.first - (x0 + CAB_EDGE_PAD);      // поле слева от стрелок
-    return e.first - free * (index + 1) / (count + 1);
+    const free = e.first - (x0 + CAB_EDGE_PAD); // поле слева от стрелок
+    return e.first - (free * (index + 1)) / (count + 1);
   }
 
   // ---------- Экспорт растровой картинки ----------
   // Браузеры отказываются растрировать слишком большой лист: canvas ограничен по
   // площади, и вместо картинки приходит пустой результат. Считаем масштаб заранее.
-  const RASTER_SCALE = 2;          // обычный масштаб вывода — для чёткости линий
-  const RASTER_MAX_PIXELS = 16e6;  // предел площади canvas (учитывает лимиты браузеров)
-  const RASTER_MAX_DIM = 16384;    // предел стороны canvas: у части браузеров 16384 px
+  const RASTER_SCALE = 2; // обычный масштаб вывода — для чёткости линий
+  const RASTER_MAX_PIXELS = 16e6; // предел площади canvas (учитывает лимиты браузеров)
+  const RASTER_MAX_DIM = 16384; // предел стороны canvas: у части браузеров 16384 px
   const rasterScale = (width, height) => {
-    const w = Math.max(1, width), h = Math.max(1, height);
+    const w = Math.max(1, width),
+      h = Math.max(1, height);
     const fitArea = Math.sqrt(RASTER_MAX_PIXELS / (w * h));
     const s = Math.min(RASTER_SCALE, fitArea, RASTER_MAX_DIM / Math.max(w, h));
     // Для вырожденных размеров (Infinity/NaN) результат остаётся положительным
@@ -159,23 +184,22 @@
   };
 
   // ---------- Геометрия ----------
-  const BW = 190;        // ширина блока
+  const BW = 190; // ширина блока
   const ARM_W = BW * 0.75; // блоки операторной (АРМ, принтер, панель) на четверть уже
-  const GAP_MIN = 30;    // минимальный зазор между колонками
-  const SLOT = 7;        // шаг вертикалей, идущих по межколоночному зазору
-  const SLOT_M = 8;      // отступ первой такой вертикали от блока
-  const LSTEP = 8;       // шаг горизонтальных каналов в полосе
-  const EXIT_STEP = 20;  // разнос точек выхода на одной грани блока
+  const GAP_MIN = 30; // минимальный зазор между колонками
+  const SLOT = 7; // шаг вертикалей, идущих по межколоночному зазору
+  const SLOT_M = 8; // отступ первой такой вертикали от блока
+  const LSTEP = 8; // шаг горизонтальных каналов в полосе
+  const EXIT_STEP = 20; // разнос точек выхода на одной грани блока
   // Высота блока зависит от числа строк описания: пустого низа под текстом нет.
-  const BLOCK_TEXT_TOP = 40;    // первая строка текста от верхней грани блока
-  const BLOCK_LINE_STEP = 16;   // шаг строк описания
-  const BLOCK_BOTTOM_PAD = 14;  // поле под последней строкой
-  const blockHeight = (lines) =>
-    BLOCK_TEXT_TOP + (Math.max(1, lines) - 1) * BLOCK_LINE_STEP + BLOCK_BOTTOM_PAD;
-  const SIG_H = 64;      // зона стрелок сигналов под шкафами автоматики
-  const SIG_LEN = 44;    // длина стрелки сигнала
-  const HEAD = 32;       // заголовок уровня (помещения)
-  const MARGIN = 18;     // поле листа
+  const BLOCK_TEXT_TOP = 40; // первая строка текста от верхней грани блока
+  const BLOCK_LINE_STEP = 16; // шаг строк описания
+  const BLOCK_BOTTOM_PAD = 14; // поле под последней строкой
+  const blockHeight = (lines) => BLOCK_TEXT_TOP + (Math.max(1, lines) - 1) * BLOCK_LINE_STEP + BLOCK_BOTTOM_PAD;
+  const SIG_H = 64; // зона стрелок сигналов под шкафами автоматики
+  const SIG_LEN = 44; // длина стрелки сигнала
+  const HEAD = 32; // заголовок уровня (помещения)
+  const MARGIN = 18; // поле листа
   const LEVEL_FILL = { op: '#eff6ff', srv: '#f0fdf4', auto: '#fefce8' };
   const LEGEND_ITEM_W = 170;
 
@@ -203,9 +227,22 @@
     racks: { id: '', name: 'Серверная стойка', servers: 2, kvm: false, ntp: false, ups: true, netTarget: null },
     netCabs: { id: '', name: 'Шкаф сетевой', switches: 2, fw: 0, cross: 1, external: false, ups: true },
     autoCabs: {
-      id: '', name: 'Шкаф ША', ctrls: 1, uplink: 'Витая пара', netTarget: null,
-      di: true, dO: true, ai: true, ao: false, rs485: false, rs485Cab: false, rs485Target: null,
-      diN: 16, doN: 8, aiN: 8, aoN: 0,
+      id: '',
+      name: 'Шкаф ША',
+      ctrls: 1,
+      uplink: 'Витая пара',
+      netTarget: null,
+      di: true,
+      dO: true,
+      ai: true,
+      ao: false,
+      rs485: false,
+      rs485Cab: false,
+      rs485Target: null,
+      diN: 16,
+      doN: 8,
+      aiN: 8,
+      aoN: 0,
     },
   };
   const LIST_KEYS = Object.keys(ITEM_DEFAULTS);
@@ -217,18 +254,27 @@
   // src/placement.js (DEF_ROWS движка). Резерв — доля 0..0.9 (90 % по
   // предупреждению D19), D13 (отдельный шкаф реле) движком не поддерживается.
   const IO_ROWS = [
-    { row: 27, name: 'PS.4/24' }, { row: 28, name: 'AIO.2.32/0.CLU22' },
-    { row: 29, name: 'AIO.2.32/2.CLU22' }, { row: 30, name: 'AIO.1.16/0.CLU2' },
-    { row: 31, name: 'AIO.1.16/2.CLU2' }, { row: 32, name: 'AIO.1.00/2.CLU2' },
-    { row: 33, name: 'DIO.64.CLD' }, { row: 34, name: 'KDI.8AC220' },
-    { row: 35, name: 'KDI.8DC24' }, { row: 36, name: 'KDO.8R' },
-    { row: 37, name: 'KDO.8SR' }, { row: 47, name: 'TREI S240HC-0' },
-    { row: 49, name: 'ЛПА-350-110' }, { row: 50, name: 'БИ-004-Б' },
-    { row: 51, name: 'ЛПА-151-111' }, { row: 52, name: 'ЛПА-310-100' },
-    { row: 53, name: 'ЛПА-340-100' }, { row: 54, name: 'ЛПА-340-100' },
+    { row: 27, name: 'PS.4/24' },
+    { row: 28, name: 'AIO.2.32/0.CLU22' },
+    { row: 29, name: 'AIO.2.32/2.CLU22' },
+    { row: 30, name: 'AIO.1.16/0.CLU2' },
+    { row: 31, name: 'AIO.1.16/2.CLU2' },
+    { row: 32, name: 'AIO.1.00/2.CLU2' },
+    { row: 33, name: 'DIO.64.CLD' },
+    { row: 34, name: 'KDI.8AC220' },
+    { row: 35, name: 'KDI.8DC24' },
+    { row: 36, name: 'KDO.8R' },
+    { row: 37, name: 'KDO.8SR' },
+    { row: 47, name: 'TREI S240HC-0' },
+    { row: 49, name: 'ЛПА-350-110' },
+    { row: 50, name: 'БИ-004-Б' },
+    { row: 51, name: 'ЛПА-151-111' },
+    { row: 52, name: 'ЛПА-310-100' },
+    { row: 53, name: 'ЛПА-340-100' },
+    { row: 54, name: 'ЛПА-340-100' },
     { row: 55, name: 'ЛПА-142-101' },
   ];
-  const IO_ROW_MAP = new Map(IO_ROWS.map(r => [r.row, r.name]));
+  const IO_ROW_MAP = new Map(IO_ROWS.map((r) => [r.row, r.name]));
   const IO_RAILS = [3, 4, 6, 8]; // D18: 3/4 — односторонний, 6/8 — двухсторонний
   const IO_DEFAULTS = { railLen: 1800, railsPerCab: 8, reserve: 0.2, ctrlPair: 'No', p410: 1, rows: [] };
 
@@ -240,7 +286,11 @@
   // relays уходят контроллерам и DIO, барьеры — одиночками.
   function createDefaultIo() {
     return {
-      railLen: 1800, railsPerCab: 8, reserve: 0.2, ctrlPair: 'Yes', p410: 2,
+      railLen: 1800,
+      railsPerCab: 8,
+      reserve: 0.2,
+      ctrlPair: 'Yes',
+      p410: 2,
       rows: [
         { row: 27, name: 'PS.4/24', qty: 2 },
         { row: 31, name: 'AIO.1.16/2.CLU2', qty: 1 },
@@ -287,27 +337,50 @@
   }
 
   // Новые элементы, которые добавляются кнопками «Добавить …».
-  const firstNetId = (state) => state.netCabs[0] ? state.netCabs[0].id : null;
+  const firstNetId = (state) => (state.netCabs[0] ? state.netCabs[0].id : null);
   const newOpItem = (state) => ({
-    ...ITEM_DEFAULTS.opItems, id: uid(), name: 'АРМ оператора №' + (state.opItems.length + 1), target: firstNetId(state),
+    ...ITEM_DEFAULTS.opItems,
+    id: uid(),
+    name: 'АРМ оператора №' + (state.opItems.length + 1),
+    target: firstNetId(state),
   });
   const newRack = (state) => ({
-    ...ITEM_DEFAULTS.racks, id: uid(), name: 'Серверная стойка №' + (state.racks.length + 1), netTarget: firstNetId(state),
+    ...ITEM_DEFAULTS.racks,
+    id: uid(),
+    name: 'Серверная стойка №' + (state.racks.length + 1),
+    netTarget: firstNetId(state),
   });
   const newNetCab = (state) => ({
-    ...ITEM_DEFAULTS.netCabs, id: uid(), name: 'Шкаф сетевой ШС-' + pad2(state.netCabs.length + 1),
+    ...ITEM_DEFAULTS.netCabs,
+    id: uid(),
+    name: 'Шкаф сетевой ШС-' + pad2(state.netCabs.length + 1),
   });
   const newAutoCab = (state) => ({
-    ...ITEM_DEFAULTS.autoCabs, id: uid(), name: 'Шкаф ША-' + pad2(state.autoCabs.length + 1),
-    netTarget: firstNetId(state), rs485Target: state.autoCabs[0] ? state.autoCabs[0].id : null,
+    ...ITEM_DEFAULTS.autoCabs,
+    id: uid(),
+    name: 'Шкаф ША-' + pad2(state.autoCabs.length + 1),
+    netTarget: firstNetId(state),
+    rs485Target: state.autoCabs[0] ? state.autoCabs[0].id : null,
   });
 
   // Демонстрационный проект, который открывается при первом запуске.
   function createDefaultState() {
     const net1 = uid();
     const auto = (name, ctrls) => ({
-      ...ITEM_DEFAULTS.autoCabs, id: uid(), name, ctrls, netTarget: net1,
-      di: true, dO: true, ai: true, ao: true, rs485: true, diN: 32, doN: 32, aiN: 16, aoN: 2,
+      ...ITEM_DEFAULTS.autoCabs,
+      id: uid(),
+      name,
+      ctrls,
+      netTarget: net1,
+      di: true,
+      dO: true,
+      ai: true,
+      ao: true,
+      rs485: true,
+      diN: 32,
+      doN: 32,
+      aiN: 16,
+      aoN: 2,
     });
     const op = (name, type, kvmToPanel) => ({ id: uid(), name, type, link: 'Витая пара', target: net1, kvmToPanel });
     return {
@@ -319,12 +392,8 @@
         op('Принтер сетевой', 'Принтер', false),
         op('Панель управления', 'Панель управления', false),
       ],
-      racks: [
-        { id: uid(), name: 'Серверная стойка №1', servers: 3, kvm: true, ntp: true, ups: true, netTarget: net1 },
-      ],
-      netCabs: [
-        { id: net1, name: 'Шкаф сетевой ШС-01', switches: 2, fw: 1, cross: 2, external: true, ups: true },
-      ],
+      racks: [{ id: uid(), name: 'Серверная стойка №1', servers: 3, kvm: true, ntp: true, ups: true, netTarget: net1 }],
+      netCabs: [{ id: net1, name: 'Шкаф сетевой ШС-01', switches: 2, fw: 1, cross: 2, external: true, ups: true }],
       autoCabs: [auto('Шкаф ША-01', 2), auto('Шкаф ША-02', 1), auto('Шкаф ША-03', 1)],
     };
   }
@@ -342,14 +411,14 @@
   // лишь редактируемую схему: иначе каждый символ перезаписывал бы 1,6 МБ.
   const STORAGE_SECTIONS_KEY = STORAGE_KEY + ':sections';
 
-  const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
+  const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
   // Обёртка происхождения: { value, status, source }. Во внутреннем состоянии
   // хранятся «голые» значения, а provenance — отдельной картой по путям,
   // чтобы buildScheme/app.js не менялись и v1-проекты работали как раньше.
   function unwrapValue(v) {
-    return (isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v) ? v.value : v;
+    return isPlainObject(v) && 'value' in v && 'status' in v && 'source' in v ? v.value : v;
   }
-  const isProvenance = v => isPlainObject(v) && 'status' in v && 'source' in v && 'value' in v;
+  const isProvenance = (v) => isPlainObject(v) && 'status' in v && 'source' in v && 'value' in v;
 
   function collectProvenance(src, prefix, out) {
     if (Array.isArray(src)) {
@@ -359,13 +428,13 @@
         out[prefix] = { status: src.status, source: src.source };
         return;
       }
-      Object.keys(src).forEach(k => collectProvenance(src[k], prefix ? `${prefix}.${k}` : k, out));
+      Object.keys(src).forEach((k) => collectProvenance(src[k], prefix ? `${prefix}.${k}` : k, out));
     }
   }
 
   function wrapFields(obj, prefix, prov) {
     const out = {};
-    Object.keys(obj).forEach(k => {
+    Object.keys(obj).forEach((k) => {
       const path = `${prefix}.${k}`;
       const pv = prov && Object.prototype.hasOwnProperty.call(prov, path) ? prov[path] : null;
       out[k] = pv ? { value: obj[k], status: pv.status, source: pv.source } : obj[k];
@@ -387,7 +456,7 @@
     // Отсутствующие списки трактуем как пустые, а не падаем: состояние
     // всегда собирается normalizeState/createDefaultState, но serializeState
     // — публичный API, и частичное состояние не должно ронять сохранение.
-    const list = (k) => Array.isArray(state[k]) ? state[k] : [];
+    const list = (k) => (Array.isArray(state[k]) ? state[k] : []);
     // Раскладка IO записывается зажатой (нормализованной): автосохранение
     // не должно получить нерабочие параметры из незавершённого ввода.
     // Ключ появляется в файле только если io уже есть в состоянии: полный
@@ -403,7 +472,9 @@
         out.io = io;
       }
     }
-    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
+    LIST_KEYS.forEach((k) => {
+      out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k);
+    });
     return out;
   }
 
@@ -427,12 +498,12 @@
   function deriveCabinetCounts(raw) {
     const totals = Object.create(null);
     if (!Array.isArray(raw.cabinets)) return totals;
-    raw.cabinets.forEach(cab => {
+    raw.cabinets.forEach((cab) => {
       const kp = unwrapValue(cab && cab.kp);
       const st = cab && cab.signal_totals;
       if (!kp || !isPlainObject(st)) return;
       if (!totals[kp]) {
-        const get = k => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : (st[k] || {}));
+        const get = (k) => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : st[k] || {});
         totals[kp] = { diN: get('di'), doN: get('do'), aiN: get('ai'), aoN: get('ao') };
       }
     });
@@ -448,12 +519,16 @@
   function pickKnown(src, defaults) {
     const out = { ...defaults };
     if (!isPlainObject(src)) return out;
-    Object.keys(defaults).forEach(key => {
-      const v = src[key], d = defaults[key];
+    Object.keys(defaults).forEach((key) => {
+      const v = src[key],
+        d = defaults[key];
       if (v === undefined) return;
-      const ok = d === null ? (v === null || typeof v === 'string')
-        : typeof d === 'number' ? (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'string'
-        : typeof v === typeof d;
+      const ok =
+        d === null
+          ? v === null || typeof v === 'string'
+          : typeof d === 'number'
+            ? (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'string'
+            : typeof v === typeof d;
       if (ok) out[key] = v;
     });
     return out;
@@ -487,10 +562,12 @@
     }
     const merged = isMergedFile || version >= 2;
     const src = isMergedFile ? raw.scheme : raw;
-    const plain = obj => {
+    const plain = (obj) => {
       if (!isPlainObject(obj)) return obj;
       const out = Object.create(null);
-      Object.keys(obj).forEach(k => { out[k] = unwrapValue(obj[k]); });
+      Object.keys(obj).forEach((k) => {
+        out[k] = unwrapValue(obj[k]);
+      });
       return out;
     };
     const state = { project: pickKnown(plain(src.project), PROJECT_DEFAULTS) };
@@ -501,7 +578,7 @@
     if (src.io !== undefined) state.io = normalizeIo(src.io);
     const seen = new Set([KVM_PANEL_ID]);
     const cabCounts = merged ? deriveCabinetCounts(raw) : {};
-    LIST_KEYS.forEach(k => {
+    LIST_KEYS.forEach((k) => {
       const list = Array.isArray(src[k]) ? src[k] : [];
       state[k] = list.filter(isPlainObject).map((item, idx) => {
         const rawItem = plain(item);
@@ -511,10 +588,10 @@
         // перетираем: иначе оно молча откатывалось бы при каждом открытии.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
           const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
-          const kp = tokens.find(tok => Object.prototype.hasOwnProperty.call(cabCounts, tok));
+          const kp = tokens.find((tok) => Object.prototype.hasOwnProperty.call(cabCounts, tok));
           if (kp) {
             const cab = cabCounts[kp];
-            ['diN', 'doN', 'aiN', 'aoN'].forEach(f => {
+            ['diN', 'doN', 'aiN', 'aoN'].forEach((f) => {
               if (rawItem[f] === undefined) it[f] = cab[f];
             });
           }
@@ -522,14 +599,14 @@
         // Пустая строка — законное значение числового поля (пользователь может
         // очистить его в интерфейсе); схему оно не ломает, а в файле остаётся
         // пустым. Остальные числа приводятся к целому в допустимых пределах.
-        Object.keys(ITEM_DEFAULTS[k]).forEach(f => {
+        Object.keys(ITEM_DEFAULTS[k]).forEach((f) => {
           const d = ITEM_DEFAULTS[k][f];
           if (typeof d === 'number' && it[f] !== '') {
             it[f] = toCount(it[f], d);
           }
         });
         // Неизвестное значение перечислимого поля заменяется значением по умолчанию.
-        Object.keys(ENUM_FIELDS[k] || {}).forEach(f => {
+        Object.keys(ENUM_FIELDS[k] || {}).forEach((f) => {
           if (!ENUM_FIELDS[k][f].includes(it[f])) it[f] = ITEM_DEFAULTS[k][f];
         });
         if (!it.id || seen.has(it.id)) it.id = uid();
@@ -543,7 +620,7 @@
       if (Object.keys(prov).length) state.provenance = prov;
       if (isPlainObject(raw.scheme)) {
         const sections = Object.create(null);
-        Object.keys(raw).forEach(k => {
+        Object.keys(raw).forEach((k) => {
           if (k !== 'scheme') sections[k] = raw[k];
         });
         if (Object.keys(sections).length) state.sections = sections;
@@ -555,13 +632,16 @@
   function mergedSummary(state) {
     // Пустое количество — не строка для конкатенации: оно не даёт вклад в
     // сводку, а числовые значения из поля ввода суммируются как числа.
-    const sum = key => state.autoCabs.reduce((a, c) => a + toCount(c && c[key], 0), 0);
+    const sum = (key) => state.autoCabs.reduce((a, c) => a + toCount(c && c[key], 0), 0);
     return {
       autoCabs: state.autoCabs.length,
       racks: state.racks.length,
       netCabs: state.netCabs.length,
       opItems: state.opItems.length,
-      di: sum('diN'), do: sum('doN'), ai: sum('aiN'), ao: sum('aoN'),
+      di: sum('diN'),
+      do: sum('doN'),
+      ai: sum('aiN'),
+      ao: sum('aoN'),
       sections: state.sections ? Object.keys(state.sections).length : 0,
       provenance: state.provenance ? Object.keys(state.provenance).length : 0,
     };
@@ -579,7 +659,11 @@
 
   function parseState(text) {
     let raw;
-    try { raw = JSON.parse(text); } catch (e) { throw new Error('Файл повреждён или не является JSON.', { cause: e }); }
+    try {
+      raw = JSON.parse(text);
+    } catch (e) {
+      throw new Error('Файл повреждён или не является JSON.', { cause: e });
+    }
     return normalizeState(raw);
   }
 
@@ -587,16 +671,16 @@
   // Ссылки на удалённые элементы не ломают схему: они заменяются первым подходящим.
   function makeResolvers(state) {
     const { project, racks, netCabs, autoCabs } = state;
-    const srvTargetIds = new Set([...netCabs.map(c => c.id), ...racks.map(r => r.id)]);
+    const srvTargetIds = new Set([...netCabs.map((c) => c.id), ...racks.map((r) => r.id)]);
     const effTarget = (id, allowPanel) => {
       if (allowPanel && id === KVM_PANEL_ID && project.kvmPanel) return KVM_PANEL_ID;
       if (srvTargetIds.has(id)) return id;
-      return netCabs[0] ? netCabs[0].id : (racks[0] ? racks[0].id : null);
+      return netCabs[0] ? netCabs[0].id : racks[0] ? racks[0].id : null;
     };
-    const effNet = (id) => netCabs.some(c => c.id === id) ? id : (netCabs[0] ? netCabs[0].id : null);
+    const effNet = (id) => (netCabs.some((c) => c.id === id) ? id : netCabs[0] ? netCabs[0].id : null);
     const effAutoTarget = (id, sourceId) => {
-      if (id !== sourceId && autoCabs.some(c => c.id === id)) return id;
-      const target = autoCabs.find(c => c.id !== sourceId);
+      if (id !== sourceId && autoCabs.some((c) => c.id === id)) return id;
+      const target = autoCabs.find((c) => c.id !== sourceId);
       return target ? target.id : null;
     };
     return { effTarget, effNet, effAutoTarget };
@@ -613,7 +697,9 @@
   // всегда выигрывает первый порядок. hard — последняя ступень починки маршрутов.
   function routeBand(hs, { hard = false } = {}) {
     const n = hs.length;
-    hs.forEach(h => { h.track = -1; });
+    hs.forEach((h) => {
+      h.track = -1;
+    });
     if (!n) return 0;
     // Прямые и обратные смежности: soft[i] — кто должен пойти выше при
     // установке i; softRev[j] — для кого j является причиной подняться.
@@ -621,25 +707,39 @@
     // за O(1) на установку вместо обхода множеств на каждом шаге. Обратные
     // списки — множества: одно и то же ребро может появиться и по правилу
     // верхних, и по правилу нижних точек, а счётчик не должен уменьшиться дважды.
-    const soft = hs.map(() => new Set()), must = hs.map(() => new Set());
-    const softRev = hs.map(() => new Set()), mustRev = hs.map(() => new Set());
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      if (i === j) continue;
-      const A = hs[i], B = hs[j], inside = x => x > A.x1 && x < A.x2;
-      if (B.top.some(inside)) { soft[i].add(j); softRev[j].add(i); }
-      if (B.bot.some(inside)) { soft[j].add(i); softRev[i].add(j); }
-      // Встречные вертикали на конце пролёта: уходящая вверх линия должна
-      // быть выше приходящей снизу, иначе их участки у грани совпадут.
-      if (hard && A.bot.some(x => B.top.some(y => Math.abs(x - y) < 0.5))) {
-        must[i].add(j); mustRev[j].add(i);
+    const soft = hs.map(() => new Set()),
+      must = hs.map(() => new Set());
+    const softRev = hs.map(() => new Set()),
+      mustRev = hs.map(() => new Set());
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const A = hs[i],
+          B = hs[j],
+          inside = (x) => x > A.x1 && x < A.x2;
+        if (B.top.some(inside)) {
+          soft[i].add(j);
+          softRev[j].add(i);
+        }
+        if (B.bot.some(inside)) {
+          soft[j].add(i);
+          softRev[i].add(j);
+        }
+        // Встречные вертикали на конце пролёта: уходящая вверх линия должна
+        // быть выше приходящей снизу, иначе их участки у грани совпадут.
+        if (hard && A.bot.some((x) => B.top.some((y) => Math.abs(x - y) < 0.5))) {
+          must[i].add(j);
+          mustRev[j].add(i);
+        }
       }
-    }
-    const spans = hs.map(h => h.x2 - h.x1);
+    const spans = hs.map((h) => h.x2 - h.x1);
     const run = (sign) => {
-      const track = new Array(n).fill(-1), placed = new Array(n).fill(false);
+      const track = new Array(n).fill(-1),
+        placed = new Array(n).fill(false);
       // Сколько ещё не установлено членов каждого множества: при установке
       // линии уменьшаем счётчики всех, кто её ждёт (обратные списки).
-      const mustWait = must.map(s => s.size), softWait = soft.map(s => s.size);
+      const mustWait = must.map((s) => s.size),
+        softWait = soft.map((s) => s.size);
       // По трекy — отрезки [x1, x2+4] установленных линий: занятость трека
       // проверяется без обхода всех n линий.
       const byTrack = [];
@@ -647,28 +747,48 @@
         // Следующая линия: лексикографический порядок [mustWait, softWait,
         // sign*span, индекс]. Сравнение поэлементное, без массива ключа, —
         // порядок идентичен старому (при равенстве побеждает меньший индекс).
-        let best = -1, bw1 = 0, bw2 = 0, bsp = 0;
+        let best = -1,
+          bw1 = 0,
+          bw2 = 0,
+          bsp = 0;
         for (let i = 0; i < n; i++) {
           if (placed[i]) continue;
-          const w1 = mustWait[i], w2 = softWait[i], sp = sign * spans[i];
+          const w1 = mustWait[i],
+            w2 = softWait[i],
+            sp = sign * spans[i];
           if (best < 0 || w1 < bw1 || (w1 === bw1 && (w2 < bw2 || (w2 === bw2 && sp < bsp)))) {
-            best = i; bw1 = w1; bw2 = w2; bsp = sp;
+            best = i;
+            bw1 = w1;
+            bw2 = w2;
+            bsp = sp;
           }
         }
         placed[best] = true;
-        mustRev[best].forEach(i => { mustWait[i]--; });
-        softRev[best].forEach(i => { softWait[i]--; });
+        mustRev[best].forEach((i) => {
+          mustWait[i]--;
+        });
+        softRev[best].forEach((i) => {
+          softWait[i]--;
+        });
         let t = 0;
-        const raise = j => { if (track[j] >= 0) t = Math.max(t, track[j] + 1); };
-        soft[best].forEach(raise); must[best].forEach(raise);
+        const raise = (j) => {
+          if (track[j] >= 0) t = Math.max(t, track[j] + 1);
+        };
+        soft[best].forEach(raise);
+        must[best].forEach(raise);
         const h = hs[best];
-        const lo = h.x1, hi = h.x2 + 4;
+        const lo = h.x1,
+          hi = h.x2 + 4;
         for (;;) {
           const list = byTrack[t];
           let free = true;
-          if (list) for (let k = 0; k < list.length; k++) {
-            if (!(list[k][1] < lo || list[k][0] > hi)) { free = false; break; }
-          }
+          if (list)
+            for (let k = 0; k < list.length; k++) {
+              if (!(list[k][1] < lo || list[k][0] > hi)) {
+                free = false;
+                break;
+              }
+            }
           if (free) break;
           t++;
         }
@@ -682,7 +802,9 @@
     // лучше (у любого раскладки не меньше одной дорожки) — второй проход не нужен.
     const b = a.tracks > 1 ? run(-1) : a;
     const best = b.tracks < a.tracks ? b : a;
-    hs.forEach((h, i) => { h.track = best.track[i]; });
+    hs.forEach((h, i) => {
+      h.track = best.track[i];
+    });
     return best.tracks;
   }
 
@@ -693,64 +815,90 @@
     const { project, opItems, racks, netCabs, autoCabs } = state;
     const { effTarget, effNet, effAutoTarget } = makeResolvers(state);
     const perRow = clampPerRow(project.blocksPerRow);
-    const hasExternal = netCabs.some(c => c.external);
+    const hasExternal = netCabs.some((c) => c.external);
 
     const colStep = BW + GAPX;
     const sidePad = Math.max(GAPX, hasExternal ? 84 : 0);
 
     // Полоса — горизонтальная область для горизонтальных участков линий:
     // межрядные зазоры внутри уровня ('inner') и коридоры между уровнями ('corridor').
-    const mkBand = (id, kind, reserved, last) =>
-      ({ id, kind, reserved, last, hs: [], tracks: 0, y: 0, height: 0, pad: kind === 'corridor' ? 22 : 12 });
+    const mkBand = (id, kind, reserved, last) => ({
+      id,
+      kind,
+      reserved,
+      last,
+      hs: [],
+      tracks: 0,
+      y: 0,
+      height: 0,
+      pad: kind === 'corridor' ? 22 : 12,
+    });
 
     // Уровень: ряды блоков на ОБЩЕЙ сетке колонок. Ширина и высота блока
     // зависят от содержимого: у блока АРМ колонка уже, высота — по числу строк.
     const mkLevel = (key, items, hOf, reserved) => {
       const raw = chunk(items, perRow);
-      const cols = Math.max(1, ...raw.map(r => r.length));
+      const cols = Math.max(1, ...raw.map((r) => r.length));
       const blocks = [];
       const rows = raw.map((row, r) => {
         const off = Math.floor((cols - row.length) / 2);
         return row.map((item, c) => {
           const b = {
-            id: item.id, item, kind: item.kind, level: key, row: r, col: off + c,
-            w: item.kind === 'item' ? ARM_W : BW, h: hOf(item), x: 0, y: 0,
+            id: item.id,
+            item,
+            kind: item.kind,
+            level: key,
+            row: r,
+            col: off + c,
+            w: item.kind === 'item' ? ARM_W : BW,
+            h: hOf(item),
+            x: 0,
+            y: 0,
           };
           blocks.push(b);
           return b;
         });
       });
       return {
-        key, rows, cols, blocks, nRows: rows.length,
-        rowH: rows.map(row => Math.max(...row.map(b => b.h))),
+        key,
+        rows,
+        cols,
+        blocks,
+        nRows: rows.length,
+        rowH: rows.map((row) => Math.max(...row.map((b) => b.h))),
         bands: rows.map((_, r) => mkBand(key + ':' + r, 'inner', reserved, r === rows.length - 1)),
-        gapRuns: {}, startX: 0, y: 0, height: 0,
+        gapRuns: {},
+        startX: 0,
+        y: 0,
+        height: 0,
       };
     };
 
     const opAll = [
-      ...opItems.map(i => ({ ...i, kind: 'item' })),
+      ...opItems.map((i) => ({ ...i, kind: 'item' })),
       ...(project.kvmPanel ? [{ id: KVM_PANEL_ID, kind: 'panel', name: project.kvmPanelName }] : []),
     ];
-    const srvAll = [...racks.map(r => ({ ...r, kind: 'rack' })), ...netCabs.map(c => ({ ...c, kind: 'net' }))];
-    const autoAll = autoCabs.map(c => ({ ...c, kind: 'auto' }));
+    const srvAll = [...racks.map((r) => ({ ...r, kind: 'rack' })), ...netCabs.map((c) => ({ ...c, kind: 'net' }))];
+    const autoAll = autoCabs.map((c) => ({ ...c, kind: 'auto' }));
 
     const linesOf = (item) => blockLines({ kind: item.kind, item }, state);
     const LV = {
-      op: mkLevel('op', opAll, it => blockHeight(linesOf(it).length), 0),
-      srv: mkLevel('srv', srvAll, it => blockHeight(linesOf(it).length), 0),
-      auto: mkLevel('auto', autoAll, it => blockHeight(linesOf(it).length), SIG_H),
+      op: mkLevel('op', opAll, (it) => blockHeight(linesOf(it).length), 0),
+      srv: mkLevel('srv', srvAll, (it) => blockHeight(linesOf(it).length), 0),
+      auto: mkLevel('auto', autoAll, (it) => blockHeight(linesOf(it).length), SIG_H),
     };
     const levels = [LV.op, LV.srv, LV.auto];
     const C1 = mkBand('C1', 'corridor', 0, false); // операторная ↔ серверная
     const C2 = mkBand('C2', 'corridor', 0, false); // серверная ↔ автоматика
 
-    const maxCols = Math.max(...levels.map(L => L.cols));
+    const maxCols = Math.max(...levels.map((L) => L.cols));
     const width = Math.max(880, 2 * (MARGIN + sidePad) + maxCols * colStep - GAPX);
-    levels.forEach(L => {
+    levels.forEach((L) => {
       L.startX = (width - (L.cols * colStep - GAPX)) / 2;
       // Узкий блок стоит по центру своей колонки: зазоры справа и слева равны.
-      L.blocks.forEach(b => { b.x = L.startX + b.col * colStep + (BW - b.w) / 2; });
+      L.blocks.forEach((b) => {
+        b.x = L.startX + b.col * colStep + (BW - b.w) / 2;
+      });
     });
     const titleLines = wrapText(project.title, (width - 2 * MARGIN) / 10.8);
     const subtitleLines = wrapText(project.subtitle, (width - 2 * MARGIN) / 7.2);
@@ -760,36 +908,41 @@
     // до поля листа. При наличии заголовка координаты не меняются (backup).
     const titleY = 30; // базовая линия первой строки заголовка (SVG)
     const subtitleY = titleLines.length ? 52 + (titleLines.length - 1) * 22 : 28;
-    const titleH = !titleLines.length && !subtitleLines.length ? MARGIN
-      : titleLines.length
-        ? 58 + Math.max(0, titleLines.length - 1) * 22 +
-          (subtitleLines.length ? 24 + (subtitleLines.length - 1) * 16 : 0)
-        : 40 + Math.max(0, subtitleLines.length - 1) * 16;
+    const titleH =
+      !titleLines.length && !subtitleLines.length
+        ? MARGIN
+        : titleLines.length
+          ? 58 + Math.max(0, titleLines.length - 1) * 22 + (subtitleLines.length ? 24 + (subtitleLines.length - 1) * 16 : 0)
+          : 40 + Math.max(0, subtitleLines.length - 1) * 16;
     const blk = Object.create(null);
-    levels.forEach(L => L.blocks.forEach(b => { blk[b.id] = b; }));
-    const cx = b => b.x + b.w / 2;
-    const firstNet = LV.srv.blocks.find(b => b.kind === 'net') || LV.srv.blocks[0] || null;
+    levels.forEach((L) =>
+      L.blocks.forEach((b) => {
+        blk[b.id] = b;
+      }),
+    );
+    const cx = (b) => b.x + b.w / 2;
+    const firstNet = LV.srv.blocks.find((b) => b.kind === 'net') || LV.srv.blocks[0] || null;
     const panel = blk[KVM_PANEL_ID] || null;
 
     // ---- логические связи ----
     const conns = [];
-    LV.op.blocks.forEach(b => {
+    LV.op.blocks.forEach((b) => {
       if (b.kind !== 'item') return;
       const it = b.item;
       const tId = effTarget(it.target, true);
       const toPanel = tId === KVM_PANEL_ID && !!panel;
-      const tgt = toPanel ? panel : (blk[tId] || firstNet);
+      const tgt = toPanel ? panel : blk[tId] || firstNet;
       if (tgt) conns.push({ src: b, tgt, color: COLORS[toPanel ? 'KVM' : it.link] || COLORS['Витая пара'] });
       if (panel && it.kvmToPanel && !toPanel) conns.push({ src: b, tgt: panel, color: COLORS['KVM'] });
     });
-    LV.srv.blocks.forEach(b => {
+    LV.srv.blocks.forEach((b) => {
       if (b.kind !== 'rack') return;
       if (panel && b.item.kvm) conns.push({ src: b, tgt: panel, color: COLORS['KVM'] });
       const t = blk[effNet(b.item.netTarget)];
       if (t) conns.push({ src: b, tgt: t, color: COLORS['Витая пара'] });
     });
     const rs485CabLinks = new Set();
-    LV.auto.blocks.forEach(b => {
+    LV.auto.blocks.forEach((b) => {
       // «Без связи» — шкаф не подключается к сети, только к другому шкафу.
       if (b.item.uplink !== UPLINK_NONE) {
         const t = blk[effNet(b.item.netTarget)];
@@ -809,33 +962,48 @@
 
     // ---- грани выхода/входа и основная полоса ----
     const ORD = { op: 0, srv: 1, auto: 2 };
-    conns.forEach(c => {
-      const S = c.src, T = c.tgt;
+    conns.forEach((c) => {
+      const S = c.src,
+        T = c.tgt;
       c.u = false;
       if (S.level === T.level) {
         const L = LV[S.level];
-        if (S.row < T.row) { c.sEdge = 'bottom'; c.tEdge = 'top'; c.band = L.bands[T.row - 1]; }
-        else if (S.row > T.row) { c.sEdge = 'top'; c.tEdge = 'bottom'; c.band = L.bands[T.row]; }
-        else { c.u = true; c.sEdge = 'bottom'; c.tEdge = 'bottom'; c.band = L.bands[S.row]; } // U-образная в зазоре под рядом
+        if (S.row < T.row) {
+          c.sEdge = 'bottom';
+          c.tEdge = 'top';
+          c.band = L.bands[T.row - 1];
+        } else if (S.row > T.row) {
+          c.sEdge = 'top';
+          c.tEdge = 'bottom';
+          c.band = L.bands[T.row];
+        } else {
+          c.u = true;
+          c.sEdge = 'bottom';
+          c.tEdge = 'bottom';
+          c.band = L.bands[S.row];
+        } // U-образная в зазоре под рядом
       } else {
         const down = ORD[S.level] < ORD[T.level];
         c.sEdge = down ? 'bottom' : 'top';
         c.tEdge = down ? 'top' : 'bottom';
-        c.band = (S.level === 'op' || T.level === 'op') ? C1 : C2;
+        c.band = S.level === 'op' || T.level === 'op' ? C1 : C2;
       }
     });
 
     // ---- точки выхода: разнос по грани в порядке положения целей ----
-    groupBy(conns, c => c.src.id + '|' + c.sEdge).forEach(g => {
+    groupBy(conns, (c) => c.src.id + '|' + c.sEdge).forEach((g) => {
       g.sort((a, b) => cx(a.tgt) - cx(b.tgt));
-      g.forEach((c, i) => { c.sx = cx(c.src) + (i - (g.length - 1) / 2) * EXIT_STEP; });
+      g.forEach((c, i) => {
+        c.sx = cx(c.src) + (i - (g.length - 1) / 2) * EXIT_STEP;
+      });
     });
     // RS-485 между шкафами выходит из нижней грани справа после всех стрелок
     // сигналов (см. cabLinkX), а не по центру блока.
-    LV.auto.blocks.forEach(b => {
-      const outs = conns.filter(c => c.cabLink && c.src === b && c.sEdge === 'bottom')
-        .sort((a, b2) => cx(a.tgt) - cx(b2.tgt));
-      outs.forEach((c, i) => { c.sx = cabLinkX(b, 'out', i, outs.length); });
+    LV.auto.blocks.forEach((b) => {
+      const outs = conns.filter((c) => c.cabLink && c.src === b && c.sEdge === 'bottom').sort((a, b2) => cx(a.tgt) - cx(b2.tgt));
+      outs.forEach((c, i) => {
+        c.sx = cabLinkX(b, 'out', i, outs.length);
+      });
     });
 
     // При починке сдвигается только конец обычной связи, на половину шага
@@ -844,11 +1012,14 @@
       const dx = !c.cabLink && opts.nudges && opts.nudges.get(connKey(c) + '|' + side);
       return dx ? Math.min(b.x + b.w - 6, Math.max(b.x + 6, x + dx)) : x;
     };
-    conns.forEach(c => { c.sx = nudged(c, 'out', c.sx, c.src); });
+    conns.forEach((c) => {
+      c.sx = nudged(c, 'out', c.sx, c.src);
+    });
 
     // ---- подход от грани блока к полосе: прямой либо через межколоночный зазор ----
     const approach = (c, isSrc, otherX) => {
-      const B = isSrc ? c.src : c.tgt, O = isSrc ? c.tgt : c.src;
+      const B = isSrc ? c.src : c.tgt,
+        O = isSrc ? c.tgt : c.src;
       const edge = isSrc ? c.sEdge : c.tEdge;
       const side = isSrc ? 'out' : 'in';
       // У неприкосновенного конца RS-485 может появиться короткий ортогональный
@@ -858,96 +1029,148 @@
       const L = LV[B.level];
       let r0, r1; // ряды, которые пересекает вертикаль
       if (B.level === O.level) {
-        if (isSrc) { r0 = Math.min(B.row, O.row) + 1; r1 = Math.max(B.row, O.row) - 1; }
-        else { r0 = 1; r1 = 0; }
-      } else if (edge === 'bottom') { r0 = B.row + 1; r1 = L.nRows - 1; }
-      else { r0 = 0; r1 = B.row - 1; }
-      let len = 0, blocked = false;
-      for (let r = r0; r <= r1; r++) { len++; if (L.rows[r].some(o => o.col === B.col)) blocked = true; }
+        if (isSrc) {
+          r0 = Math.min(B.row, O.row) + 1;
+          r1 = Math.max(B.row, O.row) - 1;
+        } else {
+          r0 = 1;
+          r1 = 0;
+        }
+      } else if (edge === 'bottom') {
+        r0 = B.row + 1;
+        r1 = L.nRows - 1;
+      } else {
+        r0 = 0;
+        r1 = B.row - 1;
+      }
+      let len = 0,
+        blocked = false;
+      for (let r = r0; r <= r1; r++) {
+        len++;
+        if (L.rows[r].some((o) => o.col === B.col)) blocked = true;
+      }
       if (!blocked) return { x: px, run: null, jog: null, edge: !!edgeDx };
-      const dir = otherX >= cx(B) ? 'R' : 'L';           // в какую сторону от блока уходим
-      const g = dir === 'R' ? B.col + 1 : B.col;          // зазор g — между колонками g-1 и g
+      const dir = otherX >= cx(B) ? 'R' : 'L'; // в какую сторону от блока уходим
+      const g = dir === 'R' ? B.col + 1 : B.col; // зазор g — между колонками g-1 и g
       const run = { g, side: dir === 'R' ? 'L' : 'R', len, px, ax: cx(B), key: connKey(c) + '|' + side };
       (L.gapRuns[g] = L.gapRuns[g] || []).push(run);
       return { x: px, run, edge: !!edgeDx, jog: edge === 'bottom' ? L.bands[B.row] : L.bands[B.row - 1] };
     };
-    const proxyOf = a => a.run ? a.run.ax : a.x;
-    const assignSlots = () => levels.forEach(L => Object.keys(L.gapRuns).forEach(k => {
-      const g = Number(k), runs = L.gapRuns[k];
-      const gl = L.startX + g * colStep - GAPX;
-      const Ls = runs.filter(r => r.side === 'L').sort((a, b) => a.len - b.len || a.px - b.px);
-      const Rs = runs.filter(r => r.side === 'R').sort((a, b) => a.len - b.len || b.px - a.px);
-      Ls.forEach((r, i) => { r.ax = gl + SLOT_M + i * SLOT; });
-      Rs.forEach((r, i) => { r.ax = gl + GAPX - SLOT_M - i * SLOT; });
-      // Последний шанс для вертикалей обхода: сдвигаем только внутреннюю линию,
-      // не концы связи. Зазор расширяется, чтобы сохранить поле до блока.
-      if (opts.gapNudges) runs.forEach(r => { r.ax += opts.gapNudges.get(r.key) || 0; });
-    }));
+    const proxyOf = (a) => (a.run ? a.run.ax : a.x);
+    const assignSlots = () =>
+      levels.forEach((L) =>
+        Object.keys(L.gapRuns).forEach((k) => {
+          const g = Number(k),
+            runs = L.gapRuns[k];
+          const gl = L.startX + g * colStep - GAPX;
+          const Ls = runs.filter((r) => r.side === 'L').sort((a, b) => a.len - b.len || a.px - b.px);
+          const Rs = runs.filter((r) => r.side === 'R').sort((a, b) => a.len - b.len || b.px - a.px);
+          Ls.forEach((r, i) => {
+            r.ax = gl + SLOT_M + i * SLOT;
+          });
+          Rs.forEach((r, i) => {
+            r.ax = gl + GAPX - SLOT_M - i * SLOT;
+          });
+          // Последний шанс для вертикалей обхода: сдвигаем только внутреннюю линию,
+          // не концы связи. Зазор расширяется, чтобы сохранить поле до блока.
+          if (opts.gapNudges)
+            runs.forEach((r) => {
+              r.ax += opts.gapNudges.get(r.key) || 0;
+            });
+        }),
+      );
 
-    conns.forEach(c => { c.sApp = approach(c, true, cx(c.tgt)); });
+    conns.forEach((c) => {
+      c.sApp = approach(c, true, cx(c.tgt));
+    });
     assignSlots();
 
     // ---- точки входа: U-образные слева, сквозные по x источника, U-образные справа ----
-    groupBy(conns, c => c.tgt.id + '|' + c.tEdge).forEach(g => {
-      const T = g[0].tgt, tc = cx(T);
-      const key = c => c.u ? (cx(c.src) < tc ? 0 : 2) : 1;
+    groupBy(conns, (c) => c.tgt.id + '|' + c.tEdge).forEach((g) => {
+      const T = g[0].tgt,
+        tc = cx(T);
+      const key = (c) => (c.u ? (cx(c.src) < tc ? 0 : 2) : 1);
       g.sort((a, b) => {
-        const ka = key(a), kb = key(b);
+        const ka = key(a),
+          kb = key(b);
         if (ka !== kb) return ka - kb;
         return ka === 1 ? proxyOf(a.sApp) - proxyOf(b.sApp) : b.sx - a.sx;
       });
-      g.forEach((c, j) => { c.tx = T.x + T.w * (j + 1) / (g.length + 1); });
+      g.forEach((c, j) => {
+        c.tx = T.x + (T.w * (j + 1)) / (g.length + 1);
+      });
     });
     // Вход RS-485 между шкафами в нижнюю грань — слева от стрелок, по порядку
     // источников, чтобы линии не пересекались у грани.
-    LV.auto.blocks.forEach(b => {
-      const ins = conns.filter(c => c.cabLink && c.tgt === b && c.tEdge === 'bottom')
-        .sort((a, b2) => proxyOf(a.sApp) - proxyOf(b2.sApp));
-      ins.forEach((c, i) => { c.tx = cabLinkX(b, 'in', i, ins.length); });
+    LV.auto.blocks.forEach((b) => {
+      const ins = conns.filter((c) => c.cabLink && c.tgt === b && c.tEdge === 'bottom').sort((a, b2) => proxyOf(a.sApp) - proxyOf(b2.sApp));
+      ins.forEach((c, i) => {
+        c.tx = cabLinkX(b, 'in', i, ins.length);
+      });
     });
-    conns.forEach(c => { c.tx = nudged(c, 'in', c.tx, c.tgt); });
-    conns.forEach(c => { c.tApp = approach(c, false, proxyOf(c.sApp)); });
+    conns.forEach((c) => {
+      c.tx = nudged(c, 'in', c.tx, c.tgt);
+    });
+    conns.forEach((c) => {
+      c.tApp = approach(c, false, proxyOf(c.sApp));
+    });
     assignSlots();
 
     let needGap = 0;
-    levels.forEach(L => Object.values(L.gapRuns).forEach(runs => {
-      // Ширина зазора считается по фактическим позициям вертикалей: сдвиги
-      // обходов уже учтены. L-вертикали нумеруются от левой стенки зазора,
-      // R-вертикали — от правой (порядок как в assignSlots); maxL/maxR —
-      // самые дальние отступы сторон. Если есть обе стороны, дальняя L-линия
-      // и дальняя R-линия обязаны разойтись на SLOT; без сдвигов формула
-      // совпадает с прежней 2*SLOT_M + (runs.length-1)*SLOT.
-      const off = r => (opts.gapNudges && opts.gapNudges.get(r.key)) || 0;
-      const Ls = runs.filter(r => r.side === 'L').sort((a, b) => a.len - b.len || a.px - b.px);
-      const Rs = runs.filter(r => r.side === 'R').sort((a, b) => a.len - b.len || b.px - a.px);
-      const maxOf = (list, sgn) => Math.max(0, ...list.map((r, i) => SLOT_M + i * SLOT + sgn * off(r)));
-      const maxL = maxOf(Ls, 1), maxR = maxOf(Rs, -1);
-      needGap = Math.max(needGap, Ls.length && Rs.length ? maxL + maxR + SLOT : Math.max(maxL, maxR) + SLOT_M);
-    }));
+    levels.forEach((L) =>
+      Object.values(L.gapRuns).forEach((runs) => {
+        // Ширина зазора считается по фактическим позициям вертикалей: сдвиги
+        // обходов уже учтены. L-вертикали нумеруются от левой стенки зазора,
+        // R-вертикали — от правой (порядок как в assignSlots); maxL/maxR —
+        // самые дальние отступы сторон. Если есть обе стороны, дальняя L-линия
+        // и дальняя R-линия обязаны разойтись на SLOT; без сдвигов формула
+        // совпадает с прежней 2*SLOT_M + (runs.length-1)*SLOT.
+        const off = (r) => (opts.gapNudges && opts.gapNudges.get(r.key)) || 0;
+        const Ls = runs.filter((r) => r.side === 'L').sort((a, b) => a.len - b.len || a.px - b.px);
+        const Rs = runs.filter((r) => r.side === 'R').sort((a, b) => a.len - b.len || b.px - a.px);
+        const maxOf = (list, sgn) => Math.max(0, ...list.map((r, i) => SLOT_M + i * SLOT + sgn * off(r)));
+        const maxL = maxOf(Ls, 1),
+          maxR = maxOf(Rs, -1);
+        needGap = Math.max(needGap, Ls.length && Rs.length ? maxL + maxR + SLOT : Math.max(maxL, maxR) + SLOT_M);
+      }),
+    );
 
     // ---- горизонтальные участки → полосы ----
     const mk = (a, b) => ({ x1: Math.min(a, b), x2: Math.max(a, b), top: [], bot: [], track: 0 });
-    conns.forEach(c => {
-      const sX = proxyOf(c.sApp), tX = proxyOf(c.tApp);
+    conns.forEach((c) => {
+      const sX = proxyOf(c.sApp),
+        tX = proxyOf(c.tApp);
       c.main = mk(sX, tX);
       (c.sEdge === 'bottom' ? c.main.top : c.main.bot).push(sX);
       (c.tEdge === 'top' ? c.main.bot : c.main.top).push(tX);
       c.band.hs.push(c.main);
       if (c.sApp.run) {
         c.sJog = mk(c.sx, sX);
-        if (c.sEdge === 'bottom') { c.sJog.top.push(c.sx); c.sJog.bot.push(sX); }
-        else { c.sJog.bot.push(c.sx); c.sJog.top.push(sX); }
+        if (c.sEdge === 'bottom') {
+          c.sJog.top.push(c.sx);
+          c.sJog.bot.push(sX);
+        } else {
+          c.sJog.bot.push(c.sx);
+          c.sJog.top.push(sX);
+        }
         c.sApp.jog.hs.push(c.sJog);
       }
       if (c.tApp.run) {
         c.tJog = mk(tX, c.tx);
-        if (c.tEdge === 'top') { c.tJog.top.push(tX); c.tJog.bot.push(c.tx); }
-        else { c.tJog.bot.push(tX); c.tJog.top.push(c.tx); }
+        if (c.tEdge === 'top') {
+          c.tJog.top.push(tX);
+          c.tJog.bot.push(c.tx);
+        } else {
+          c.tJog.bot.push(tX);
+          c.tJog.top.push(c.tx);
+        }
         c.tApp.jog.hs.push(c.tJog);
       }
     });
-    const allBands = [C1, C2, ...levels.flatMap(L => L.bands)];
-    allBands.forEach(b => { b.tracks = routeBand(b.hs, { hard: !!opts.hard }); });
+    const allBands = [C1, C2, ...levels.flatMap((L) => L.bands)];
+    allBands.forEach((b) => {
+      b.tracks = routeBand(b.hs, { hard: !!opts.hard });
+    });
 
     // ---- вертикальная раскладка ----
     const bandH = (b) => {
@@ -958,71 +1181,126 @@
     const trackY = (b, t) => b.y + b.reserved + b.pad + t * LSTEP;
     let y = titleH;
     const layoutLevel = (L) => {
-      L.y = y; let cy = y + HEAD;
+      L.y = y;
+      let cy = y + HEAD;
       L.rows.forEach((row, r) => {
-        row.forEach(b => { b.y = cy; });
+        row.forEach((b) => {
+          b.y = cy;
+        });
         cy += L.rowH[r];
-        const b = L.bands[r]; b.y = cy; b.height = bandH(b); cy += b.height;
+        const b = L.bands[r];
+        b.y = cy;
+        b.height = bandH(b);
+        cy += b.height;
       });
       if (!L.nRows) cy += 12;
-      L.height = cy + 6 - y; y += L.height;
+      L.height = cy + 6 - y;
+      y += L.height;
     };
     layoutLevel(LV.op);
-    C1.y = y; C1.height = bandH(C1); y += C1.height;
+    C1.y = y;
+    C1.height = bandH(C1);
+    y += C1.height;
     layoutLevel(LV.srv);
-    C2.y = y; C2.height = bandH(C2); y += C2.height;
+    C2.y = y;
+    C2.height = bandH(C2);
+    y += C2.height;
     layoutLevel(LV.auto);
 
     // ---- точки маршрутов ----
-    conns.forEach(c => {
-      const S = c.src, T = c.tgt;
+    conns.forEach((c) => {
+      const S = c.src,
+        T = c.tgt;
       c.sy = c.sEdge === 'bottom' ? S.y + S.h : S.y;
       c.ty = c.tEdge === 'top' ? T.y : T.y + T.h;
-      const sX = proxyOf(c.sApp), tX = proxyOf(c.tApp);
+      const sX = proxyOf(c.sApp),
+        tX = proxyOf(c.tApp);
       const pts = [[c.sx, c.sy]];
       if (c.sApp.edge) pts.push([sX, c.sy]);
-      if (c.sApp.run) { const jy = trackY(c.sApp.jog, c.sJog.track); pts.push([c.sx, jy], [sX, jy]); }
-      const my = trackY(c.band, c.main.track); pts.push([sX, my], [tX, my]);
-      if (c.tApp.run) { const jy = trackY(c.tApp.jog, c.tJog.track); pts.push([tX, jy], [c.tx, jy]); }
+      if (c.sApp.run) {
+        const jy = trackY(c.sApp.jog, c.sJog.track);
+        pts.push([c.sx, jy], [sX, jy]);
+      }
+      const my = trackY(c.band, c.main.track);
+      pts.push([sX, my], [tX, my]);
+      if (c.tApp.run) {
+        const jy = trackY(c.tApp.jog, c.tJog.track);
+        pts.push([tX, jy], [c.tx, jy]);
+      }
       if (c.tApp.edge) pts.push([tX, c.ty]);
       pts.push([c.tx, c.ty]);
       c.pts = pts.filter((p, i) => i === 0 || Math.abs(p[0] - pts[i - 1][0]) > 0.01 || Math.abs(p[1] - pts[i - 1][1]) > 0.01);
     });
 
     // ---- внешняя связь ----
-    const ext = LV.srv.blocks.filter(b => b.kind === 'net' && b.item.external).map(b => {
-      const row = LV.srv.rows[b.row];
-      const rightmost = row[row.length - 1] === b;
-      return {
-        b, y: b.y + b.h - 12, x1: b.x + b.w,
-        x2: rightmost ? width - MARGIN + 14 : b.x + b.w + GAPX - 6,
-        label: rightmost,
-      };
-    });
+    const ext = LV.srv.blocks
+      .filter((b) => b.kind === 'net' && b.item.external)
+      .map((b) => {
+        const row = LV.srv.rows[b.row];
+        const rightmost = row[row.length - 1] === b;
+        return {
+          b,
+          y: b.y + b.h - 12,
+          x1: b.x + b.w,
+          x2: rightmost ? width - MARGIN + 14 : b.x + b.w + GAPX - 6,
+          label: rightmost,
+        };
+      });
 
-    return { width, titleH, titleY, subtitleY, titleLines, subtitleLines, LV, levels, conns, C1, C2, blk, ext, needGap, gapx: GAPX, bottom: y };
+    return {
+      width,
+      titleH,
+      titleY,
+      subtitleY,
+      titleLines,
+      subtitleLines,
+      LV,
+      levels,
+      conns,
+      C1,
+      C2,
+      blk,
+      ext,
+      needGap,
+      gapx: GAPX,
+      bottom: y,
+    };
   }
 
-  const connKey = c => JSON.stringify([c.src.id, c.tgt.id]);
+  const connKey = (c) => JSON.stringify([c.src.id, c.tgt.id]);
 
   // Совпавшие отрезки ищем независимо от раздачи каналов. Оракул геометрии тестов
   // живёт отдельно: исправление не должно подменять проверку собственных результатов.
   function lineClashes(conns) {
     const segs = [];
-    conns.forEach(c => c.pts.forEach((p, k) => {
-      const q = c.pts[k + 1];
-      if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.01) return;
-      const horizontal = Math.abs(p[1] - q[1]) < 0.01;
-      segs.push({ c, k, horizontal, fixed: horizontal ? p[1] : p[0],
-        lo: horizontal ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]),
-        hi: horizontal ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]) });
-    }));
+    conns.forEach((c) =>
+      c.pts.forEach((p, k) => {
+        const q = c.pts[k + 1];
+        if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.01) return;
+        const horizontal = Math.abs(p[1] - q[1]) < 0.01;
+        segs.push({
+          c,
+          k,
+          horizontal,
+          fixed: horizontal ? p[1] : p[0],
+          lo: horizontal ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]),
+          hi: horizontal ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]),
+        });
+      }),
+    );
     const out = [];
-    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
-      const A = segs[i], B = segs[j];
-      if (A.c !== B.c && A.horizontal === B.horizontal && Math.abs(A.fixed - B.fixed) < 0.05 &&
-          Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) > 1.5) out.push([A, B]);
-    }
+    for (let i = 0; i < segs.length; i++)
+      for (let j = i + 1; j < segs.length; j++) {
+        const A = segs[i],
+          B = segs[j];
+        if (
+          A.c !== B.c &&
+          A.horizontal === B.horizontal &&
+          Math.abs(A.fixed - B.fixed) < 0.05 &&
+          Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) > 1.5
+        )
+          out.push([A, B]);
+      }
     return out;
   }
   // Оракул чертежа внутри core: близкие параллельные линии, не совпадающие
@@ -1032,29 +1310,39 @@
   const NEAR = 1.5;
   function nearClashes(conns) {
     const segs = [];
-    conns.forEach(c => c.pts.forEach((p, k) => {
-      const q = c.pts[k + 1];
-      if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.01) return;
-      const horizontal = Math.abs(p[1] - q[1]) < 0.01;
-      segs.push({ c, k, horizontal, fixed: horizontal ? p[1] : p[0],
-        lo: horizontal ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]),
-        hi: horizontal ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]) });
-    }));
+    conns.forEach((c) =>
+      c.pts.forEach((p, k) => {
+        const q = c.pts[k + 1];
+        if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.01) return;
+        const horizontal = Math.abs(p[1] - q[1]) < 0.01;
+        segs.push({
+          c,
+          k,
+          horizontal,
+          fixed: horizontal ? p[1] : p[0],
+          lo: horizontal ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]),
+          hi: horizontal ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]),
+        });
+      }),
+    );
     const out = [];
-    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
-      const A = segs[i], B = segs[j];
-      if (A.c === B.c || A.horizontal !== B.horizontal) continue;
-      const d = Math.abs(A.fixed - B.fixed);
-      if (d >= NEAR || d < 0.05) continue;
-      if (Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) > 1.5) out.push([A, B]);
-    }
+    for (let i = 0; i < segs.length; i++)
+      for (let j = i + 1; j < segs.length; j++) {
+        const A = segs[i],
+          B = segs[j];
+        if (A.c === B.c || A.horizontal !== B.horizontal) continue;
+        const d = Math.abs(A.fixed - B.fixed);
+        if (d >= NEAR || d < 0.05) continue;
+        if (Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) > 1.5) out.push([A, B]);
+      }
     return out;
   }
   const NUDGE = EXIT_STEP / 2;
   function pickNudge(pair, nudges) {
     if (pair[0].horizontal) return null;
-    const end = s => {
-      const last = s.k === s.c.pts.length - 2, first = s.k === 0;
+    const end = (s) => {
+      const last = s.k === s.c.pts.length - 2,
+        first = s.k === 0;
       if (s.c.cabLink || (!last && !first)) return null;
       const key = connKey(s.c) + (last ? '|in' : '|out');
       if (nudges.has(key)) return null; // повторный сдвиг мог бы вернуть старое наложение
@@ -1062,7 +1350,7 @@
       return { key, dx: (near && near[0] < s.fixed ? -1 : 1) * NUDGE, last };
     };
     const ends = pair.map(end).filter(Boolean);
-    return ends.find(e => e.last) || ends[0] || null;
+    return ends.find((e) => e.last) || ends[0] || null;
   }
   // Обходы разных уровней могут попасть в одну линию даже после разноса концов.
   // Сдвиг ищем перебором свободных клеток того же зазора: сначала вглубь, клетка
@@ -1074,30 +1362,43 @@
   function pickGapNudge(pair, nudges, model, roundKeys) {
     if (pair[0].horizontal) return null;
     for (const s of pair) {
-      for (const [app, _side] of [[s.c.sApp, 'out'], [s.c.tApp, 'in']]) {
+      for (const [app, _side] of [
+        [s.c.sApp, 'out'],
+        [s.c.tApp, 'in'],
+      ]) {
         if (!app.run || Math.abs(app.run.ax - s.fixed) >= 0.05) continue;
         const key = app.run.key;
         if (nudges.has(key)) continue;
         // Уровень и соседи этого зазора: обходы разных уровней делят одни и
         // те же x, но не видят друг друга — каждый уровень разбирает свой зазор.
-        let lvl = null, siblings = null;
+        let lvl = null,
+          siblings = null;
         for (const L of model.levels) {
           const list = L.gapRuns[app.run.g];
-          if (list && list.some(r => r.key === key)) { lvl = L; siblings = list; break; }
+          if (list && list.some((r) => r.key === key)) {
+            lvl = L;
+            siblings = list;
+            break;
+          }
         }
         if (!siblings) continue;
         // Позиция соседа: сдвиги этого же прохода — по новой позиции.
-        const posOf = o => o.ax + (roundKeys && roundKeys.has(o.key) ? nudges.get(o.key) : 0);
-        const free = x => siblings.every(o => o === app.run || Math.abs(x - posOf(o)) >= SLOT / 2);
+        const posOf = (o) => o.ax + (roundKeys && roundKeys.has(o.key) ? nudges.get(o.key) : 0);
+        const free = (x) => siblings.every((o) => o === app.run || Math.abs(x - posOf(o)) >= SLOT / 2);
         const dir = app.run.side === 'L' ? 1 : -1;
         // Стенки зазора: левая = правый край блока колонки g-1, правая = левый
         // край блока колонки g. Обход обязан остаться между ними (SLOT/2 запаса).
         const gl = lvl.startX + app.run.g * (BW + model.gapx) - model.gapx;
-        const wallLo = gl + SLOT / 2, wallHi = gl + model.gapx - SLOT / 2;
+        const wallLo = gl + SLOT / 2,
+          wallHi = gl + model.gapx - SLOT / 2;
         // Номер клетки обхода в своей лестнице — порядок как в assignSlots.
-        const list = siblings.filter(r => r.side === app.run.side)
+        const list = siblings
+          .filter((r) => r.side === app.run.side)
           .sort((a, b) => a.len - b.len || (dir === 1 ? a.px - b.px : b.px - a.px));
-        const i = Math.max(0, list.findIndex(r => r.key === key));
+        const i = Math.max(
+          0,
+          list.findIndex((r) => r.key === key),
+        );
         for (let k = 1; ; k++) {
           const dx = dir * k * SLOT;
           const x = app.run.ax + dx;
@@ -1119,7 +1420,10 @@
     if (pair[0].horizontal) return null;
     for (const s of pair) {
       if (!s.c.cabLink) continue;
-      for (const [app, side, edgeX] of [[s.c.sApp, 'out', s.c.sx], [s.c.tApp, 'in', s.c.tx]]) {
+      for (const [app, side, edgeX] of [
+        [s.c.sApp, 'out', s.c.sx],
+        [s.c.tApp, 'in', s.c.tx],
+      ]) {
         if (app.run || Math.abs(app.x - s.fixed) >= 0.05) continue;
         const key = connKey(s.c) + '|' + side;
         if (nudges.has(key)) continue;
@@ -1152,7 +1456,8 @@
     // не только стартовой клетки, но и рассчитанной needGap — иначе ремонт
     // не может разрядить полный зазор.
     const bump = (opts.gapBump || 0) * SLOT;
-    let model, gapx = GAP_MIN + bump;
+    let model,
+      gapx = GAP_MIN + bump;
     for (let i = 0; i < 4; i++) {
       model = layout(state, gapx, opts);
       if (model.needGap + bump <= gapx) break;
@@ -1169,7 +1474,8 @@
     const opts = { nudges: new Map(), gapNudges: new Map(), edgeNudges: new Map(), hard: false };
     let best = null;
     for (let round = 0; round < 10; round++) {
-      const model = fitGap(state, opts), clashes = lineClashes(model.conns);
+      const model = fitGap(state, opts),
+        clashes = lineClashes(model.conns);
       // Ближайшие параллельные линии ремонтируются только когда точных
       // наложений нет: обычный сдвиг конца разводит и близко идущие линии, а
       // трогать чертёж без нужды не хочется.
@@ -1183,16 +1489,27 @@
       if (better) best = { model, c: clashes.length, n: near.length };
       if (!work.length) break;
       let changed = false;
-      if (round < 4) work.forEach(pair => {
-        const nudge = pickNudge(pair, opts.nudges);
-        if (nudge) { opts.nudges.set(nudge.key, nudge.dx); changed = true; }
-      });
-      if (!changed && !opts.hard) { opts.hard = true; changed = true; }
+      if (round < 4)
+        work.forEach((pair) => {
+          const nudge = pickNudge(pair, opts.nudges);
+          if (nudge) {
+            opts.nudges.set(nudge.key, nudge.dx);
+            changed = true;
+          }
+        });
+      if (!changed && !opts.hard) {
+        opts.hard = true;
+        changed = true;
+      }
       if (!changed) {
         const roundKeys = new Set();
-        work.forEach(pair => {
+        work.forEach((pair) => {
           const nudge = pickGapNudge(pair, opts.gapNudges, model, roundKeys);
-          if (nudge) { opts.gapNudges.set(nudge.key, nudge.dx); roundKeys.add(nudge.key); changed = true; }
+          if (nudge) {
+            opts.gapNudges.set(nudge.key, nudge.dx);
+            roundKeys.add(nudge.key);
+            changed = true;
+          }
         });
         // Если обходы застряли (все концы уже сдвинуты или сдвинуть нечего),
         // расширяем зазор на клетку: следующая итерация fitGap даст вертикалям
@@ -1201,23 +1518,28 @@
         // конец той же связи может вести обход в соседнем зазоре. Пары без
         // обходов в наложении (прямые входы/выходы на гранях) сюда не
         // считаем: их сдвигает pickEdgeNudge после этого блока.
-        const stuckRun = pair => pair.some(s => {
-          for (const app of [s.c.sApp, s.c.tApp]) {
-            const ax = app.run ? app.run.ax : app.x;
-            if (app.run && Math.abs(ax - s.fixed) < 0.05) return true;
-          }
-          return false;
-        });
+        const stuckRun = (pair) =>
+          pair.some((s) => {
+            for (const app of [s.c.sApp, s.c.tApp]) {
+              const ax = app.run ? app.run.ax : app.x;
+              if (app.run && Math.abs(ax - s.fixed) < 0.05) return true;
+            }
+            return false;
+          });
         if (!changed && (opts.gapBump || 0) < 3 && work.some(stuckRun)) {
           opts.gapBump = (opts.gapBump || 0) + 1;
           changed = true;
         }
       }
 
-      if (!changed) work.forEach(pair => {
-        const nudge = pickEdgeNudge(pair, opts.edgeNudges);
-        if (nudge) { opts.edgeNudges.set(nudge.key, nudge.dx); changed = true; }
-      });
+      if (!changed)
+        work.forEach((pair) => {
+          const nudge = pickEdgeNudge(pair, opts.edgeNudges);
+          if (nudge) {
+            opts.edgeNudges.set(nudge.key, nudge.dx);
+            changed = true;
+          }
+        });
       // Отвод у грани не помог и обходов в зазоре нет — чертёж больше не
       // меняется, дальше крутиться нечему.
       if (!changed) break;
@@ -1229,7 +1551,7 @@
   function blockLines(b, state) {
     const it = b.item;
     if (b.kind === 'item') return [it.type];
-    if (b.kind === 'panel') return ['KVM-удлинители', `Стоек подключено: ${state.racks.filter(r => r.kvm).length}`];
+    if (b.kind === 'panel') return ['KVM-удлинители', `Стоек подключено: ${state.racks.filter((r) => r.kvm).length}`];
     if (b.kind === 'rack') {
       const l = [`Серверов: ${toCount(it.servers, 0)}`];
       if (it.ntp) l.push('Сервер NTP');
@@ -1259,10 +1581,11 @@
     // Подбор зазора и починка совпавших вертикалей используют одну модель.
     const M = layoutWithRepair(state);
     const { width, LV, levels, conns, ext } = M;
-    const levelX = MARGIN, levelW = width - 2 * MARGIN;
+    const levelX = MARGIN,
+      levelW = width - 2 * MARGIN;
 
-    const blocks = levels.flatMap(L => L.blocks);
-    blocks.forEach(b => {
+    const blocks = levels.flatMap((L) => L.blocks);
+    blocks.forEach((b) => {
       b.name = b.item.name;
       b.lines = blockLines(b, state);
       // Заголовок обрезается по ширине блока: у узкого АРМ символов меньше.
@@ -1274,8 +1597,14 @@
       { id: 'lvl_op', L: LV.op, name: project.operatorName, fill: LEVEL_FILL.op },
       { id: 'lvl_srv', L: LV.srv, name: project.serverName, fill: LEVEL_FILL.srv },
       { id: 'lvl_auto', L: LV.auto, name: project.autoName, fill: LEVEL_FILL.auto },
-    ].map(r => ({
-      id: r.id, name: r.name, fill: r.fill, x: levelX, y: r.L.y, w: levelW, h: r.L.height,
+    ].map((r) => ({
+      id: r.id,
+      name: r.name,
+      fill: r.fill,
+      x: levelX,
+      y: r.L.y,
+      w: levelW,
+      h: r.L.height,
       // Подпись помещения обрезается по ширине помещения: бейдж не должен
       // вылезать за границу, а при пустом имени рисуется без бейджа.
       nameText: fit(r.name, Math.max(8, Math.floor((levelW - 28) / 7.2))),
@@ -1283,36 +1612,48 @@
 
     // ---- стрелки сигналов под шкафами автоматики ----
     const signals = [];
-    LV.auto.blocks.forEach(b => {
+    LV.auto.blocks.forEach((b) => {
       const sigs = signalsOf(b.item);
       sigs.forEach((s, i) => {
         signals.push({
-          block: b, kind: s.k, color: COLORS[s.k],
+          block: b,
+          kind: s.k,
+          color: COLORS[s.k],
           label: signalLabel(s, project.showSignalCounts),
           exitX: (i + 1) / (sigs.length + 1),
-          x: b.x + b.w * (i + 1) / (sigs.length + 1),
-          y1: b.y + b.h, y2: b.y + b.h + SIG_LEN,
+          x: b.x + (b.w * (i + 1)) / (sigs.length + 1),
+          y1: b.y + b.h,
+          y2: b.y + b.h + SIG_LEN,
         });
       });
     });
 
     // ---- легенда ----
     const used = new Set();
-    conns.forEach(c => { if (NAME_BY_COLOR[c.color]) used.add(NAME_BY_COLOR[c.color]); });
-    autoCabs.forEach(c => {
-      if (c.rs485) used.add('RS-485');
-      if (c.di) used.add('DI'); if (c.dO) used.add('DO');
-      if (c.ai) used.add('AI'); if (c.ao) used.add('AO');
+    conns.forEach((c) => {
+      if (NAME_BY_COLOR[c.color]) used.add(NAME_BY_COLOR[c.color]);
     });
-    if (netCabs.some(c => c.external)) used.add('Оптика');
-    const legendNames = Object.keys(COLORS).filter(k => used.has(k));
+    autoCabs.forEach((c) => {
+      if (c.rs485) used.add('RS-485');
+      if (c.di) used.add('DI');
+      if (c.dO) used.add('DO');
+      if (c.ai) used.add('AI');
+      if (c.ao) used.add('AO');
+    });
+    if (netCabs.some((c) => c.external)) used.add('Оптика');
+    const legendNames = Object.keys(COLORS).filter((k) => used.has(k));
     const legCols = Math.max(1, Math.floor((width - 2 * MARGIN) / LEGEND_ITEM_W));
     const legRows = Math.ceil(legendNames.length / legCols) || 1;
     const legendY = M.bottom + 24;
     const legend = {
-      x: levelX, y: legendY, w: levelW, h: 34 + legRows * 24, itemW: LEGEND_ITEM_W,
+      x: levelX,
+      y: legendY,
+      w: levelW,
+      h: 34 + legRows * 24,
+      itemW: LEGEND_ITEM_W,
       items: legendNames.map((name, i) => ({
-        name, color: COLORS[name],
+        name,
+        color: COLORS[name],
         x: levelX + 14 + (i % legCols) * LEGEND_ITEM_W,
         y: legendY + 36 + Math.floor(i / legCols) * 24,
       })),
@@ -1325,21 +1666,40 @@
     const height = notesY + (noteLines.length ? 20 + noteLines.length * 16 : 0) + 24;
 
     return {
-      width, height, title: project.title, subtitle: project.subtitle, fileName: fileNameOf(project),
-      titleLines: M.titleLines, subtitleLines: M.subtitleLines,
-      titleY: M.titleY, subtitleY: M.subtitleY, titleH: M.titleH,
-      rooms, blocks, conns, ext, signals, legend, notes,
+      width,
+      height,
+      title: project.title,
+      subtitle: project.subtitle,
+      fileName: fileNameOf(project),
+      titleLines: M.titleLines,
+      subtitleLines: M.subtitleLines,
+      titleY: M.titleY,
+      subtitleY: M.subtitleY,
+      titleH: M.titleH,
+      rooms,
+      blocks,
+      conns,
+      ext,
+      signals,
+      legend,
+      notes,
     };
   }
 
   // ============================================================
   // ВЫВОД В SVG
   // ============================================================
-  const esc = s => String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const svgAttrs = (attrs) => Object.keys(attrs)
-    .filter(k => attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false)
-    .map(k => ` ${k}="${esc(attrs[k])}"`).join('');
+  const esc = (s) =>
+    String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  const svgAttrs = (attrs) =>
+    Object.keys(attrs)
+      .filter((k) => attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false)
+      .map((k) => ` ${k}="${esc(attrs[k])}"`)
+      .join('');
   const el = (tag, attrs, content) =>
     content === undefined ? `<${tag}${svgAttrs(attrs)}/>` : `<${tag}${svgAttrs(attrs)}>${content}</${tag}>`;
   const txt = (attrs, s) => el('text', attrs, esc(s));
@@ -1347,80 +1707,189 @@
   function toSvg(m) {
     const out = [];
     out.push(el('rect', { x: 0, y: 0, width: m.width, height: m.height, fill: '#ffffff' }));
-    m.titleLines.forEach((line, i) => out.push(txt({ x: m.width / 2, y: m.titleY + i * 22,
-      'text-anchor': 'middle', 'font-size': 18, 'font-weight': 'bold', fill: '#111827' }, line)));
-    m.subtitleLines.forEach((line, i) => out.push(txt({ x: m.width / 2,
-      y: m.subtitleY + i * 16, 'text-anchor': 'middle', 'font-size': 12, fill: '#6b7280' }, line)));
+    m.titleLines.forEach((line, i) =>
+      out.push(
+        txt(
+          { x: m.width / 2, y: m.titleY + i * 22, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 'bold', fill: '#111827' },
+          line,
+        ),
+      ),
+    );
+    m.subtitleLines.forEach((line, i) =>
+      out.push(txt({ x: m.width / 2, y: m.subtitleY + i * 16, 'text-anchor': 'middle', 'font-size': 12, fill: '#6b7280' }, line)),
+    );
 
     // помещения
-    m.rooms.forEach(r => out.push(el('rect', {
-      x: r.x, y: r.y, width: r.w, height: r.h, rx: 8,
-      fill: r.fill, stroke: '#94a3b8', 'stroke-width': 1, 'stroke-dasharray': '6 4',
-    })));
+    m.rooms.forEach((r) =>
+      out.push(
+        el('rect', {
+          x: r.x,
+          y: r.y,
+          width: r.w,
+          height: r.h,
+          rx: 8,
+          fill: r.fill,
+          stroke: '#94a3b8',
+          'stroke-width': 1,
+          'stroke-dasharray': '6 4',
+        }),
+      ),
+    );
 
     // связи
-    m.conns.forEach(c => out.push(el('path', {
-      d: c.pts.map((p, i) => `${i ? 'L' : 'M'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' '),
-      stroke: c.color, 'stroke-width': 1.7, fill: 'none', 'stroke-linejoin': 'round',
-    })));
+    m.conns.forEach((c) =>
+      out.push(
+        el('path', {
+          d: c.pts.map((p, i) => `${i ? 'L' : 'M'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' '),
+          stroke: c.color,
+          'stroke-width': 1.7,
+          fill: 'none',
+          'stroke-linejoin': 'round',
+        }),
+      ),
+    );
 
     // внешняя связь
     const optic = COLORS['Оптика'];
-    m.ext.forEach(e => out.push(el('g', {}, [
-      el('line', { x1: e.x1, y1: e.y, x2: e.x2, y2: e.y, stroke: optic, 'stroke-width': 1.7, 'stroke-dasharray': '7 4' }),
-      el('polygon', { points: `${e.x2},${e.y} ${e.x2 - 8},${e.y - 4} ${e.x2 - 8},${e.y + 4}`, fill: optic }),
-      e.label ? txt({ x: e.x2 - 4, y: e.y - 7, 'text-anchor': 'end', 'font-size': 9, fill: optic }, 'Внешняя связь') : '',
-    ].join(''))));
+    m.ext.forEach((e) =>
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            el('line', { x1: e.x1, y1: e.y, x2: e.x2, y2: e.y, stroke: optic, 'stroke-width': 1.7, 'stroke-dasharray': '7 4' }),
+            el('polygon', { points: `${e.x2},${e.y} ${e.x2 - 8},${e.y - 4} ${e.x2 - 8},${e.y + 4}`, fill: optic }),
+            e.label ? txt({ x: e.x2 - 4, y: e.y - 7, 'text-anchor': 'end', 'font-size': 9, fill: optic }, 'Внешняя связь') : '',
+          ].join(''),
+        ),
+      ),
+    );
 
     // блоки
-    m.blocks.forEach(b => out.push(el('g', {}, [
-      el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, fill: b.fill, stroke: '#334155', 'stroke-width': 1.3 }),
-      txt({ x: b.x + b.w / 2, y: b.y + 16, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 'bold', fill: '#111827' }, b.nameText),
-      el('line', { x1: b.x + 8, y1: b.y + 24, x2: b.x + b.w - 8, y2: b.y + 24, stroke: '#cbd5e1' }),
-      ...b.lines.map((t, i) => txt({ x: b.x + 12, y: b.y + BLOCK_TEXT_TOP + i * BLOCK_LINE_STEP, 'font-size': 10, fill: '#374151' }, '• ' + fit(t, Math.max(8, Math.floor((b.w - 25) / 6))))),
-    ].join(''))));
+    m.blocks.forEach((b) =>
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, fill: b.fill, stroke: '#334155', 'stroke-width': 1.3 }),
+            txt(
+              { x: b.x + b.w / 2, y: b.y + 16, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 'bold', fill: '#111827' },
+              b.nameText,
+            ),
+            el('line', { x1: b.x + 8, y1: b.y + 24, x2: b.x + b.w - 8, y2: b.y + 24, stroke: '#cbd5e1' }),
+            ...b.lines.map((t, i) =>
+              txt(
+                { x: b.x + 12, y: b.y + BLOCK_TEXT_TOP + i * BLOCK_LINE_STEP, 'font-size': 10, fill: '#374151' },
+                '• ' + fit(t, Math.max(8, Math.floor((b.w - 25) / 6))),
+              ),
+            ),
+          ].join(''),
+        ),
+      ),
+    );
 
     // подписи помещений (поверх линий): бейдж не шире помещения, пустое имя — без бейджа
-    m.rooms.forEach(r => out.push(el('g', {}, [
-      r.nameText ? el('rect', {
-        x: r.x + 8, y: r.y + 7, width: Math.min(r.w - 16, r.nameText.length * 7.2 + 12),
-        height: 19, rx: 4, fill: r.fill,
-      }) : '',
-      txt({ x: r.x + 14, y: r.y + 21, 'font-size': 12, 'font-weight': 'bold', fill: '#475569' }, r.nameText),
-    ].join(''))));
+    m.rooms.forEach((r) =>
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            r.nameText
+              ? el('rect', {
+                  x: r.x + 8,
+                  y: r.y + 7,
+                  width: Math.min(r.w - 16, r.nameText.length * 7.2 + 12),
+                  height: 19,
+                  rx: 4,
+                  fill: r.fill,
+                })
+              : '',
+            txt({ x: r.x + 14, y: r.y + 21, 'font-size': 12, 'font-weight': 'bold', fill: '#475569' }, r.nameText),
+          ].join(''),
+        ),
+      ),
+    );
 
     // стрелки сигналов
-    m.signals.forEach(s => out.push(el('g', {}, [
-      el('line', { x1: s.x, y1: s.y1, x2: s.x, y2: s.y2 - 6, stroke: s.color, 'stroke-width': 1.7 }),
-      el('polygon', { points: `${s.x},${s.y2} ${s.x - 4},${s.y2 - 7} ${s.x + 4},${s.y2 - 7}`, fill: s.color }),
-      txt({ x: s.x, y: s.y2 + 13, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 'bold', fill: s.color,
-        stroke: '#ffffff', 'stroke-width': 3, 'paint-order': 'stroke' }, s.label),
-    ].join(''))));
+    m.signals.forEach((s) =>
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            el('line', { x1: s.x, y1: s.y1, x2: s.x, y2: s.y2 - 6, stroke: s.color, 'stroke-width': 1.7 }),
+            el('polygon', { points: `${s.x},${s.y2} ${s.x - 4},${s.y2 - 7} ${s.x + 4},${s.y2 - 7}`, fill: s.color }),
+            txt(
+              {
+                x: s.x,
+                y: s.y2 + 13,
+                'text-anchor': 'middle',
+                'font-size': 9,
+                'font-weight': 'bold',
+                fill: s.color,
+                stroke: '#ffffff',
+                'stroke-width': 3,
+                'paint-order': 'stroke',
+              },
+              s.label,
+            ),
+          ].join(''),
+        ),
+      ),
+    );
 
     // легенда
     const lg = m.legend;
-    out.push(el('g', {}, [
-      el('rect', { x: lg.x, y: lg.y, width: lg.w, height: lg.h, rx: 6, fill: '#ffffff', stroke: '#94a3b8' }),
-      txt({ x: lg.x + 14, y: lg.y + 18, 'font-size': 11, 'font-weight': 'bold', fill: '#374151' }, 'Условные обозначения:'),
-      ...lg.items.map(it => el('g', {}, [
-        el('line', { x1: it.x, y1: it.y, x2: it.x + 30, y2: it.y, stroke: it.color, 'stroke-width': 3 }),
-        txt({ x: it.x + 38, y: it.y + 4, 'font-size': 10, fill: '#374151' }, it.name),
-      ].join(''))),
-    ].join('')));
+    out.push(
+      el(
+        'g',
+        {},
+        [
+          el('rect', { x: lg.x, y: lg.y, width: lg.w, height: lg.h, rx: 6, fill: '#ffffff', stroke: '#94a3b8' }),
+          txt({ x: lg.x + 14, y: lg.y + 18, 'font-size': 11, 'font-weight': 'bold', fill: '#374151' }, 'Условные обозначения:'),
+          ...lg.items.map((it) =>
+            el(
+              'g',
+              {},
+              [
+                el('line', { x1: it.x, y1: it.y, x2: it.x + 30, y2: it.y, stroke: it.color, 'stroke-width': 3 }),
+                txt({ x: it.x + 38, y: it.y + 4, 'font-size': 10, fill: '#374151' }, it.name),
+              ].join(''),
+            ),
+          ),
+        ].join(''),
+      ),
+    );
 
     // примечания
     if (m.notes) {
       const n = m.notes;
-      out.push(el('g', {}, [
-        txt({ x: n.x, y: n.y + 12, 'font-size': 11, 'font-weight': 'bold', fill: '#374151' }, 'Примечания:'),
-        ...n.lines.map((t, i) => txt({ x: n.x, y: n.y + 30 + i * 16, 'font-size': 10, fill: '#4b5563' }, t)),
-      ].join('')));
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            txt({ x: n.x, y: n.y + 12, 'font-size': 11, 'font-weight': 'bold', fill: '#374151' }, 'Примечания:'),
+            ...n.lines.map((t, i) => txt({ x: n.x, y: n.y + 30 + i * 16, 'font-size': 10, fill: '#4b5563' }, t)),
+          ].join(''),
+        ),
+      );
     }
 
-    return el('svg', {
-      xmlns: 'http://www.w3.org/2000/svg', width: m.width, height: m.height,
-      viewBox: `0 0 ${m.width} ${m.height}`, 'font-family': 'Arial, Helvetica, sans-serif', style: 'background: #fff',
-    }, out.join(''));
+    return el(
+      'svg',
+      {
+        xmlns: 'http://www.w3.org/2000/svg',
+        width: m.width,
+        height: m.height,
+        viewBox: `0 0 ${m.width} ${m.height}`,
+        'font-family': 'Arial, Helvetica, sans-serif',
+        style: 'background: #fff',
+      },
+      out.join(''),
+    );
   }
 
   // ============================================================
@@ -1428,87 +1897,194 @@
   // ============================================================
   function toDrawio(m) {
     const xesc = esc;
-    const hesc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const R = n => Math.round(n);
+    const hesc = (s) =>
+      String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const R = (n) => Math.round(n);
     const cells = [];
     let eid = 0;
 
     const vtx = (id, value, x, y, w, h, style) =>
-      cells.push(`<mxCell id="${xesc(id)}" value="${xesc(value)}" style="${style}" vertex="1" parent="1"><mxGeometry x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(h)}" as="geometry"/></mxCell>`);
+      cells.push(
+        `<mxCell id="${xesc(id)}" value="${xesc(value)}" style="${style}" vertex="1" parent="1"><mxGeometry x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(h)}" as="geometry"/></mxCell>`,
+      );
     const edge = (value, style, attrs, geometry) =>
-      cells.push(`<mxCell id="e${eid++}" value="${xesc(value)}" style="${style}" edge="1" parent="1"${attrs}><mxGeometry relative="1" as="geometry">${geometry}</mxGeometry></mxCell>`);
+      cells.push(
+        `<mxCell id="e${eid++}" value="${xesc(value)}" style="${style}" edge="1" parent="1"${attrs}><mxGeometry relative="1" as="geometry">${geometry}</mxGeometry></mxCell>`,
+      );
 
     // Пустой заголовок не рисуем: Draw.io показал бы пустую рамку поверх схемы.
     // Без заголовка подзаголовок встаёт на верхнюю кромку (y=8), как в SVG.
-    if (m.titleLines.length) vtx('t1', `<b>${m.titleLines.map(hesc).join('<br>')}</b>`, MARGIN, 8,
-      m.width - 2 * MARGIN, 26 + Math.max(0, m.titleLines.length - 1) * 22,
-      'text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=18;fontColor=#111827;');
-    if (m.subtitleLines.length) vtx('t2', m.subtitleLines.map(hesc).join('<br>'), MARGIN,
-      m.titleLines.length ? 38 + Math.max(0, m.titleLines.length - 1) * 22 : 8,
-      m.width - 2 * MARGIN, 18 + (m.subtitleLines.length - 1) * 16,
-      'text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=12;fontColor=#6b7280;');
+    if (m.titleLines.length)
+      vtx(
+        't1',
+        `<b>${m.titleLines.map(hesc).join('<br>')}</b>`,
+        MARGIN,
+        8,
+        m.width - 2 * MARGIN,
+        26 + Math.max(0, m.titleLines.length - 1) * 22,
+        'text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=18;fontColor=#111827;',
+      );
+    if (m.subtitleLines.length)
+      vtx(
+        't2',
+        m.subtitleLines.map(hesc).join('<br>'),
+        MARGIN,
+        m.titleLines.length ? 38 + Math.max(0, m.titleLines.length - 1) * 22 : 8,
+        m.width - 2 * MARGIN,
+        18 + (m.subtitleLines.length - 1) * 16,
+        'text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=12;fontColor=#6b7280;',
+      );
 
-    const roomStyle = f => `rounded=1;dashed=1;dashPattern=6 4;fillColor=${f};strokeColor=#94a3b8;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#475569;html=1;`;
+    const roomStyle = (f) =>
+      `rounded=1;dashed=1;dashPattern=6 4;fillColor=${f};strokeColor=#94a3b8;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#475569;html=1;`;
     // Подпись помещения — та же обрезанная строка, что и в SVG: одна модель,
     // оба формата. Полное имя с переносом сохраняется только у блоков.
-    m.rooms.forEach(r => vtx(r.id, hesc(r.nameText), r.x, r.y, r.w, r.h, roomStyle(r.fill)));
+    m.rooms.forEach((r) => vtx(r.id, hesc(r.nameText), r.x, r.y, r.w, r.h, roomStyle(r.fill)));
 
     const blockVal = (title, lines) =>
-      `<b>${hesc(title)}</b><hr size="1"/>` + lines.map(l => `<div style="text-align:left;">• ${hesc(l)}</div>`).join('');
-    const blockStyle = f => `rounded=1;whiteSpace=wrap;html=1;fillColor=${f};strokeColor=#334155;verticalAlign=top;align=center;fontSize=10;fontColor=#111827;spacing=4;`;
+      `<b>${hesc(title)}</b><hr size="1"/>` + lines.map((l) => `<div style="text-align:left;">• ${hesc(l)}</div>`).join('');
+    const blockStyle = (f) =>
+      `rounded=1;whiteSpace=wrap;html=1;fillColor=${f};strokeColor=#334155;verticalAlign=top;align=center;fontSize=10;fontColor=#111827;spacing=4;`;
     // Решение по открытому вопросу роадмапа #1: узкие блоки в Draw.io показывают
     // ПОЛНОЕ имя с переносом (whiteSpace=wrap), а не обрезок SVG — пользователь
     // выбрал «ничего не теряем»; при длинных именах текст может выходить за ячейку.
-    m.blocks.forEach(b => vtx('b_' + b.id, blockVal(b.name, b.lines), b.x, b.y, b.w, b.h, blockStyle(b.fill)));
+    m.blocks.forEach((b) => vtx('b_' + b.id, blockVal(b.name, b.lines), b.x, b.y, b.w, b.h, blockStyle(b.fill)));
 
-    m.conns.forEach(c => {
-      const S = c.src, T = c.tgt;
-      const exitX = ((c.sx - S.x) / S.w).toFixed(3), exitY = c.sEdge === 'top' ? 0 : 1;
-      const entryX = ((c.tx - T.x) / T.w).toFixed(3), entryY = c.tEdge === 'top' ? 0 : 1;
-      const inner = c.pts.slice(1, -1).map(p => `<mxPoint x="${R(p[0])}" y="${R(p[1])}"/>`).join('');
-      edge('', `edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeWidth=2;strokeColor=${c.color};exitX=${exitX};exitY=${exitY};exitDx=0;exitDy=0;entryX=${entryX};entryY=${entryY};entryDx=0;entryDy=0;`,
-        ` source="b_${xesc(S.id)}" target="b_${xesc(T.id)}"`, `<Array as="points">${inner}</Array>`);
+    m.conns.forEach((c) => {
+      const S = c.src,
+        T = c.tgt;
+      const exitX = ((c.sx - S.x) / S.w).toFixed(3),
+        exitY = c.sEdge === 'top' ? 0 : 1;
+      const entryX = ((c.tx - T.x) / T.w).toFixed(3),
+        entryY = c.tEdge === 'top' ? 0 : 1;
+      const inner = c.pts
+        .slice(1, -1)
+        .map((p) => `<mxPoint x="${R(p[0])}" y="${R(p[1])}"/>`)
+        .join('');
+      edge(
+        '',
+        `edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeWidth=2;strokeColor=${c.color};exitX=${exitX};exitY=${exitY};exitDx=0;exitDy=0;entryX=${entryX};entryY=${entryY};entryDx=0;entryDy=0;`,
+        ` source="b_${xesc(S.id)}" target="b_${xesc(T.id)}"`,
+        `<Array as="points">${inner}</Array>`,
+      );
     });
 
     const optic = COLORS['Оптика'];
-    m.ext.forEach(e => {
+    m.ext.forEach((e) => {
       const exitY = ((e.y - e.b.y) / e.b.h).toFixed(3);
-      edge(e.label ? 'Внешняя связь' : '', `endArrow=block;endFill=1;dashed=1;dashPattern=7 4;html=1;strokeWidth=2;strokeColor=${optic};fontColor=${optic};fontSize=9;verticalAlign=bottom;exitX=1;exitY=${exitY};exitDx=0;exitDy=0;`,
-        ` source="b_${xesc(e.b.id)}"`, `<mxPoint x="${R(e.x2)}" y="${R(e.y)}" as="targetPoint"/>`);
+      edge(
+        e.label ? 'Внешняя связь' : '',
+        `endArrow=block;endFill=1;dashed=1;dashPattern=7 4;html=1;strokeWidth=2;strokeColor=${optic};fontColor=${optic};fontSize=9;verticalAlign=bottom;exitX=1;exitY=${exitY};exitDx=0;exitDy=0;`,
+        ` source="b_${xesc(e.b.id)}"`,
+        `<mxPoint x="${R(e.x2)}" y="${R(e.y)}" as="targetPoint"/>`,
+      );
     });
 
-    m.signals.forEach(s => {
-      edge(s.label, `endArrow=block;endFill=1;html=1;strokeWidth=2;strokeColor=${s.color};fontColor=${s.color};fontSize=9;fontStyle=1;labelBackgroundColor=#ffffff;verticalAlign=bottom;exitX=${s.exitX.toFixed(3)};exitY=1;exitDx=0;exitDy=0;`,
-        ` source="b_${xesc(s.block.id)}"`, `<mxPoint x="${R(s.x)}" y="${R(s.y2)}" as="targetPoint"/>`);
+    m.signals.forEach((s) => {
+      edge(
+        s.label,
+        `endArrow=block;endFill=1;html=1;strokeWidth=2;strokeColor=${s.color};fontColor=${s.color};fontSize=9;fontStyle=1;labelBackgroundColor=#ffffff;verticalAlign=bottom;exitX=${s.exitX.toFixed(3)};exitY=1;exitDx=0;exitDy=0;`,
+        ` source="b_${xesc(s.block.id)}"`,
+        `<mxPoint x="${R(s.x)}" y="${R(s.y2)}" as="targetPoint"/>`,
+      );
     });
 
     const lg = m.legend;
-    vtx('leg', '<b>Условные обозначения:</b>', lg.x, lg.y, lg.w, lg.h,
-      'rounded=1;html=1;fillColor=#ffffff;strokeColor=#94a3b8;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=11;fontColor=#374151;');
+    vtx(
+      'leg',
+      '<b>Условные обозначения:</b>',
+      lg.x,
+      lg.y,
+      lg.w,
+      lg.h,
+      'rounded=1;html=1;fillColor=#ffffff;strokeColor=#94a3b8;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=11;fontColor=#374151;',
+    );
     lg.items.forEach((it, i) => {
-      vtx('leg_' + i, `<font color="${it.color}">▬▬▬</font> ${hesc(it.name)}`, it.x, it.y - 10, lg.itemW - 12, 20,
-        'text;html=1;align=left;verticalAlign=middle;fontSize=10;fontColor=#374151;');
+      vtx(
+        'leg_' + i,
+        `<font color="${it.color}">▬▬▬</font> ${hesc(it.name)}`,
+        it.x,
+        it.y - 10,
+        lg.itemW - 12,
+        20,
+        'text;html=1;align=left;verticalAlign=middle;fontSize=10;fontColor=#374151;',
+      );
     });
 
     if (m.notes) {
-      const val = '<b>Примечания:</b>' + m.notes.lines.map(t => `<div>${hesc(t)}</div>`).join('');
-      vtx('notes', val, m.notes.x, m.notes.y, m.notes.w, 20 + m.notes.lines.length * 16,
-        'text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#4b5563;');
+      const val = '<b>Примечания:</b>' + m.notes.lines.map((t) => `<div>${hesc(t)}</div>`).join('');
+      vtx(
+        'notes',
+        val,
+        m.notes.x,
+        m.notes.y,
+        m.notes.w,
+        20 + m.notes.lines.length * 16,
+        'text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#4b5563;',
+      );
     }
 
     return `<mxfile host="app.diagrams.net" agent="scheme-generator" version="1.1"><diagram id="d1" name="Схема"><mxGraphModel dx="800" dy="600" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${R(m.width)}" pageHeight="${R(m.height)}" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells.join('')}</root></mxGraphModel></diagram></mxfile>`;
   }
 
   return {
-    COLORS, NAME_BY_COLOR, OP_TYPES, OP_LINKS, AUTO_UPLINKS, AUTO_UPLINK_OPTIONS, UPLINK_NONE, KVM_PANEL_ID,
-    PROJECT_DEFAULTS, ITEM_DEFAULTS, FORMAT, FORMAT_VERSION, STORAGE_KEY, STORAGE_BACKUP_KEY,
+    COLORS,
+    NAME_BY_COLOR,
+    OP_TYPES,
+    OP_LINKS,
+    AUTO_UPLINKS,
+    AUTO_UPLINK_OPTIONS,
+    UPLINK_NONE,
+    KVM_PANEL_ID,
+    PROJECT_DEFAULTS,
+    ITEM_DEFAULTS,
+    FORMAT,
+    FORMAT_VERSION,
+    STORAGE_KEY,
+    STORAGE_BACKUP_KEY,
     STORAGE_SECTIONS_KEY,
-    IO_ROWS, IO_RAILS, IO_DEFAULTS, createDefaultIo, createEmptyIo, normalizeIo,
-    unwrapValue, isProvenance, projectFileName, mergedSummary,
-    COUNT_MAX, PER_ROW_MAX, RASTER_SCALE, RASTER_MAX_PIXELS, RASTER_MAX_DIM,
-    uid, fit, wrapText, pad2, toCount, clampPerRow, rasterScale, signalLabel, signalsOf, fileNameOf, routeBand,
-    createDefaultState, newOpItem, newRack, newNetCab, newAutoCab,
-    serializeState, serializeScheme, normalizeState, parseState, makeResolvers,
-    cabLinkX, buildScheme, toSvg, toDrawio,
+    IO_ROWS,
+    IO_RAILS,
+    IO_DEFAULTS,
+    createDefaultIo,
+    createEmptyIo,
+    normalizeIo,
+    unwrapValue,
+    isProvenance,
+    projectFileName,
+    mergedSummary,
+    COUNT_MAX,
+    PER_ROW_MAX,
+    RASTER_SCALE,
+    RASTER_MAX_PIXELS,
+    RASTER_MAX_DIM,
+    uid,
+    fit,
+    wrapText,
+    pad2,
+    toCount,
+    clampPerRow,
+    rasterScale,
+    signalLabel,
+    signalsOf,
+    fileNameOf,
+    routeBand,
+    createDefaultState,
+    newOpItem,
+    newRack,
+    newNetCab,
+    newAutoCab,
+    serializeState,
+    serializeScheme,
+    normalizeState,
+    parseState,
+    makeResolvers,
+    cabLinkX,
+    buildScheme,
+    toSvg,
+    toDrawio,
   };
 });

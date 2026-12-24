@@ -9,12 +9,15 @@ test('сервер переживает некорректные запросы 
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  t.after(() => new Promise(resolve => {
-    server.closeAllConnections();
-    server.close(resolve);
-  }));
-  const request = p => fetch(`http://127.0.0.1:${server.address().port}${p}`);
-  const status = async p => (await request(p)).status;
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  );
+  const request = (p) => fetch(`http://127.0.0.1:${server.address().port}${p}`);
+  const status = async (p) => (await request(p)).status;
   assert.equal(await status('/%E0%A4%A'), 400, 'битая percent-последовательность');
   assert.equal(await status('/%00'), 400, 'нулевой байт');
   assert.equal(await status('/%ZZ'), 400, 'некорректное percent-кодирование');
@@ -32,8 +35,19 @@ test('сервер переживает некорректные запросы 
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
   assert.match(page.headers.get('content-type'), /^text\/html/);
   assert.match(await page.text(), /Генератор структурных схем/);
+  // Заголовки безопасности: страница автономна, политика запрещает всё чужое
+  // и встраивание; ошибочные ответы несут те же заголовки, что и 200.
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  const csp = page.headers.get('content-security-policy') || '';
+  assert.match(csp, /default-src 'self'/, 'CSP: только свои источники');
+  assert.match(csp, /connect-src 'none'/, 'CSP: сетевых запросов страница не делает');
+  assert.match(csp, /frame-ancestors 'none'/, 'CSP: встраивание запрещено');
+  const denied = await request('/.git/config');
+  assert.equal(denied.headers.get('x-content-type-options'), 'nosniff', 'nosniff и на 403');
+  assert.equal(denied.headers.get('x-frame-options'), 'DENY', 'X-Frame-Options и на 403');
+  assert.match(denied.headers.get('content-security-policy') || '', /default-src 'self'/, 'CSP и на 403');
 });
-
 
 test('сервер отвечает только GET и HEAD: остальным методам — 405 со списком Allow', async (t) => {
   const server = createServer();
@@ -41,11 +55,14 @@ test('сервер отвечает только GET и HEAD: остальным
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  t.after(() => new Promise(resolve => {
-    server.closeAllConnections();
-    server.close(resolve);
-  }));
-  const url = p => `http://127.0.0.1:${server.address().port}${p}`;
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  );
+  const url = (p) => `http://127.0.0.1:${server.address().port}${p}`;
   for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
     const res = await fetch(url('/'), { method });
     assert.equal(res.status, 405, method);
@@ -55,6 +72,7 @@ test('сервер отвечает только GET и HEAD: остальным
   const head = await fetch(url('/'), { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.match(head.headers.get('content-type'), /^text\/html/);
+  assert.equal(head.headers.get('x-frame-options'), 'DENY', 'заголовки безопасности есть и у HEAD');
   assert.equal(await head.text(), '', 'HEAD без тела');
   const get = await fetch(url('/'));
   const body = await get.text();
@@ -80,7 +98,7 @@ test('resolveFile работает при корне «/»: скрытые ка�
   // Всё остальное — не публичное: сервер не отдаёт ни репозиторий, ни данные
   // заказчика из io-vba/Projects/.
   assert.equal(resolveFile('/package.json', '/').status, 403);
-  assert.equal(resolveFile('/ROADMAP.md', '/').status, 403);
+  assert.equal(resolveFile('/docs/ROADMAP.md', '/').status, 403);
   assert.equal(resolveFile('/project/anonymised-project.json', '/').status, 403);
   assert.equal(resolveFile('/io-vba/Projects/2026-11-23/%D0%9A%D0%9F-1.xlsm', '/').status, 403);
   assert.equal(resolveFile('/.git/config', '/').status, 403);
@@ -125,9 +143,17 @@ test('символические ссылки не открывают файлы
     throw e;
   }
   const server = createServer(root);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(() => { fs.rmSync(tmp, { recursive: true, force: true }); resolve(); })));
-  const request = p => fetch(`http://127.0.0.1:${server.address().port}${p}`);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(
+    () =>
+      new Promise((resolve) =>
+        server.close(() => {
+          fs.rmSync(tmp, { recursive: true, force: true });
+          resolve();
+        }),
+      ),
+  );
+  const request = (p) => fetch(`http://127.0.0.1:${server.address().port}${p}`);
   for (const p of ['/src/outside-link', '/src/hidden-link/secret', '/src/modules-link/secret']) {
     assert.equal((await request(p)).status, 403, p);
   }
