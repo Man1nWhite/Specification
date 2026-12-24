@@ -42,6 +42,22 @@ test('KP-1 autoCab signals DI 752 DO 203 AI 208 AO 66', () => {
   assert.equal(st.provenance['autoCabs.0.diN'].source.page, 47);
 });
 
+test('projectFileName очищает разделители путей и не-строки', () => {
+  assert.equal(core.projectFileName({ sections: { meta: { fileName: '../../evil' } }, project: {} }), '_evil');
+  assert.equal(core.projectFileName({ sections: { meta: { fileName: 'a/b:c' } }, project: {} }), 'a_b_c');
+  assert.equal(core.projectFileName({ sections: { meta: { fileName: 123 } }, project: {} }), '123');
+  assert.equal(core.projectFileName({ project: { fileName: 'my scheme' } }), 'my_scheme');
+  assert.equal(core.projectFileName({}), 'structural_scheme');
+});
+
+test('serializeState не падает без списков и проекта', () => {
+  const out = JSON.parse(core.serializeState({ sections: { meta: {} } }));
+  assert.equal(out.scheme.version, 2);
+  assert.deepEqual(out.scheme.opItems, []);
+  assert.deepEqual(out.scheme.autoCabs, []);
+  assert.equal(out.scheme.project.title, core.PROJECT_DEFAULTS.title);
+});
+
 test('job totals DI 3205 DO 1064 AI 2257 AO 759', () => {
   const s = core.mergedSummary(core.normalizeState(raw));
   assert.equal(s.autoCabs, 11);

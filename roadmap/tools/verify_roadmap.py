@@ -57,12 +57,16 @@ def check_schema(instance, schema, root_schema, path='$'):
         for key in schema.get('required', []):
             assert key in instance, f'{path}: missing required {key!r}'
         props = schema.get('properties', {})
-        if schema.get('additionalProperties') is False:
-            extra = set(instance) - set(props)
-            assert not extra, f'{path}: unexpected properties {sorted(extra)}'
+        additional = schema.get('additionalProperties')
         for key, val in instance.items():
             if key in props:
                 check_schema(val, props[key], root_schema, f'{path}.{key}')
+            elif additional is False:
+                assert False, f'{path}: unexpected property {key!r}'
+            elif isinstance(additional, dict):
+                # Свойства вне properties (например, ключи controller_pairs)
+                # проверяются по схеме additionalProperties, а не пропускаются.
+                check_schema(val, additional, root_schema, f'{path}.{key}')
     if isinstance(instance, list):
         assert len(instance) >= schema.get('minItems', 0), f'{path}: too few items'
         if 'maxItems' in schema:
@@ -185,6 +189,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--task', type=int, choices=range(1, 7))
     args = ap.parse_args()
+    # Дубликаты из project/ и schema/ читают Node-тесты: обе копии обязаны
+    # совпадать байт-в-байт, иначе проверки расходятся молча.
+    for a, b in [(ROOT / 'project' / 'anonymised-project.json', DATA / 'anonymised-project.json'),
+                 (ROOT / 'schema' / 'project.schema.json', SCHEMA)]:
+        assert a.read_bytes() == b.read_bytes(), f'{a} и {b} разошлись'
     schema = json.loads(SCHEMA.read_text(encoding='utf-8'))
     project = load('anonymised-project.json')
     macro = load('macro_dump.json')['controller_pairs']

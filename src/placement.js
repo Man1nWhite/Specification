@@ -67,6 +67,8 @@
   const bundleType = (eng, b) => { const m = eng.mods[b.head - 1]; return typeOf(m.row, m.name); };
 
   function buildModules(io, bom) {
+    if (!io || typeof io !== 'object') throw new Error('placement: ioEntry должен быть объектом');
+    if (!bom || typeof bom !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = io.params || {};
     const mods = []; // 0-based; mIdx = i + 1
     DEF_ROWS.forEach((row, t) => {
@@ -368,6 +370,8 @@
   }
 
   function placeControllerPair(ioEntry, bomEntry) {
+    if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
+    if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
     const gRailsTotal = Number(params.D18 || 8);
     const gRailLen = Number(params.B18 || 1800);
@@ -493,6 +497,13 @@
     }
     for (let i = 0; i < mods.length; i++) {
       if (!mods[i].mPlaced && mods[i].mBundle === 0) placeSingle(eng, i + 1);
+    }
+
+    // Неразмещённые модули (например, связки реле без шкафов P410) раньше
+    // молча превращались в cabinet: undefined в отчёте. Падаем явно.
+    const unplaced = mods.filter(m => !m.mPlaced);
+    if (unplaced.length) {
+      throw new Error(`Не размещено модулей: ${unplaced.slice(0, 5).map(m => `#${m.idx} ${m.name}`).join(', ')}`);
     }
 
     // Сборка отчёта в формате ВыгрузитьРаскладку.

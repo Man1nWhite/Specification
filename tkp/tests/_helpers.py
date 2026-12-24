@@ -7,6 +7,8 @@ noisy openpyxl warning about the workbook's data-validation extension, and run
 both engines from a single place so the differential tests cannot drift apart.
 """
 
+import signal
+from contextlib import contextmanager
 from pathlib import Path
 
 import openpyxl
@@ -48,7 +50,33 @@ def _preview_rows(app, last_row):
     return [v for v in values if v[1] is not None]
 
 
-def run_both_engines(cells=None, *, edits=None, last_row=60, book=WORKBOOK):
+@contextmanager
+def _vba_timeout(seconds):
+    """Bound one pyOpenVBA run: a hung interpreter fails in `seconds`, not in
+    the 45-minute CI job. No-op off the main thread / without SIGALRM (Windows).
+    Each run takes ~20 s on a normal runner, so 240 s leaves headroom."""
+    import threading
+
+    if seconds is None or not hasattr(signal, "SIGALRM") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def _raise(signum, frame):
+        raise TimeoutError(f"pyOpenVBA did not finish within {seconds}s")
+
+    previous_handler = signal.getsignal(signal.SIGALRM)
+    previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.signal(signal.SIGALRM, _raise)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        if previous_timer[0] > 0:
+            signal.setitimer(signal.ITIMER_REAL, previous_timer[0], previous_timer[1])
+
+
+def run_both_engines(cells=None, *, edits=None, last_row=60, book=WORKBOOK, vba_timeout=240):
     """Apply the same input to both engines and return (vba, python, data).
 
     `cells` is a sheet -> {address: value} mapping written before the run; `edits`
@@ -75,16 +103,17 @@ def run_both_engines(cells=None, *, edits=None, last_row=60, book=WORKBOOK):
             ws[address].data_type = "s"
 
     # VBA engine (headless Excel interpreter).
-    app = ExcelApplication.open(book)
-    for sheet, values in (cells or {}).items():
-        for address, value in values.items():
-            write_vba(sheet, address, value)
-    for sheet, row, description, article, qty in edits or []:
-        write_vba(sheet, f"C{row}", description)
-        write_vba(sheet, f"D{row}", article)
-        write_vba(sheet, f"G{row}", qty)
-    app.run("ОбновитьСпецификациюТКП")
-    vba_rows = normalise_preview_rows(_preview_rows(app, last_row))
+    with _vba_timeout(vba_timeout):
+        app = ExcelApplication.open(book)
+        for sheet, values in (cells or {}).items():
+            for address, value in values.items():
+                write_vba(sheet, address, value)
+        for sheet, row, description, article, qty in edits or []:
+            write_vba(sheet, f"C{row}", description)
+            write_vba(sheet, f"D{row}", article)
+            write_vba(sheet, f"G{row}", qty)
+        app.run("ОбновитьСпецификациюТКП")
+        vba_rows = normalise_preview_rows(_preview_rows(app, last_row))
 
     # Python engine on the same data.
     wb = load_workbook_quiet(book, data_only=False)

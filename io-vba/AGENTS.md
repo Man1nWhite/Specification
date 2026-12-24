@@ -44,7 +44,7 @@
     python3 tools/check-all.py --quiet
 
 Те же шаги, что в CI; полный вывод — без `--quiet`. Локально можно
-включить хук: `git config core.hooksPath .githooks`. CI падает только на
+включить хук: `git config core.hooksPath io-vba/.githooks`. CI падает только на
 ошибках `E*` линтера, но предупреждения `W*` держим нулём.
 
 ## Что править
@@ -57,5 +57,5 @@
 | Новая ошибка / предупреждение | `Module1.bas` + таблицы «Ошибки» / «Предупреждения» в README |
 | Константы: `PLAN_*`, `MAX_*`, `defRows`; доменная модель строк | `Module1.bas` + зеркала + SPEC в `tools/domain-spec.py` + README — сверит `domain-spec.py` (`--check`; `--test` — симуляция проходов 1–4) |
 | Новый инструмент в `tools/` | сам инструмент + `STEPS` в `tools/check-all.py` + шаг CI + раздел «Проверки» README + вывод в UTF-8 последними строками |
-| CI, actions, хуки | `.github/workflows/vba-lint.yml`, `.githooks/pre-commit` |
+| CI, actions, хуки | `../.github/workflows/merged-ci.yml` (джоб `io-vba`), `.githooks/pre-commit` |
 | Пример книги | `Example.xlsm` правится в Excel + «Значения примера» в README (сверит `check-example.py`); код `Module1` в книге обновляет `python3 tools/check-example.py --sync` |

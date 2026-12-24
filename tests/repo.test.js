@@ -95,6 +95,18 @@ test('экранирование комментария сохраняет зн�
   dom.window.close();
 });
 
+test('дублирующиеся фикстуры и схема совпадают байт-в-байт', () => {
+  // schema/ и project/ — рабочие копии, roadmap/ — архивные; обе копии
+  // читают разные проверки (Node — project/, verify_roadmap.py — roadmap/).
+  // Без этой проверки расхождение копий не заметит ни один прогон.
+  const pairs = [
+    ['schema/project.schema.json', 'roadmap/schema/project.schema.json'],
+    ['project/anonymised-project.json', 'roadmap/data/anonymised-project.json'],
+  ];
+  pairs.forEach(([a, b]) => assert.equal(read(a), read(b),
+    `${a} и ${b} разошлись: правьте обе копии или сведите к одному источнику`));
+});
+
 test('встроенные стили не закрывают <style> раньше времени', () => {
   const { JSDOM } = require('jsdom');
   const css = '.example::before { content: "a</style><b></STYLE >"; }';

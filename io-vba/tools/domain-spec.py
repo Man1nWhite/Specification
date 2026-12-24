@@ -1378,11 +1378,33 @@ def check_lint_catalog():
 
 
 def check_precommit_hook():
-    hook = HOOK.read_text(encoding="utf-8") if HOOK.is_file() else ""
-    check(".githooks/pre-commit запускает tools/vba-lint.py",
-          "tools/vba-lint.py" in hook, True)
-    check("README описывает установку хука (`core.hooksPath .githooks`)",
-          bool(re.search(r"core\.hooksPath\s+\.githooks", readme())), True)
+    # Подстроки недостаточно: раньше хук cd-ил в корень репозитория и
+    # вызывал несуществующий tools/vba-lint.py, а проверка проходила.
+    # Проверяем, что хук существует, исполняемый, синтаксически валиден
+    # и реально запускается из любого каталога (путь к линтеру — от
+    # расположения самого хука, а не от корня объединённого репозитория).
+    check(".githooks/pre-commit существует", HOOK.is_file(), True)
+    if not HOOK.is_file():
+        return
+    check(".githooks/pre-commit исполняемый",
+          bool(HOOK.stat().st_mode & 0o111), True)
+    hook = HOOK.read_text(encoding="utf-8")
+    check("хук находит линтер от своего расположения (dirname \"$0\")",
+          'dirname "$0"' in hook and "tools/vba-lint.py" in hook, True)
+    check("линтер, на который ссылается хук, существует",
+          (HOOK.parent.parent / "tools" / "vba-lint.py").is_file(), True)
+    syntax = subprocess.run(["sh", "-n", str(HOOK)], capture_output=True)
+    check("хук синтаксически валиден (sh -n)", syntax.returncode, 0)
+    # Реальный запуск хука: должен вызвать vba-lint и завершиться кодом 0.
+    run = subprocess.run(["sh", str(HOOK)], capture_output=True,
+                         cwd=str(ROOT.parent))
+    check("хук запускается и vba-lint чист", run.returncode, 0)
+    install = r"core\.hooksPath\s+io-vba/\.githooks"
+    check("README описывает установку хука (`core.hooksPath io-vba/.githooks`)",
+          bool(re.search(install, readme())), True)
+    agents = AGENTS.read_text(encoding="utf-8") if AGENTS.is_file() else ""
+    check("AGENTS.md описывает установку хука (`core.hooksPath io-vba/.githooks`)",
+          bool(re.search(install, agents)), True)
 
 
 def check_agents_doc():

@@ -141,6 +141,7 @@ def build(rows: list[dict], placement: dict, io: dict) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     with CSV.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
@@ -148,9 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     io = json.loads(IO.read_text(encoding="utf-8"))
     result = build(rows, placement, io)
     if args.check:
-        assert OUT.is_file(), f"нет {OUT} — запустите python3 tools/build_signal_map.py"
-        assert json.loads(OUT.read_text(encoding="utf-8")) == result, (
-            f"{OUT} расходится с answer key"
+        assert args.out.is_file(), f"нет {args.out} — запустите python3 tools/build_signal_map.py"
+        assert json.loads(args.out.read_text(encoding="utf-8")) == result, (
+            f"{args.out} расходится с answer key"
         )
         all_items = [
             it for g in placement["controller_pairs"].values() for it in g["items"]
@@ -187,11 +188,15 @@ def main(argv: list[str] | None = None) -> int:
             f"{relay_channels} relay channels >= 5176 DI/DO with reserve"
         )
         return 0
-    OUT.write_text(
+    args.out.write_text(
         json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
+    try:
+        shown = args.out.relative_to(ROOT)
+    except ValueError:
+        shown = args.out
     print(
-        f"written {OUT.relative_to(ROOT)}: {result['rows']} rows "
+        f"written {shown}: {result['rows']} rows "
         f"({result['physical']} physical / {result['digital']} Ethernet)"
     )
     return 0

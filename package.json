@@ -7,7 +7,8 @@
     "node": ">=22"
   },
   "overrides": {
-    "postcss-selector-parser": "^6.1.5"
+    "postcss-selector-parser": "^6.1.6",
+    "parse5": "8.1.1"
   },
   "scripts": {
     "build": "node scripts/build.js",

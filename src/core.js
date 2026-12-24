@@ -284,20 +284,25 @@
     // в мусор, файл не получит недопустимое значение (лист не растянется,
     // PNG не выйдет за пределы canvas). Формат задаёт normalizePerRow —
     // тот же, что при загрузке.
-    const perRow = state.project.blocksPerRow;
+    const projectSrc = state.project || PROJECT_DEFAULTS;
+    const perRow = projectSrc.blocksPerRow;
     const prov = state.provenance || null;
-    const project = wrapFields({ ...state.project, blocksPerRow: normalizePerRow(perRow) }, 'project', prov);
+    const project = wrapFields({ ...projectSrc, blocksPerRow: normalizePerRow(perRow) }, 'project', prov);
+    // Отсутствующие списки трактуем как пустые, а не падаем: состояние
+    // всегда собирается normalizeState/createDefaultState, но serializeState
+    // — публичный API, и частичное состояние не должно ронять сохранение.
+    const list = (k) => Array.isArray(state[k]) ? state[k] : [];
     if (state.sections) {
       // Полный общий файл проекта: разделы (meta, signals, cabinets, placement,
       // specification, tkp, …) сохраняются дословно вместе с source/status.
       const scheme = { format: FORMAT, version: FORMAT_VERSION, project };
       LIST_KEYS.forEach(k => {
-        scheme[k] = state[k].map((it, i) => wrapFields(it, `${k}.${i}`, prov));
+        scheme[k] = list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov));
       });
       return JSON.stringify({ ...state.sections, scheme }, null, 2);
     }
     const out = { format: FORMAT, version: FORMAT_VERSION, project };
-    LIST_KEYS.forEach(k => { out[k] = prov ? state[k].map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : state[k]; });
+    LIST_KEYS.forEach(k => { out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k); });
     return JSON.stringify(out, null, 2);
   }
 
@@ -417,10 +422,13 @@
   }
 
   // Имя общего файла проекта берётся из meta.fileName, если файл полный.
+  // Имя файла — как у остальных экспортов (fileNameOf): разделители путей
+  // и прочие небезопасные символы заменяются, иначе значение из чужого
+  // файла (например, «../../evil») попало бы в download как есть.
   function projectFileName(state) {
     const v = state.sections && state.sections.meta && state.sections.meta.fileName;
-    const name = unwrapValue(v) || state.project.fileName;
-    return String(name || 'structural_scheme');
+    const name = unwrapValue(v) || (state.project && state.project.fileName);
+    return fileNameOf({ fileName: name == null || name === '' ? 'structural_scheme' : String(name) });
   }
 
   function parseState(text) {

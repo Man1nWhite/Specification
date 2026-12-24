@@ -16,23 +16,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STEPS = [
-    ("T16 cp1251 Module1.bas", ["python3", "io-vba/tools/restore-bas.py", "--check"]),
-    ("T16 io-vba check-all", ["python3", "io-vba/tools/check-all.py", "--quiet"]),
-    ("T13 PDF → TZ", ["python3", "tools/anonymise_tz.py", "--check"]),
-    ("T22 приёмка загруженного ТЗ", ["python3", "tools/ingest_tz.py", "--check"]),
-    ("T9 TZ → входы", ["python3", "tools/extract_tz.py", "--check"]),
-    ("T10 Excel IO/расположение", ["python3", "tools/write_positions.py", "--check"]),
-    ("T11 привязка сигналов", ["python3", "tools/build_signal_map.py", "--check"]),
-    ("T12/T15/T21 Word ТКП", ["python3", "tools/build_tkp_full.py", "--check"]),
-    ("T14/T20 настоящие .xlsm", ["python3", "tools/fill_books.py", "--check"]),
+    ("T16 cp1251 Module1.bas", [sys.executable, "io-vba/tools/restore-bas.py", "--check"]),
+    ("T16 io-vba check-all", [sys.executable, "io-vba/tools/check-all.py", "--quiet"]),
+    ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
+    ("T22 приёмка загруженного ТЗ", [sys.executable, "tools/ingest_tz.py", "--check"]),
+    ("T9 TZ → входы", [sys.executable, "tools/extract_tz.py", "--check"]),
+    ("T10 Excel IO/расположение", [sys.executable, "tools/write_positions.py", "--check"]),
+    ("T11 привязка сигналов", [sys.executable, "tools/build_signal_map.py", "--check"]),
+    ("T12/T15/T21 Word ТКП", [sys.executable, "tools/build_tkp_full.py", "--check"]),
+    ("T14/T20 настоящие .xlsm", [sys.executable, "tools/fill_books.py", "--check"]),
     (
         "T17 реестр сигналов Excel",
-        ["python3", "tools/write_signal_register.py", "--check"],
+        [sys.executable, "tools/write_signal_register.py", "--check"],
     ),
-    ("T1–T8 фикстуры", ["python3", "roadmap/tools/verify_roadmap.py"]),
+    ("T1–T8 фикстуры", [sys.executable, "roadmap/tools/verify_roadmap.py"]),
     ("T1–T8 приёмка", ["node", "--test", "tests/acceptance.test.js"]),
     ("T1–T25 Structural-Scheme + UI", ["npm", "test"]),
-    ("T1–T25 детерминизм генераторов", ["python3", "tools/check_determinism.py"]),
+    ("T1–T25 детерминизм генераторов", [sys.executable, "tools/check_determinism.py"]),
 ]
 
 

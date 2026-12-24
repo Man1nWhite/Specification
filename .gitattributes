@@ -1,0 +1,27 @@
+# Текст репозитория — LF (io-vba/.gitattributes дублирует правила для
+# поддерева io-vba; корневого файла раньше не было, и правило AGENTS.md
+# «переносы строк — LF» не подкреплялось ничем).
+*.js  text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.py  text eol=lf
+*.md  text eol=lf
+*.sh  text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+
+# VBA-исходники и книги Excel — байт-в-байт: git не нормализует окончания
+# строк и не пытается сравнивать построчно (Windows-1251 + CRLF у .bas).
+*.bas -text
+*.cls -text
+*.frm -text
+*.frx binary
+*.xlsx binary
+*.xlsm binary
+*.dotx binary
+
+# Хуки git — шелл-скрипты: CRLF ломает sh («bad interpreter») в Git Bash.
+.githooks/* text eol=lf
+**/.githooks/* text eol=lf

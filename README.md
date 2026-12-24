@@ -6,6 +6,25 @@
 Приложение — **один файл `index.html`**: открывается двойным щелчком, не требует установки, сборки в браузере
 и доступа к интернету (библиотеки и стили встроены в файл).
 
+## Состав репозитория
+
+Это объединённый репозиторий трёх инструментов; главный продукт — генератор
+структурных схем выше, остальные части работают с одним и тем же проектом
+АСУ ТП (11 книг IO, 25 шкафов, 1 539 позиций, 9 819 сигналов):
+
+| Путь | Что внутри |
+| --- | --- |
+| `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (порт планировщика DIN-реек, только тесты), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер) |
+| `tkp/` | Генератор ТКП (Word Приложение 3) из `Gen_TKP.xlsm`: `generate_tkp.py`, дифференциальные тесты VBA/Python (`PYTHONPATH=tkp`, Python 3.10+) |
+| `io-vba/` | Конфигуратор раскладки АРКС400 на VBA: `Module1.bas` (Windows-1251 + CRLF), Python-зеркала в `io-vba/tools/` |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word: `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `build_tkp_full.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
+| `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта (`project.schema.json`, `anonymised-project.json` — дубликаты в `project/` и `roadmap/`, сверяются тестом), план слияния в `ROADMAP.md` |
+
+Python-части требуют установленных зависимостей: `pip install -r tkp/requirements-dev.txt`
+(плюс `pypdf==7.4.2` для `tools/anonymise_tz.py`/`ingest_tz.py`, как в CI).
+Локальный прогон всех проверок (T1–T25) — `python3 tools/verify_all.py`
+(использует тот же интерпретатор, что и сам скрипт).
+
 ## Запуск
 
 1. Откройте `index.html` в современном браузере.
@@ -93,13 +112,16 @@ npm start         # локальный сервер: http://localhost:8000/ (HOS
 `vendor/` и исходный код. Tailwind CSS 3 и React 18 сохранены: смена мажорной версии не является
 исправлением аудита, а React 19 уже не поставляет используемые здесь UMD-сборки.
 
-Для `postcss-selector-parser` закреплено исправление **6.1.5** через `overrides`: эта ветка совместима
-с Tailwind 3, а пересборка CSS проверена на побайтовое совпадение. Упомянутое ранее предупреждение braces
+Для `postcss-selector-parser` закреплено исправление **6.1.6** через `overrides`: эта ветка совместима
+с Tailwind 3, а пересборка CSS проверена на побайтовое совпадение. Для `parse5` закреплена **8.1.1**
+через `overrides` (исправляет GHSA-wp8c-jm64-5g84): jsdom 26 остаётся, потому что jsdom 27
+меняет CSS-парсер и не разбирает пустые значения CSS-переменных Tailwind; с `parse5` 8.1.1
+полный набор Node-тестов проходит. Упомянутое ранее предупреждение braces
 [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) отозвано 23 октября 2026 года;
-переход на Tailwind 4 ради него не нужен. Возникшее позже предупреждение
+переход на Tailwind 4 ради него не нужен. Предупреждение
 [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) про `ws` (транзитивная
 тестовая зависимость jsdom, в страницу не попадает) закрыто `npm audit fix`: ws 8.22.0 → 8.23.1
-в пределах диапазона jsdom, `index.html` и `src/styles.css` не изменились. На 3 декабря 2026 года
+в пределах диапазона jsdom, `index.html` и `src/styles.css` не изменились. На 23 декабря 2026 года
 аудит чистый. Новые предупреждения следует проверять целиком, без `--omit=dev`, оценивая их
 применимость к локальной сборке. Не применяйте `npm audit fix --force` вслепую.
 
