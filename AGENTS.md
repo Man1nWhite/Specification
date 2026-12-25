@@ -20,10 +20,10 @@
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
 | `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
-| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
+| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check` сверяет с выводом макроса item-by-item). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
 | `io-vba/` | Python-оракул укладчика `io-vba/tools/plan-spec.py`; сырые документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance) — **локальный вход в `.gitignore`** (только эта датированная папка): не перемещать; на CI чтение сырого входа (`anonymise`/`ingest`/`new_job`/`fill_books`/`check_determinism`) пропускается. Новые датированные папки проектов коммитятся (репозиторий приватный) — их ТЗ читает `tools/new_job.py` (T26). VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T27): `new_job.py` (T26, скелет проекта нового объекта из ТЗ), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T29): `new_job.py` (T26, скелет проекта нового объекта из ТЗ + раздел `io_inputs` с матрицей листа «1» из Табл. А.2), `build_bom.py` (T28, количества строк 23–56 по 19 формулам листа «1» и запись `specification`), `place-project.js` в `scripts/` (T29, раскладка), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
 ## Команды
@@ -40,11 +40,14 @@ npm run build:all   # полная пересборка: Tailwind CSS + index.ht
 npm run vendor      # после смены версий react/react-dom/htm в package.json
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
+                    # ALLOW_EMBED=1 снимает только X-Frame-Options/frame-ancestors — для предпросмотра в iframe
 
 # Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt + tools/requirements.txt (pypdf, ruff)
 pip install -r tkp/requirements-dev.txt -r tools/requirements.txt
-python3 tools/verify_all.py            # все проверки T1–T27 одной командой
+python3 tools/verify_all.py            # все проверки T1–T29 одной командой (13/17 без сырого входа, 17/17 с ним)
 python3 tools/new_job.py  # скелет нового проекта из ТЗ (T26); --pdf необязателен: finished, иначе новейший PDF в Projects/<дата>/
+python3 tools/build_bom.py               # строки 23–56 → specification проекта (T28)
+node scripts/place-project.js            # раскладка по шкафам и рейкам (T29)
 python3 tools/export_spec_excel.py       # спецификация проекта в Excel без цен (T27)
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
 python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)
@@ -131,9 +134,9 @@ python3 roadmap/tools/verify_roadmap.py
 - Переносы строк — LF (`.gitattributes`).
 - Формат JavaScript — Prettier (`.prettierrc.json`, `npm run format:check` в CI); Python — `ruff format`
   (`tkp`, `tools`, `io-vba/tools`, `roadmap/tools`). Не смешивайте стили в одном файле: прогоните `npm run format`.
-- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm run lint && npm run format:check && npm test` на Node.js 22 и 24),
+- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`pip install -r tools/requirements.txt` + `npm ci && npm run lint && npm run format:check && npm test` на Node.js 22 и 24; python-зависимости нужны, иначе пробы `tools/*.py` в `tests/new-job.test.js` молча пропускаются),
   `coverage` (`npm run test:coverage` на Node.js 24 — порог 95 % строк / 90 % ветвей, падение ниже — красный джоб),
-  `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
+  `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t29`
   (`tools/* --check` + детерминизм на Python 3.11; проверки сырого входа пропускаются, если
   `io-vba/Projects/` не приложен — `ruff check` и `ruff format --check` по `tools` и
   `roadmap/tools` обязательны),
@@ -141,6 +144,16 @@ python3 roadmap/tools/verify_roadmap.py
   (`io-vba/tools/plan-spec.py` + `ruff check/format io-vba/tools roadmap/tools`, Python 3.12).
   Поддерживается Node.js 22.8+; обе версии CI должны быть зелёными.
   Не скрывайте падения тестов. Полный план слияния — в `docs/ROADMAP.md`.
+- **Путь нового ТЗ держится тремя гейтами.** `new_job.py --check` (скелет и `io_inputs`),
+  `build_bom.py --check` (19 формул строк 23–56 воспроизводят количества всех 11 книг и 206 строк
+  спецификации) и `place-project.js --check` (1 539 позиций / 25 шкафов / 200 реек совпадают с
+  выводом макроса). Числа строк 23–56 нельзя «улучшать» подгонкой: любая правка `build_bom.py`
+  или `plan_columns` обязана оставить оба `--check` зелёными, иначе Excel и Word поедут по числам.
+- **`io_inputs` — вход, `specification`/`placement` — выход.** `io_inputs` (параметры листа «1»
+  и матрица `cols` по парам) пишет `new_job.py`; `specification` — `build_bom.py`; `placement`,
+  шкафы, `saved_D21` и `tkp.G10` — `place-project.js` (G10 = сумма сохранённых D21, это держит
+  `tkp/work_lines.py`). Повторный прогон на finished job обязан быть no-op: происхождение
+  (`source`) не переписывается, если значение не изменилось.
 - **Вкладка «Раскладка IO»** — замена Excel-конфигуратора: ввод (параметры листа «1» и строки
   27–55) живёт в `state.io` (`IO_ROWS`/`normalizeIo` в `src/core.js`), расчёт — явная кнопка
   `src/placement.js`, результат гасится при правке полей. Коды ошибок — `IO_ERRORS` движка;

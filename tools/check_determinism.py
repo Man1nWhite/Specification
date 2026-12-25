@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверка детерминизма генераторов инструмента (T9–T27, A13).
+"""Проверка детерминизма генераторов инструмента (T9–T29, A13).
 
 Все генераторы поддерживают `--out`: каждый запускается дважды в независимые
 временные каталоги; сравнивается не байт ZIP (openpyxl записывает в
@@ -9,6 +9,11 @@
 `build_signal_map.py` дополнительно сверяются с генерацией во временном
 каталоге: проверка не пишет в рабочее дерево, поэтому обрыв прогона
 не оставляет грязных файлов.
+
+T29 (`scripts/place-project.js`) здесь не прогоняется: это node-инструмент, и
+его выход уже сверяется item-by-item с закоммиченным выводом макроса
+(`node scripts/place-project.js --check` в `tools/verify_all.py` и CI) — эта
+сверка сильнее двух прогонов подряд.
 
 Команда:
     python3 tools/check_determinism.py
@@ -58,6 +63,7 @@ SUFFIX = {
     "tools/build_tkp_full.py": "ТКП_полный.docx",
     "tools/export_spec_excel.py": "spec.xlsx",
     "tools/new_job.py": "new-project.json",
+    "tools/build_bom.py": "bom.json",
 }
 DOCX_PARTS = (
     "word/document.xml",
@@ -70,6 +76,8 @@ ISOLATED = [
     ("T13 PDF → TZ", ["tools/anonymise_tz.py"], "raw"),
     ("T22 приёмка загруженного ТЗ", ["tools/ingest_tz.py"], "raw"),
     ("T26 новый проект из ТЗ", ["tools/new_job.py"], "raw_new"),
+    # T28 читает только закоммиченный проект (не сырое ТЗ) — гейта нет.
+    ("T28 количества строк 23–56", ["tools/build_bom.py"], "json"),
     ("T17 реестр сигналов", ["tools/write_signal_register.py"], "xlsx"),
     ("T27 спецификация Excel", ["tools/export_spec_excel.py"], "xlsx"),
     ("T10 IO + расположение", ["tools/write_positions.py"], "xlsx"),
@@ -133,7 +141,7 @@ def generate(out: Path, cmd: list[str], kind: str):
     out.mkdir(parents=True, exist_ok=True)
     target = out / SUFFIX[cmd[0]]
     run(cmd, ["--out", str(target)])
-    if kind in ("raw", "raw_new"):
+    if kind in ("raw", "raw_new", "json"):
         return target.read_bytes()
     if kind == "xlsx":
         return xlsx_content(target)
@@ -188,7 +196,7 @@ def main() -> int:
     total = len(ISOLATED) + len(COMMITTED)
     print(
         f"DETERMINISM PASS: {total - len(skipped)}/{total} generators "
-        f"({len(ISOLATED) - len(skipped)} isolated, 2 сверены с коммитом"
+        f"({len(ISOLATED) - len(skipped)} isolated, {len(COMMITTED)} сверены с коммитом"
         + (f"; пропущено без сырого входа: {', '.join(skipped)}" if skipped else "")
         + "); sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
         "(только docProps/core.xml modified зависит от времени)"

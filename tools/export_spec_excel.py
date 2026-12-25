@@ -78,14 +78,24 @@ def setup_sheet(ws, title: str) -> int:
     return 3
 
 
+# Завод-изготовитель: только собственные артикулы платформы. Для третьих фирм
+# (TREI, MOLEX-разъёмы, MEAN WELL, конвертеры) производитель не выдумывается —
+# колонка остаётся пустой и заполняется человеком вместе с ценой (D6).
+VENDOR_BRAND = "НВТ-Системы"
+
+
+def manufacturer_of(article: str) -> str:
+    return VENDOR_BRAND if str(article).lstrip().upper().startswith("АРКС") else ""
+
+
 def add_item_row(
     ws, row: int, description: str, article: str, unit: str, qty: float
 ) -> None:
     ws[f"B{row}"] = "=ROW()-2"
     ws[f"C{row}"] = description
     ws[f"D{row}"] = article
-    # Значение шаблона Gen_TKP; правится вручную вместе с ценой.
-    ws[f"E{row}"] = "НВТ-Системы"
+    # Собственный бренд — явно; чужой не угадывается (пусто = заполнить вручную).
+    ws[f"E{row}"] = manufacturer_of(article)
     ws[f"F{row}"] = unit
     ws[f"G{row}"] = int(qty) if float(qty).is_integer() else qty
     # H (цена) и J (скидка) — пустые: заполняет человек.
@@ -109,6 +119,7 @@ def build_workbook(project_path: Path) -> tuple[Workbook, list, int, float]:
     wb.remove(wb.active)
     total_rows = 0
     total_qty = 0.0
+    no_vendor = 0
     # Порядок листов — естественный (KP-1, KP-2, …, KP-10), а не
     # лексикографический read_project: так книгу читать удобнее человеку.
     for section in sorted(data.sections, key=lambda s: _natural(s.title)):
@@ -121,6 +132,8 @@ def build_workbook(project_path: Path) -> tuple[Workbook, list, int, float]:
         row = start
         for item in section.items:
             add_item_row(ws, row, item.description, item.article, item.unit, item.qty)
+            if not manufacturer_of(item.article):
+                no_vendor += 1
             total_rows += 1
             total_qty += item.qty
             row += 1
@@ -131,7 +144,7 @@ def build_workbook(project_path: Path) -> tuple[Workbook, list, int, float]:
             "Спецификация пуста: строки появятся после загрузки книг IO нового проекта."
         )
         ws[f"B{start}"].alignment = WRAP
-    return wb, data.issues, total_rows, total_qty
+    return wb, data.issues, total_rows, total_qty, no_vendor
 
 
 def check_output(path: Path, expected_rows: int) -> None:
@@ -159,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
-    wb, issues, total_rows, total_qty = build_workbook(args.project)
+    wb, issues, total_rows, total_qty, no_vendor = build_workbook(args.project)
     # Сверка с проектом: секции read_project покрывают все строки спецификации.
     raw = json.loads(args.project.read_text(encoding="utf-8"))
     spec = raw["specification"]
@@ -178,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
             check_output(probe, total_rows)
         print(
             f"EXPORT-SPEC PASS: {total_rows} строк, кол-во {total_qty:g}; "
-            f"листов {len(wb.sheetnames)}; цены H/J пустые (ручной ввод)"
+            f"листов {len(wb.sheetnames)}; цены H/J пустые (ручной ввод); "
+            f"завод-изготовитель заполнен у {total_rows - no_vendor}/{total_rows}"
         )
         return 0
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -187,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     shown = args.out.relative_to(ROOT) if args.out.is_relative_to(ROOT) else args.out
     print(
         f"written {shown}: {total_rows} строк, кол-во {total_qty:g}; "
-        f"листов {len(wb.sheetnames)}; описания без каталога: {len(issues)}"
+        f"листов {len(wb.sheetnames)}; описания без каталога: {len(issues)}; "
+        f"завод-изготовитель заполнен у {total_rows - no_vendor}/{total_rows}"
     )
     return 0
 

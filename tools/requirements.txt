@@ -1,8 +1,15 @@
-# Python-зависимости tools/ (гоняются CI-джобом roadmap-t9-t25).
-# pypdf — чтение исходного ТЗ в anonymise_tz.py / ingest_tz.py;
+# Python-зависимости tools/ (гоняются CI-джобом roadmap-t9-t29).
+# pypdf — чтение исходного ТЗ в anonymise_tz.py / ingest_tz.py / new_job.py;
+# openpyxl — запись таблиц в export_spec_excel.py / write_positions.py;
+# python-docx — export_spec_excel.py берёт описания из tkp/generate_tkp.py
+# (read_project импортирует docx), build_tkp_full.py пишет Word. Версии те же,
+# что в tkp/requirements.txt: без них `pip install -r tools/requirements.txt`
+# ставил неполный набор, и пробы tools/*.py в CI падали на импорте;
 # ruff — линт и формат tools/ и io-vba/tools в CI.
-# Обе версии обновляет Dependabot (package-ecosystem: pip, directory: /tools):
+# Версии обновляет Dependabot (package-ecosystem: pip, directory: /tools):
 # раньше pypdf был закреплён только инлайном в workflow и обновления
 # молча не доходили.
+openpyxl==3.1.5
 pypdf==7.4.2
+python-docx==1.2.0
 ruff==0.17.1

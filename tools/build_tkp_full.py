@@ -140,10 +140,13 @@ def build(out: Path, project: dict, placement: dict) -> dict:
             )
         rails = sum(len(g["rails"]) for g in placement["controller_pairs"].values())
         items = sum(g["total_items"] for g in placement["controller_pairs"].values())
+        # Число контроллерных пар — из проекта, а не из finished job: на новом
+        # объекте пар столько, сколько шкафов в ТЗ.
+        pair_count = len({str(_pv(c["kp"])) for c in project["cabinets"]})
         cab_rows.append(
             [
                 "Итого",
-                "11 пар",
+                f"{pair_count} пар",
                 str(len(project["cabinets"])),
                 str(sum(int(r[3]) for r in cab_rows)),
                 str(rails),
@@ -390,6 +393,9 @@ def check(out: Path, project: dict, placement: dict, info: dict) -> None:
     )
     cabs = next(t for t in tables if t[0][:3] == ["Шкаф", "КП", "№"])
     assert len(cabs) - 2 == info["cabinets"] == len(project["cabinets"])
+    assert (
+        cabs[-1][1] == f"{len({str(_pv(c['kp'])) for c in project['cabinets']})} пар"
+    ), cabs[-1][1]
     assert cabs[-1][4] == str(info["rails"])  # рейки посчитаны из placement
     assert sum(int(r[4]) for r in cabs[1:-1]) == info["rails"]
     rails_tbl = next(

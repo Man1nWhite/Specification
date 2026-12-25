@@ -1,7 +1,7 @@
 // Локальный сервер: не падает на кривых адресах и не отдаёт служебные файлы.
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createServer, resolveFile } = require('../scripts/serve.js');
+const { createServer, resolveFile, headersFor } = require('../scripts/serve.js');
 
 test('сервер переживает некорректные запросы и не отдаёт .git и node_modules', async (t) => {
   const server = createServer();
@@ -159,4 +159,39 @@ test('символические ссылки не открывают файлы
   }
   assert.equal(await (await request('/src/public-link')).text(), 'public');
   assert.equal((await request('/secret.txt')).status, 403, 'файл вне рантайм-путей');
+});
+
+test('ALLOW_EMBED=1 снимает запрет встраивания и только его', () => {
+  const strict = headersFor(false);
+  const embed = headersFor(true);
+  assert.equal(strict['X-Frame-Options'], 'DENY');
+  assert.match(strict['Content-Security-Policy'], /frame-ancestors 'none'/);
+  assert.equal(embed['X-Frame-Options'], undefined, 'DENY мешал бы предпросмотру');
+  assert.match(embed['Content-Security-Policy'], /frame-ancestors \*/);
+  // Остальная политика не ослаблена: скрипты только свои, сеть запрещена.
+  assert.match(embed['Content-Security-Policy'], /connect-src 'none'/);
+  assert.match(embed['Content-Security-Policy'], /script-src 'self' 'unsafe-inline'/);
+  assert.equal(embed['X-Content-Type-Options'], 'nosniff');
+});
+
+test('сервер с embed отдаёт страницу без X-Frame-Options', async (t) => {
+  const server = createServer(undefined, { embed: true });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  );
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-frame-options'), null);
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors \*/);
+  // Скрытые файлы по-прежнему не отдаются.
+  const secret = await fetch(`http://127.0.0.1:${server.address().port}/.git/config`);
+  assert.equal(secret.status, 403);
 });
