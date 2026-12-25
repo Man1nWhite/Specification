@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -96,13 +98,20 @@ def add_item_row(
     ws[f"B{row}"].alignment = Alignment(horizontal="center", vertical="top")
 
 
+def _natural(title: str) -> list:
+    """Ключ естественной сортировки: числа сравниваются как числа."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", title)]
+
+
 def build_workbook(project_path: Path) -> tuple[Workbook, list, int, float]:
     data = read_project(project_path)
     wb = Workbook()
     wb.remove(wb.active)
     total_rows = 0
     total_qty = 0.0
-    for section in data.sections:
+    # Порядок листов — естественный (KP-1, KP-2, …, KP-10), а не
+    # лексикографический read_project: так книгу читать удобнее человеку.
+    for section in sorted(data.sections, key=lambda s: _natural(s.title)):
         if not section.items:
             continue
         ws = wb.create_sheet(section.title.split(" — ")[0][:31])
@@ -163,8 +172,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         # Самодостаточно: собираем во временный файл и проверяем его,
         # чтобы --check работал на свежем клоне без готового spec.xlsx.
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             probe = Path(tmp) / "spec.xlsx"
             wb.save(probe)

@@ -27,10 +27,14 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
-# Сырой вход finished job (ТЗ и 11 книг) — локальные данные заказчика, в
-# публичный репозиторий не входят: без них пропускаются только проверки,
-# которые его читают (kind raw/books); остальные работают по фикстурам.
+# Сырой вход finished job (ТЗ и 11 книг) — локальные данные заказчика:
+# без них пропускаются только проверки, которые его читают (kind raw/books).
+# T26 (kind raw_new) читает любой PDF под io-vba/Projects/<дата>/: папки
+# новых проектов коммитятся (репозиторий приватный), поэтому его гейт —
+# наличие любого такого PDF, а не именно finished.
 RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
+PROJECTS_DIR = ROOT / "io-vba" / "Projects"
+ANY_PROJECT_PDF = PROJECTS_DIR.is_dir() and any(PROJECTS_DIR.glob("*/*.pdf"))
 
 BOOKS = {
     "KP-1": "КП-1.xlsm",
@@ -65,7 +69,7 @@ DOCX_PARTS = (
 ISOLATED = [
     ("T13 PDF → TZ", ["tools/anonymise_tz.py"], "raw"),
     ("T22 приёмка загруженного ТЗ", ["tools/ingest_tz.py"], "raw"),
-    ("T26 новый проект из ТЗ", ["tools/new_job.py"], "raw"),
+    ("T26 новый проект из ТЗ", ["tools/new_job.py"], "raw_new"),
     ("T17 реестр сигналов", ["tools/write_signal_register.py"], "xlsx"),
     ("T27 спецификация Excel", ["tools/export_spec_excel.py"], "xlsx"),
     ("T10 IO + расположение", ["tools/write_positions.py"], "xlsx"),
@@ -129,7 +133,7 @@ def generate(out: Path, cmd: list[str], kind: str):
     out.mkdir(parents=True, exist_ok=True)
     target = out / SUFFIX[cmd[0]]
     run(cmd, ["--out", str(target)])
-    if kind == "raw":
+    if kind in ("raw", "raw_new"):
         return target.read_bytes()
     if kind == "xlsx":
         return xlsx_content(target)
@@ -145,7 +149,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for title, cmd, kind in ISOLATED:
-            if kind in ("raw", "books") and not RAW_PDF.exists():
+            missing = (kind == "raw_new" and not ANY_PROJECT_PDF) or (
+                kind in ("raw", "books") and not RAW_PDF.exists()
+            )
+            if missing:
                 skipped.append(title)
                 print(
                     f"skip {title}: сырые документы заказчика отсутствуют "

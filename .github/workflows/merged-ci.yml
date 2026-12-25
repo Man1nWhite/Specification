@@ -99,9 +99,10 @@ jobs:
           cache: pip
           cache-dependency-path: tkp/requirements.txt
       - run: python -m pip install -r tkp/requirements.txt -r tools/requirements.txt
-      # Сырые документы заказчика (io-vba/Projects) — локальные входы:
-      # в публичный репозиторий не входят, поэтому проверки, которые их читают,
-      # на CI пропускаются с уведомлением, а не падают.
+      # Сырой вход finished job — локальные данные: проверки, которые его
+      # читают, на CI пропускаются с уведомлением, а не падают. PDF новых
+      # проектов под io-vba/Projects/<дата>/ коммитятся (репозиторий
+      # приватный) — для new_job отдельный гейт rawnew: любой такой PDF.
       - name: Сырые входы заказчика
         id: raw
         run: |
@@ -109,13 +110,22 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Сырые документы заказчика отсутствуют — anonymise/ingest/new_job/fill_books/determinism пропущены"
+            echo "::notice::Сырые документы finished job отсутствуют — anonymise/ingest/fill_books пропущены"
+          fi
+      - name: PDF нового ТЗ
+        id: rawnew
+        run: |
+          if [ -d "io-vba/Projects" ] && find io-vba/Projects -mindepth 2 -maxdepth 2 -name '*.pdf' -print -quit | grep -q .; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PDF нового ТЗ отсутствует (io-vba/Projects/<дата>/) — new_job пропущен"
           fi
       - if: steps.raw.outputs.present == 'true'
         run: python3 tools/anonymise_tz.py --check
       - if: steps.raw.outputs.present == 'true'
         run: python3 tools/ingest_tz.py --check
-      - if: steps.raw.outputs.present == 'true'
+      - if: steps.rawnew.outputs.present == 'true'
         run: python3 tools/new_job.py --check
       - run: python3 tools/extract_tz.py --check
       - run: python3 tools/write_positions.py --check

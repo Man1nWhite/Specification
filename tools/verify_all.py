@@ -15,16 +15,24 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Сырой вход заказчика (ТЗ + 11 книг) — локальные данные: в публичный
-# репозиторий не входят, поэтому проверки, которые его читают, при его
-# отсутствии пропускаются, а не падают.
+# Сырой вход finished job (ТЗ + 11 книг) — локальные данные: проверки,
+# которые его читают, при его отсутствии пропускаются, а не падают.
+# T26 читает любой PDF под io-vba/Projects/<дата>/ (папки новых проектов
+# коммитятся), поэтому его гейт — наличие любого такого PDF.
 RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
+PROJECTS_DIR = ROOT / "io-vba" / "Projects"
 RAW_STEPS = {
     "T13 PDF → TZ",
     "T22 приёмка загруженного ТЗ",
-    "T26 новый проект из ТЗ",
     "T14/T20 настоящие .xlsm",
 }
+RAW_NEW_STEPS = {"T26 новый проект из ТЗ"}
+
+
+def has_any_project_pdf() -> bool:
+    return PROJECTS_DIR.is_dir() and any(PROJECTS_DIR.glob("*/*.pdf"))
+
+
 STEPS = [
     ("IO оракул plan-spec", [sys.executable, "io-vba/tools/plan-spec.py"]),
     ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
@@ -57,7 +65,10 @@ def main() -> int:
     passed = 0
     skipped = 0
     for title, cmd in STEPS:
-        if title in RAW_STEPS and not RAW_PDF.exists():
+        missing = (title in RAW_STEPS and not RAW_PDF.exists()) or (
+            title in RAW_NEW_STEPS and not has_any_project_pdf()
+        )
+        if missing:
             skipped += 1
             print(
                 f"skip {title}: сырые документы заказчика отсутствуют "

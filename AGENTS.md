@@ -44,7 +44,7 @@ npm start           # сервер на http://localhost:8000/; адрес — H
 # Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt + tools/requirements.txt (pypdf, ruff)
 pip install -r tkp/requirements-dev.txt -r tools/requirements.txt
 python3 tools/verify_all.py            # все проверки T1–T27 одной командой
-python3 tools/new_job.py --pdf io-vba/Projects/<дата>/ТЗ.pdf  # скелет нового проекта из ТЗ (T26)
+python3 tools/new_job.py  # скелет нового проекта из ТЗ (T26); --pdf необязателен: finished, иначе новейший PDF в Projects/<дата>/
 python3 tools/export_spec_excel.py       # спецификация проекта в Excel без цен (T27)
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
 python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)

@@ -1039,6 +1039,11 @@ End Sub
   (`ROW_A2`/`TOTAL_A2`/`num` — общий разбор Табл. А.2), `schema/project.schema.json`.
 * **Менять:** новый `tools/new_job.py` — обратная операция T22 для НОВОГО объекта:
   по подписям таблиц (не по номерам страниц) находит Табл. А.2 и 4.11 в любом ТЗ
+  (подпись может встречаться в перекрёстных ссылках — при нескольких совпадениях
+  берётся страница, чья таблица разбирается целиком / с фразой «по N ЦП»; `--pdf`
+  необязателен: finished PDF, иначе первый PDF новейшей `io-vba/Projects/<дата>/`;
+  неразрывные пробелы чисел нормализуются; гейты `verify_all`/CI/`check_determinism`
+  для T26 — наличие любого PDF под `Projects/<дата>/`, а не только finished),
   того же структурного вида и строит schema-валидный скелет проекта
   (`project/new-project.json`): шкафы C1 по одной на КП с `signal_totals` из А.2,
   `controller_count` из «по N ЦП» Табл. 4.11, `tkp.G12:G16` (G16 = ЧРП/УПП + прочие
@@ -1067,7 +1072,8 @@ End Sub
 * **Читать:** `tkp/generate_tkp.py` (`read_project` — секции по КП, описания из
   каталога), листы 1–17 `tkp/Gen_TKP.xlsm` (раскладка B..K), `tools/build_tkp_full.py`.
 * **Менять:** новый `tools/export_spec_excel.py` — спецификация проекта в Excel
-  точно по колонкам Gen_TKP (B № п/п … G количество, H–K цены): лист на КП,
+  точно по колонкам Gen_TKP (B № п/п … G количество, H–K цены): лист на КП
+  в естественном порядке KP-1, KP-2, …, KP-10, LSU-NOV,
   описания — те же, что у Word (`read_project`); H (цена) и J (скидка) пусты —
   проставляет человек, I/K — формулы от H/G/J. `tools/build_tkp_full.py`:
   `--project`, раскладка из раздела `placement` самого проекта, по разделу на
@@ -1165,4 +1171,4 @@ End Sub
     `docProps/core.xml/@modified` (время сохранения).
 
 Команда приёмки T1–T8: `node --test tests/acceptance.test.js && python3 roadmap/tools/verify_roadmap.py` → `ACCEPTANCE PASS …` и `ALL ROADMAP FIXTURES PASS`; отчёт повторной сверки — `roadmap/acceptance-report.md`.
-Команда приёмки T9–T27 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 15/15 gates (T1–T27)`, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `NEW-JOB PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `EXPORT-SPEC PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 140`.
+Команда приёмки T9–T27 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 15/15 gates (T1–T27)`, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `NEW-JOB PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `EXPORT-SPEC PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 184`.

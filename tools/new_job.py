@@ -29,6 +29,10 @@ schema-валидный скелет `project/new-project.json` (или --out), 
     python3 tools/new_job.py --pdf io-vba/Projects/<дата>/ТЗ.pdf \
         --code TZ-NEW-001 --customer "…" --object "…" [--out project/new-project.json]
     python3 tools/new_job.py --check        # сырой вход обязателен
+
+--pdf необязателен: без него берётся finished PDF (2026-11-23), а если его
+нет — первый PDF самой новой датированной папки io-vba/Projects/<дата>/,
+так что загруженное новое ТЗ подхватывается без правок путей.
 """
 
 from __future__ import annotations
@@ -50,7 +54,8 @@ sys.path.insert(0, str(ROOT / "roadmap" / "tools"))
 from verify_roadmap import check_schema
 
 SCHEMA = ROOT / "schema" / "project.schema.json"
-DEFAULT_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
+PROJECTS_DIR = ROOT / "io-vba" / "Projects"
+DEFAULT_PDF = PROJECTS_DIR / "2026-11-23" / "АСУ_ТП.pdf"
 DEFAULT_OUT = ROOT / "project" / "new-project.json"
 
 # Подписи таблиц — общие для ТЗ того же структурного вида (Приложения А/Д,
@@ -89,26 +94,95 @@ def prov(
     return {"document": document, "page": page, "locator": locator, "section": section}
 
 
+def clean_text(text: str) -> str:
+    """Неразрывные пробелы текстового слоя PDF → обычные.
+
+    Разделитель тысяч в числах А.2 у генераторов PDF бывает U+00A0/U+202F,
+    а NUM из extract_tz ждёт обычный пробел.
+    """
+    return text.replace("\u00a0", " ").replace("\u202f", " ")
+
+
+def find_default_pdf() -> Path | None:
+    """PDF ТЗ по умолчанию: finished job, иначе новейшая датированная папка.
+
+    Если finished PDF (2026-11-23) на месте — он (прежнее поведение, на
+    котором стоит детерминизм); иначе первый по имени PDF самой новой
+    (по имени папки) папки io-vba/Projects/<дата>/.
+    """
+    if DEFAULT_PDF.is_file():
+        return DEFAULT_PDF
+    if not PROJECTS_DIR.is_dir():
+        return None
+    folders = sorted(
+        {p.parent for p in PROJECTS_DIR.glob("*/*.pdf")},
+        key=lambda d: d.name,
+        reverse=True,
+    )
+    for folder in folders:
+        pdfs = sorted(folder.glob("*.pdf"))
+        if pdfs:
+            return pdfs[0]
+    return None
+
+
+def resolve_pdf(pdf: Path | None) -> Path | None:
+    """Явный --pdf всегда в приоритете; без него — find_default_pdf()."""
+    return pdf if pdf is not None else find_default_pdf()
+
+
 def read_pages(pdf: Path) -> tuple[dict[int, str], int, str]:
     """Тексты страниц, их число и sha256 файла (детерминированные входы)."""
     reader = PdfReader(str(pdf))
-    pages = {n: page.extract_text() or "" for n, page in enumerate(reader.pages, 1)}
+    pages = {
+        n: clean_text(page.extract_text() or "")
+        for n, page in enumerate(reader.pages, 1)
+    }
     digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
     return pages, len(reader.pages), digest
 
 
 def locate(pages: dict[int, str]) -> dict[str, int]:
-    """Страница каждой таблицы — по подписи; ровно одна страница на таблицу."""
-    found: dict[str, int] = {}
-    for key, caption in CAPTIONS.items():
-        hits = [n for n, text in pages.items() if caption.search(text)]
-        if len(hits) != 1:
+    """Страница каждой таблицы — по подписи, с разбором при нескольких ссылках.
+
+    Подпись может встретиться в оглавлении/перекрёстных ссылках на других
+    страницах. Поэтому: если подпись одна — она; если несколько — для А.2
+    берём страницу, чья таблица разбирается целиком (суммы сходятся), для
+    4.11 — страницу с фразой «по N ЦП». Ничего не подошло — громкая ошибка.
+    """
+    a2_hits = [n for n, text in pages.items() if CAPTIONS["a2"].search(text)]
+    if not a2_hits:
+        raise ValueError("подпись Табл. А.2 не найдена ни на одной странице")
+    if len(a2_hits) == 1:
+        a2_page = a2_hits[0]
+    else:
+        a2_page = None
+        for n in a2_hits:
+            try:
+                parse_a2(pages[n], n, "проверка подписи")
+            except (AssertionError, ValueError):
+                continue
+            a2_page = n
+            break
+        if a2_page is None:
             raise ValueError(
-                f"подпись таблицы {key} найдена на страницах {hits} "
-                "(ожидалась ровно одна — ТЗ того же структурного вида)"
+                f"подпись Табл. А.2 на страницах {a2_hits}, но таблица "
+                "целиком не разбирается ни на одной из них"
             )
-        found[key] = hits[0]
-    return found
+    t411_hits = [n for n, text in pages.items() if CAPTIONS["t411"].search(text)]
+    if not t411_hits:
+        raise ValueError("подпись Табл. 4.11 не найдена ни на одной странице")
+    ctrl_hits = [n for n in t411_hits if re.search(r"по\s+\d+\s+ЦП", pages[n])]
+    if ctrl_hits:
+        t411_page = ctrl_hits[0]
+    elif len(t411_hits) == 1:
+        t411_page = t411_hits[0]
+    else:
+        raise ValueError(
+            f"подпись Табл. 4.11 на страницах {t411_hits}, но фразы "
+            "«по N ЦП» нет ни на одной из них"
+        )
+    return {"a2": a2_page, "t411": t411_page}
 
 
 def parse_a2(text: str, page: int, document: str) -> tuple[dict, dict]:
@@ -238,6 +312,7 @@ def build_project(
     date: str,
     anonymised: bool,
 ) -> dict:
+    pdf = Path(pdf).resolve()
     pages, page_count, digest = read_pages(pdf)
     found = locate(pages)
     pairs, totals = parse_a2(pages[found["a2"]], found["a2"], code)
@@ -555,7 +630,12 @@ def validate(project: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--pdf", type=Path, default=DEFAULT_PDF)
+    ap.add_argument(
+        "--pdf",
+        type=Path,
+        default=None,
+        help="ТЗ PDF (по умолчанию: finished, иначе новейшая папка Projects/<дата>)",
+    )
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument(
         "--code", default="TZ-NEW-001", help="номер/код документа (meta.project_code)"
@@ -573,16 +653,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
-    if not args.pdf.is_file():
+    pdf = resolve_pdf(args.pdf)
+    if pdf is None or not pdf.is_file():
+        shown = pdf if pdf is not None else PROJECTS_DIR
         if args.check:
             print(
-                "skip NEW-JOB: сырые документы заказчика отсутствуют "
-                f"({args.pdf} — локальные входы)",
+                "skip NEW-JOB: PDF ТЗ не найден "
+                f"({shown} — положите ТЗ в io-vba/Projects/<дата>/)",
             )
             return 0
-        raise SystemExit(f"нет файла ТЗ: {args.pdf}")
+        raise SystemExit(f"нет файла ТЗ: {shown}")
     project = build_project(
-        args.pdf,
+        pdf,
         args.code,
         args.customer,
         args.object_name,
@@ -600,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
         assert g["G10"]["value"] == 0  # раскладки ещё нет
         assert project["specification"]["rows"] == []
         print(
-            f"NEW-JOB PASS: {args.pdf.name}; {pairs} КП → {pairs} шкафов; "
+            f"NEW-JOB PASS: {pdf.name}; {pairs} КП → {pairs} шкафов; "
             f"DI/DO/AI/AO {g['G14']['value']}/{g['G15']['value']}/"
             f"{g['G12']['value']}/{g['G13']['value']}; G16={g['G16']['value']}; "
             "схема проекта валидна; спецификация/раскладка пусты (ждут книги)"
