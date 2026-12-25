@@ -34,13 +34,13 @@ enforces the 95 % lines / 90 % branches coverage gate. CI runs all of the above 
 | --- | --- |
 | `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (движок раскладки DIN-реек — вкладка «Раскладка IO», входит в страницу), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер) |
 | `tkp/` | Генератор ТКП (Word Приложение 3) из `Gen_TKP.xlsm`: `generate_tkp.py`, дифференциальные тесты VBA/Python (`PYTHONPATH=tkp`, Python 3.10+) |
-| `io-vba/` | Python-оракул укладчика `tools/plan-spec.py`; сырые документы finished job (ТЗ и 11 книг) — **локальные входы**: в `.gitignore`, в публичный репозиторий не входят, читают их `tools/ingest_tz.py`, `anonymise_tz.py`, `fill_books.py` — см. `io-vba/README.md` |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word: `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `build_tkp_full.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
+| `io-vba/` | Python-оракул укладчика `tools/plan-spec.py`; сырые документы finished job (ТЗ и 11 книг, папка `2026-11-23/`) — **локальный вход**: в `.gitignore` (только эта папка), читают их `tools/ingest_tz.py`, `anonymise_tz.py`, `fill_books.py`; ТЗ новых объектов в датированных папках читает `tools/new_job.py` — см. `io-vba/README.md` |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word: `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `build_tkp_full.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `new_job.py` (новый объект из ТЗ), `export_spec_excel.py` (спецификация в Excel без цен), `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта (`project.schema.json`, `anonymised-project.json` — дубликаты в `project/` и `roadmap/`, сверяются тестом), план слияния в `docs/ROADMAP.md` |
 
 Python-части требуют установленных зависимостей: `pip install -r tkp/requirements-dev.txt -r tools/requirements.txt`
 (`tools/requirements.txt` — pypdf и ruff для `tools/`, `io-vba/tools` и `roadmap/tools`, их обновляет Dependabot).
-Локальный прогон всех проверок (T1–T25) — `python3 tools/verify_all.py`
+Локальный прогон всех проверок (T1–T27) — `python3 tools/verify_all.py`
 (использует тот же интерпретатор, что и сам скрипт).
 
 ## Запуск

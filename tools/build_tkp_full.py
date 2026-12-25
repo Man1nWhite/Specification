@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""T12: полная сборка Word ТКП из файла проекта (Приложение 3 + структура шкафов + работы).
+"""T12: полная сборка Word ТКП из файла проекта (Приложение 3 + шкафы + IO + работы).
 
 База — tkp/generate_tkp.py -p (закладки Num/Customer/Object/Subject/HeaderNum +
-Приложение 3 на 206 строк). Сверху добавляются две таблицы из того же файла
-проекта: «Структура шкафов и раскладка» (25 шкафов / 200 реек / 1 539 позиций)
-и «Входы и строки работ ТКП» (G10=25, G12:G16=2257/759/3205/1064/920,
-G21..G25, итого 41 086 977,50).
+Приложение 3). Сверху из того же файла проекта добавляются: «Структура шкафов
+и раскладка», плоские таблицы реек/позиций/классов сигналов, «Входы и строки
+работ ТКП» (G10, G12:G16, G21..G25), а также по разделам на каждый шкаф —
+таблица IO (итоги DI/DO/AI/AO шкафа + классы сигналов его КП с
+количеством/направлением/статусом) и раскладка модулей этого шкафа.
+Раскладка читается из раздела placement самого проекта (--project, по
+умолчанию project/anonymised-project.json); для finished job он равен
+project/placement.json. У нового проекта (tools/new_job.py) раскладка и
+классы ещё пусты — разделы шкафов честно показывают итоги каналов и пометку
+«раскладка не выполнена».
 
 Команда:
+    python3 tools/build_tkp_full.py [--project project/X.json] [--out …]
     python3 tools/build_tkp_full.py --check
 """
 
@@ -25,13 +32,35 @@ ROOT = Path(__file__).resolve().parents[1]
 TKP = ROOT / "tkp"
 sys.path.insert(0, str(TKP))
 
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.shared import Pt
-from generate_tkp import generate_tkp, open_word_template
+from generate_tkp import (
+    find_default_template,
+    format_number,
+    generate_tkp,
+    open_word_template,
+    populate_spec_table,
+    read_project,
+    set_bookmark_text,
+)
 from work_lines import compute_work_lines, read_work_inputs
 
 PROJECT = ROOT / "project" / "anonymised-project.json"
 PLACEMENT = ROOT / "project" / "placement.json"
 DEFAULT_OUT = ROOT / "project" / "ТКП_полный.docx"
+
+IO_HEADERS = ["Сигнал / класс", "Направление", "Количество", "Статус", "Источник"]
+PLACE_HEADERS = [
+    "Рейка",
+    "Сторона",
+    "Позиция мм",
+    "Ширина мм",
+    "Артикул",
+    "Строка",
+    "Каналы",
+    "idx",
+]
+CHANNELS = (("di", "DI"), ("do", "DO"), ("ai", "AI"), ("ao", "AO"))
 
 
 def _pv(v):
@@ -57,13 +86,42 @@ def _add_table(doc, title: str, headers: list[str], rows: list[list[str]]):
     return table
 
 
+def empty_spec_base(data) -> object:
+    """База ТКП для проекта без спецификации (новый объект, этап 1).
+
+    generate_tkp отказывается собирать документ без позиций; здесь тот же
+    шаблон и закладки, но Приложение 3 — пустая шапка: строки появятся
+    после книг IO, а разделы шкафов ниже уже показывают каналы из ТЗ.
+    """
+    doc = open_word_template(find_default_template())
+    number = format_number(data.metadata.number)
+    set_bookmark_text(doc.element, "Num", number)
+    set_bookmark_text(doc.element, "Customer", data.metadata.customer)
+    set_bookmark_text(doc.element, "Object", data.metadata.object_name)
+    if data.metadata.subject:
+        set_bookmark_text(doc.element, "Subject", data.metadata.subject)
+    headers = [
+        rel.target_part.element
+        for rel in doc.part.rels.values()
+        if rel.reltype == RT.HEADER and not rel.is_external
+    ]
+    for header in headers:
+        set_bookmark_text(header, "HeaderNum", number)
+    populate_spec_table(doc, [])
+    return doc
+
+
 def build(out: Path, project: dict, placement: dict) -> dict:
     values = read_work_inputs(project)
     lines = compute_work_lines(values)
     with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp) / "base.docx"
-        generate_tkp(project_source=project, output_path=base)
-        doc = open_word_template(base)
+        data = read_project(project)
+        if data.total_items:
+            base = Path(tmp) / "base.docx"
+            generate_tkp(project_source=project, output_path=base)
+            doc = open_word_template(base)
+        else:
+            doc = empty_spec_base(data)
         cab_rows = []
         for c in project["cabinets"]:
             st = c["signal_totals"]
@@ -101,6 +159,74 @@ def build(out: Path, project: dict, placement: dict) -> dict:
             ["Шкаф", "КП", "№", "Контроллеры", "Рейки", "DI", "DO", "AI", "AO"],
             cab_rows,
         )
+        # Разделы по шкафам: IO (итоги каналов + классы сигналов КП шкафа)
+        # и раскладка модулей именно этого шкафа.
+        classes_by_kp: dict[str, list] = collections.defaultdict(list)
+        for c in project["signal_classes"]:
+            classes_by_kp[str(_pv(c["kp"]))].append(c)
+        items_by_cabinet: dict[tuple[str, object], list] = collections.defaultdict(list)
+        for kp, g in placement["controller_pairs"].items():
+            for it in g["items"]:
+                items_by_cabinet[(kp, it["cabinet"])].append(it)
+        for c in project["cabinets"]:
+            cab_id = str(_pv(c["id"]))
+            kp = str(_pv(c["kp"]))
+            cab_no = _pv(c["cabinet_no"])
+            io_rows = []
+            for key, label in CHANNELS:
+                w = c["signal_totals"][key]
+                io_rows.append(
+                    [
+                        f"{label} (итого по шкафу)",
+                        "—",
+                        str(_pv(w)),
+                        str(w.get("status", "")) if isinstance(w, dict) else "",
+                        str(w["source"]["locator"])
+                        if isinstance(w, dict) and "source" in w
+                        else "",
+                    ]
+                )
+            for sc in classes_by_kp.get(kp, []):
+                io_rows.append(
+                    [
+                        f"{sc['id']}: {sc['description']['value']}",
+                        str(sc["direction"]),
+                        str(sc["count"]["value"]),
+                        str(sc["count"]["status"]),
+                        str(sc["description"]["source"]["locator"]),
+                    ]
+                )
+            _add_table(
+                doc,
+                f"IO шкафа {cab_id} ({kp}, №{cab_no}): итоги и классы сигналов",
+                IO_HEADERS,
+                io_rows,
+            )
+            cab_items = items_by_cabinet.get((kp, cab_no), [])
+            if cab_items:
+                _add_table(
+                    doc,
+                    f"Раскладка модулей шкафа {cab_id}",
+                    PLACE_HEADERS,
+                    [
+                        [
+                            str(it["rail"]),
+                            f"{it['side']}/{it['side_index']}",
+                            f"{it['position_mm']:g}",
+                            f"{it['width_mm']:g}",
+                            str(it["item"]),
+                            str(it["source_row"]),
+                            str(it["channels"]),
+                            str(it["idx"]),
+                        ]
+                        for it in cab_items
+                    ],
+                )
+            else:
+                doc.add_paragraph(
+                    f"Раскладка модулей шкафа {cab_id}: не выполнена — "
+                    "появятся после загрузки книг IO и раскладки."
+                )
         counts = collections.Counter(
             (kp, it["cabinet"], it["rail"])
             for kp, g in placement["controller_pairs"].items()
@@ -123,10 +249,10 @@ def build(out: Path, project: dict, placement: dict) -> dict:
                         str(cnt),
                     ]
                 )
-        assert len(rail_rows) == 200 and sum(int(r[6]) for r in rail_rows) == items
+        assert sum(int(r[6]) for r in rail_rows) == items
         _add_table(
             doc,
-            "Раскладка по рейкам (200 реек)",
+            f"Раскладка по рейкам ({len(rail_rows)} реек)",
             ["Шкаф", "Рейка", "Тип", "Сторона", "Занято мм", "Ёмкость мм", "Позиций"],
             rail_rows,
         )
@@ -146,10 +272,10 @@ def build(out: Path, project: dict, placement: dict) -> dict:
                         str(it["idx"]),
                     ]
                 )
-        assert len(pos_rows) == 1539
+        assert len(pos_rows) == items
         _add_table(
             doc,
-            "Позиции модулей (1539)",
+            f"Позиции модулей ({len(pos_rows)})",
             [
                 "Шкаф",
                 "Рейка",
@@ -180,11 +306,12 @@ def build(out: Path, project: dict, placement: dict) -> dict:
                     str(desc["source"]["locator"]),
                 ]
             )
-        assert len(class_rows) == 115
-        assert sum(int(r[5]) for r in class_rows) == 9819
+        assert sum(int(r[5]) for r in class_rows) == sum(
+            _pv(c["count"]) for c in project["signal_classes"]
+        )
         _add_table(
             doc,
-            "Структура сигналов (115 классов)",
+            f"Структура сигналов ({len(class_rows)} классов)",
             [
                 "Класс",
                 "КП",
@@ -206,7 +333,7 @@ def build(out: Path, project: dict, placement: dict) -> dict:
             ["G15", "DO", f"{values['G15']:g}"],
             [
                 "G16",
-                "Цифровые сигналы (322 AF:AJ + 598 Ethernet, D4/D5)",
+                "Цифровые сигналы (ЧРП/УПП + прочие цифровые + вибро по Ethernet)",
                 f"{values['G16']:g}",
             ],
             ["G18", "Коэффициент", f"{values['G18']:g}"],
@@ -244,31 +371,36 @@ def check(out: Path, project: dict, placement: dict, info: dict) -> None:
             and "fontTable" not in n
         ]
         xml = "\n".join(z.read(n).decode("utf-8") for n in doc_parts)
+    finished = (
+        project["specification"]["total_rows"] == 206
+        and len(project["cabinets"]) == 25
+        and info["items"] == 1539
+    )
     for key in ("project_code", "customer", "object"):
         assert project["meta"][key]["value"] in xml, key
-    assert "tag_pattern" not in xml and "ask_customer" not in xml
+    assert "tag_pattern" not in xml
     assert [hex(ord(c)) for c in xml if 0x3400 <= ord(c) <= 0x9FFF] == []
     tables = [
         [[c.text.strip() for c in row.cells] for row in t.rows] for t in doc.tables
     ]
     spec = next(t for t in tables if t[0][2:5] == ["Артикул", "Ед. изм.", "Кол-во"])
     spec_items = [r for r in spec[2:] if r[2].strip()]
-    assert len(spec_items) == 206, f"Приложение 3: {len(spec_items)} строк"
+    assert len(spec_items) == project["specification"]["total_rows"], (
+        f"Приложение 3: {len(spec_items)} строк"
+    )
     cabs = next(t for t in tables if t[0][:3] == ["Шкаф", "КП", "№"])
-    assert len(cabs) - 2 == info["cabinets"] == 25
-    assert (
-        cabs[-1][4] == "200" and "1539" not in cabs[-1]
-    )  # рейки посчитаны из placement
-    assert sum(int(r[4]) for r in cabs[1:-1]) == 200
+    assert len(cabs) - 2 == info["cabinets"] == len(project["cabinets"])
+    assert cabs[-1][4] == str(info["rails"])  # рейки посчитаны из placement
+    assert sum(int(r[4]) for r in cabs[1:-1]) == info["rails"]
     rails_tbl = next(
         t
         for t in tables
         if t[0]
         == ["Шкаф", "Рейка", "Тип", "Сторона", "Занято мм", "Ёмкость мм", "Позиций"]
     )
-    assert len(rails_tbl) - 1 == 200
-    assert sum(int(r[6]) for r in rails_tbl[1:]) == 1539
-    assert sum(float(r[4]) for r in rails_tbl[1:]) == info["used_mm"] == 189209.0
+    assert len(rails_tbl) - 1 == info["rails"]
+    assert sum(int(r[6]) for r in rails_tbl[1:]) == info["items"]
+    assert sum(float(r[4]) for r in rails_tbl[1:]) == info["used_mm"]
     pos = next(
         t
         for t in tables
@@ -285,9 +417,13 @@ def check(out: Path, project: dict, placement: dict, info: dict) -> None:
             "idx",
         ]
     )
-    assert len(pos) - 1 == 1539
-    assert sum(int(r[7]) for r in pos[1:]) == 5248
-    assert pos[1][5] == "PS.4/24" and pos[1][3] == "1125"
+    assert len(pos) - 1 == info["items"]
+    relay_channels = sum(
+        it["channels"]
+        for g in placement["controller_pairs"].values()
+        for it in g["items"]
+    )
+    assert sum(int(r[7]) for r in pos[1:]) == relay_channels
     cls = next(
         t
         for t in tables
@@ -304,39 +440,72 @@ def check(out: Path, project: dict, placement: dict, info: dict) -> None:
             "Источник",
         ]
     )
-    assert len(cls) - 1 == 115
-    assert sum(int(r[5]) for r in cls[1:]) == 9819
+    assert len(cls) - 1 == len(project["signal_classes"])
+    assert sum(int(r[5]) for r in cls[1:]) == sum(
+        _pv(c["count"]) for c in project["signal_classes"]
+    )
     assert all(r[8].strip() for r in cls[1:])
     works = next(t for t in tables if t[0] == ["Ячейка", "Наименование", "Значение"])
-    assert len(works) - 1 == 13
-    assert works[-1] == ["ИТОГО", "Пять строк работ", "41086977.50"]
+    assert len(works) - 1 == 7 + len(project["tkp"]["work_lines"]) + 1
+    assert works[-1][:2] == ["ИТОГО", "Пять строк работ"]
+    assert works[-1][2] == f"{info['lines']['total']:.2f}"
     g16 = next(r for r in works if r[0] == "G16")
-    assert g16[2] == "920"
-    assert info["items"] == 1539
+    assert float(g16[2]) == info["values"]["G16"]
+    # Разделы по шкафам: IO-таблица на каждый шкаф, раскладка в сумме = items.
+    io_tables = [t for t in tables if t[0] == IO_HEADERS]
+    assert len(io_tables) == len(project["cabinets"])
+    for cab, table in zip(project["cabinets"], io_tables):
+        for i, (key, _label) in enumerate(CHANNELS):
+            assert int(table[1 + i][2]) == _pv(cab["signal_totals"][key]), cab["id"]
+        kp_classes = [c for c in project["signal_classes"] if c["kp"] == cab["kp"]]
+        assert len(table) - 1 - 4 == len(kp_classes), cab["id"]
+    place_tables = [t for t in tables if t[0] == PLACE_HEADERS]
+    assert sum(len(t) - 1 for t in place_tables) == info["items"]
+    if finished:
+        # Якоря finished job (регрессия к каноническим числам проекта).
+        assert "ask_customer" not in xml
+        assert len(spec_items) == 206
+        assert len(project["cabinets"]) == 25 and info["items"] == 1539
+        assert info["used_mm"] == 189209.0
+        assert len(rails_tbl) - 1 == 200 and len(pos) - 1 == 1539
+        assert sum(int(r[7]) for r in pos[1:]) == 5248
+        assert pos[1][5] == "PS.4/24" and pos[1][3] == "1125"
+        assert len(cls) - 1 == 115
+        assert sum(int(r[5]) for r in cls[1:]) == 9819
+        assert len(works) - 1 == 13
+        assert works[-1] == ["ИТОГО", "Пять строк работ", "41086977.50"]
+        assert g16[2] == "920"
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--project", type=Path, default=PROJECT)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
-    project = json.loads(PROJECT.read_text(encoding="utf-8"))
-    placement = json.loads(PLACEMENT.read_text(encoding="utf-8"))
+    project = json.loads(args.project.read_text(encoding="utf-8"))
+    # Раскладка живёт в самом проекте; отдельный placement.json — только
+    # запасной вариант для проектов без раздела placement.
+    placement = project.get("placement")
+    if not placement:
+        placement = json.loads(PLACEMENT.read_text(encoding="utf-8"))
+    spec_rows = project["specification"]["total_rows"]
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "tkp-full.docx"
             info = build(path, project, placement)
             check(path, project, placement, info)
         print(
-            "TKP-FULL PASS: docx; Num=TZ-ANON-001; 206 spec rows; "
-            "25 cabinets / 200 rails / 1539 items / 189209 mm used; "
-            "115 signal classes / 9819 rows; 5248 relay channels; "
-            "G16=920; total 41086977.50"
+            f"TKP-FULL PASS: docx; {spec_rows} spec rows; "
+            f"{info['cabinets']} cabinets / {info['rails']} rails / "
+            f"{info['items']} items; "
+            f"{len(project['signal_classes'])} signal classes; "
+            f"total {info['lines']['total']:.2f}"
         )
         return 0
     info = build(args.out, project, placement)
     print(
-        f"written {args.out}: 206 spec rows; {info['cabinets']} cabinets / "
+        f"written {args.out}: {spec_rows} spec rows; {info['cabinets']} cabinets / "
         f"{info['rails']} rails / {info['items']} items; total {info['lines']['total']:.2f}"
     )
     return 0

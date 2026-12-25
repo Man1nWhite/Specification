@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Проверка детерминизма всех 8 генераторов инструмента (T9–T25, A13).
+"""Проверка детерминизма генераторов инструмента (T9–T27, A13).
 
-Все 8 генераторов поддерживают `--out`: каждый запускается дважды в независимые
+Все генераторы поддерживают `--out`: каждый запускается дважды в независимые
 временные каталоги; сравнивается не байт ZIP (openpyxl записывает в
 `docProps/core.xml` время сохранения), а содержимое — имена листов, все
 ячейки (координата + значение/формула), `xl/vbaProject.bin`, XML Word,
@@ -52,6 +52,8 @@ SUFFIX = {
     "tools/write_positions.py": "io-with-positions.xlsx",
     "tools/fill_books.py": "filled",
     "tools/build_tkp_full.py": "ТКП_полный.docx",
+    "tools/export_spec_excel.py": "spec.xlsx",
+    "tools/new_job.py": "new-project.json",
 }
 DOCX_PARTS = (
     "word/document.xml",
@@ -63,7 +65,9 @@ DOCX_PARTS = (
 ISOLATED = [
     ("T13 PDF → TZ", ["tools/anonymise_tz.py"], "raw"),
     ("T22 приёмка загруженного ТЗ", ["tools/ingest_tz.py"], "raw"),
+    ("T26 новый проект из ТЗ", ["tools/new_job.py"], "raw"),
     ("T17 реестр сигналов", ["tools/write_signal_register.py"], "xlsx"),
+    ("T27 спецификация Excel", ["tools/export_spec_excel.py"], "xlsx"),
     ("T10 IO + расположение", ["tools/write_positions.py"], "xlsx"),
     ("T14/T20 11 книг .xlsm", ["tools/fill_books.py"], "books"),
     ("T12/T15/T21/T23 Word ТКП", ["tools/build_tkp_full.py"], "docx"),

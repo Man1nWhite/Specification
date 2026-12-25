@@ -55,7 +55,7 @@
           "$ref": "#/$defs/inputString"
         },
         "anonymised": {
-          "const": true
+          "type": "boolean"
         },
         "anonymisation_map": {
           "type": "object",
@@ -150,7 +150,6 @@
     },
     "signal_classes": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "$ref": "#/$defs/signalClass"
       }
@@ -163,9 +162,10 @@
         "sha256"
       ],
       "properties": {
-        "path": {
-          "const": "roadmap/data/signals_answer_key.csv"
-        },
+      "path": {
+        "type": "string",
+        "pattern": "\\.csv$"
+      },
         "rows": {
           "$ref": "#/$defs/inputInteger"
         },

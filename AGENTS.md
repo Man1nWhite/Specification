@@ -22,8 +22,8 @@
 | `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
-| `io-vba/` | Python-оракул укладчика `io-vba/tools/plan-spec.py`; сырые документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance) — **локальные входы в `.gitignore`**: не коммитить, не перемещать; на CI их чтение (`anonymise`/`ingest`/`fill_books`/`check_determinism`) пропускается. VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T25) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
+| `io-vba/` | Python-оракул укладчика `io-vba/tools/plan-spec.py`; сырые документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance) — **локальный вход в `.gitignore`** (только эта датированная папка): не перемещать; на CI чтение сырого входа (`anonymise`/`ingest`/`new_job`/`fill_books`/`check_determinism`) пропускается. Новые датированные папки проектов коммитятся (репозиторий приватный) — их ТЗ читает `tools/new_job.py` (T26). VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T27): `new_job.py` (T26, скелет проекта нового объекта из ТЗ), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
 ## Команды
@@ -43,7 +43,9 @@ npm start           # сервер на http://localhost:8000/; адрес — H
 
 # Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt + tools/requirements.txt (pypdf, ruff)
 pip install -r tkp/requirements-dev.txt -r tools/requirements.txt
-python3 tools/verify_all.py            # все проверки T1–T25 одной командой
+python3 tools/verify_all.py            # все проверки T1–T27 одной командой
+python3 tools/new_job.py --pdf io-vba/Projects/<дата>/ТЗ.pdf  # скелет нового проекта из ТЗ (T26)
+python3 tools/export_spec_excel.py       # спецификация проекта в Excel без цен (T27)
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
 python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)
 python3 roadmap/tools/verify_roadmap.py

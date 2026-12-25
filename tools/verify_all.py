@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T19: один вход для всех проверок T1–T25 (локальный gate объединённого инструмента).
+"""T19: один вход для всех проверок T1–T27 (локальный gate объединённого инструмента).
 
 Запускает по порядку все фикстурные/регрессионные проверки и падает на первой
 ошибке. Для CI остаются отдельные джобы `.github/workflows/merged-ci.yml`.
@@ -22,12 +22,14 @@ RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
 RAW_STEPS = {
     "T13 PDF → TZ",
     "T22 приёмка загруженного ТЗ",
+    "T26 новый проект из ТЗ",
     "T14/T20 настоящие .xlsm",
 }
 STEPS = [
     ("IO оракул plan-spec", [sys.executable, "io-vba/tools/plan-spec.py"]),
     ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
     ("T22 приёмка загруженного ТЗ", [sys.executable, "tools/ingest_tz.py", "--check"]),
+    ("T26 новый проект из ТЗ", [sys.executable, "tools/new_job.py", "--check"]),
     ("T9 TZ → входы", [sys.executable, "tools/extract_tz.py", "--check"]),
     (
         "T10 Excel IO/расположение",
@@ -40,10 +42,14 @@ STEPS = [
         "T17 реестр сигналов Excel",
         [sys.executable, "tools/write_signal_register.py", "--check"],
     ),
+    (
+        "T27 спецификация Excel",
+        [sys.executable, "tools/export_spec_excel.py", "--check"],
+    ),
     ("T1–T8 фикстуры", [sys.executable, "roadmap/tools/verify_roadmap.py"]),
     ("T1–T8 приёмка", ["node", "--test", "tests/acceptance.test.js"]),
-    ("T1–T25 Structural-Scheme + UI", ["npm", "test"]),
-    ("T1–T25 детерминизм генераторов", [sys.executable, "tools/check_determinism.py"]),
+    ("T1–T27 Structural-Scheme + UI", ["npm", "test"]),
+    ("T1–T27 детерминизм генераторов", [sys.executable, "tools/check_determinism.py"]),
 ]
 
 
@@ -80,7 +86,7 @@ def main() -> int:
         print(f"ok   {title}: {last}", flush=True)
         passed += 1
     note = f", пропущено без сырого входа: {skipped}" if skipped else ""
-    print(f"VERIFY-ALL PASS: {passed}/{len(STEPS)} gates (T1–T25){note}")
+    print(f"VERIFY-ALL PASS: {passed}/{len(STEPS)} gates (T1–T27){note}")
     return 0
 
 

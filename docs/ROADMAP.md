@@ -7,8 +7,8 @@
 `Example.xlsm` (там counts 1, 2, 3 … 24) и не из `--demo`.
 
 **ВНИМАНИЕ АГЕНТУ.** Все решения владельца D1–D9 приняты и записаны в разделе C;
-открытых вопросов нет. Задачи T1–T25 в разделе D не требуют уточнений и не
-допускают подстановки демо-данных. T1–T8 выполнены и зелёные; T9–T25 закрывают
+открытых вопросов нет. Задачи T1–T27 в разделе D не требуют уточнений и не
+допускают подстановки демо-данных. T1–T8 выполнены и зелёные; T9–T27 закрывают
 полный путь от загруженного PDF ТЗ до заполненных книг Excel (позиции + поименный
 реестр по каждой паре), полного реестра сигналов, Structural-Scheme (со сводкой и
 структурой 25 шкафов) и готового Word ТКП (115 классов сигналов, 200 реек,
@@ -75,7 +75,7 @@
 | `roadmap/data/tz_ingest_report.json` | T22/T25: отчёт приёмки загруженного PDF (`status=matched`, страницы, 0 mismatches) |
 | `project/signal_map.json` | T11: привязка 9 819 строк answer key к 1 539 позициям по семействам модулей (`channel=null`) |
 | `roadmap/tools/verify_roadmap.py` | Офлайн-проверка всех фикстур и гейтов T1–T6, только stdlib |
-| `tools/check_determinism.py` | A13/T19: двойной прогон всех 8 генераторов (6 с `--out` в изолированные каталоги, 2 с фиксированным путём); сравнение листов, ячеек, формул, `vbaProject.bin`, XML Word, JSON/TXT (исключая `docProps/core.xml` с временем сохранения) |
+| `tools/check_determinism.py` | A13/T19: двойной прогон всех 10 генераторов (8 с `--out` в изолированные каталоги, 2 с фиксированным путём); сравнение листов, ячеек, формул, `vbaProject.bin`, XML Word, JSON/TXT (исключая `docProps/core.xml` с временем сохранения) |
 
 ---
 
@@ -473,7 +473,7 @@ End Sub
 | A10 | T20 добавляет в каждую из 11 заполненных `.xlsm` лист «1 реестр сигналов» (всего 9 819 строк по КП); T21 добавляет в Word ТКП таблицу «Позиции модулей» на 1 539 строк / 5 248 каналов | Исходные листы «1»/«Service»/`vbaProject.bin` остаются байт-в-байт неизменными; поименный IO list и item-by-item позиции доступны и в Excel, и в Word |
 | A11 | T22 `tools/ingest_tz.py` ищет страницы ТЗ по маркерам, анонимизирует реквизиты и пишет `roadmap/data/tz_ingest_report.json` со статусом `matched`/`mismatch` и явным списком расхождений; `--sync` при 0 расхождениях обновляет `tz_text.txt`/`tz_extraction.json` | Загрузка нового ТЗ не подменяет числа молча: при расхождении с проектом отчёт фиксирует причину и **не** перезаписывает входы; для finished job 0 расхождений, `--sync` байт-в-байт воспроизводит фикстуры |
 | A12 | T23 добавляет в Word таблицу «Структура сигналов (115 классов)» (ГОСТ-раздел, резерв, кол-во, статус, описание, источник); T24 показывает структуру 25 шкафов во вкладке «Сводка проекта» Structural-Scheme | Замыкает «signal structure» и «cabinet structure» в обоих потребителях без редактирования `src/core.js` и `tkp/generate_tkp.py`, только из `project/anonymised-project.json` |
-| A13 | `tools/check_determinism.py` проверяет воспроизводимость всех 8 генераторов (T9–T25) по содержимому (листы/ячейки/формулы/`vbaProject.bin`/XML Word/JSON/TXT), а не по байтам ZIP: `docProps/core.xml` у openpyxl хранит текущее время `modified` (фиксируется `created = 2026-11-23`) | Повторный прогон инструмента на тех же fixtures даёт идентичный результат без ложных расхождений из-за метки времени; детерминизм проверяется и локально, и в CI |
+| A13 | `tools/check_determinism.py` проверяет воспроизводимость всех 10 генераторов (T9–T27) по содержимому (листы/ячейки/формулы/`vbaProject.bin`/XML Word/JSON/TXT), а не по байтам ZIP: `docProps/core.xml` у openpyxl хранит текущее время `modified` (фиксируется `created = 2026-11-23`) | Повторный прогон инструмента на тех же fixtures даёт идентичный результат без ложных расхождений из-за метки времени; детерминизм проверяется и локально, и в CI |
 
 ---
 
@@ -907,12 +907,12 @@ End Sub
   **Не трогать:** исходные данные, алгоритмы, шаги CI в `io-vba`/`tkp`/`node`.
 * **Не трогать:** ослабление проверок или пропуск падений (первый ненулевой код
   возврата прерывает прогон).
-* **Реальный вход → точный выход:** все фикстуры finished job → 14/14 зелёных гейтов.
+* **Реальный вход → точный выход:** все фикстуры finished job → 15/15 зелёных гейтов.
 * **Команда:**
   ```sh
   python3 tools/verify_all.py
   ```
-  **Успех (дословно):** `VERIFY-ALL PASS: 14/14 gates (T1–T25)`.
+  **Успех (дословно):** `VERIFY-ALL PASS: 15/15 gates (T1–T27)`.
 
 ### T20. Поименный реестр сигналов в каждой из 11 книг finished job
 
@@ -1033,6 +1033,63 @@ End Sub
   **Успех (дословно):** `TZ-SYNC: обновлены tz_text.txt (7883 байт) и
   tz_extraction.json из АСУ_ТП.pdf`, `TZ-ANON PASS …`, `TZ-EXTRACT PASS …`.
 
+### T26. Новый объект: скелет проекта из загруженного ТЗ
+
+* **Читать:** `tools/ingest_tz.py` (A11 — сверка, не подстановка), `tools/extract_tz.py`
+  (`ROW_A2`/`TOTAL_A2`/`num` — общий разбор Табл. А.2), `schema/project.schema.json`.
+* **Менять:** новый `tools/new_job.py` — обратная операция T22 для НОВОГО объекта:
+  по подписям таблиц (не по номерам страниц) находит Табл. А.2 и 4.11 в любом ТЗ
+  того же структурного вида и строит schema-валидный скелет проекта
+  (`project/new-project.json`): шкафы C1 по одной на КП с `signal_totals` из А.2,
+  `controller_count` из «по N ЦП» Табл. 4.11, `tkp.G12:G16` (G16 = ЧРП/УПП + прочие
+  цифровые + вибро), G10 = 0 (раскладки ещё нет — `work_lines` сверяет G10 с суммой
+  сохранённых D21), `autoCabs` из А.2, титульные редакция/дата. **Не выдумывается:**
+  спецификация, раскладка, классы сигналов, каталог, links — пустые разделы
+  (приходят с книгами IO этапом 2). Для этого схема ослаблена точечно:
+  `signals_answer_key.path` — `const` → pattern `\.csv$`, `meta.anonymised` —
+  `const true` → boolean, у `signal_classes` снят `minItems: 1` (оба экземпляра
+  схемы синхронны, finished project по-прежнему валиден).
+* **Не трогать:** `tools/ingest_tz.py` (A11: сверка с уже построенным проектом
+  finished job), якоря и страницы finished job в `extract_tz.py`.
+* **Реальный вход → точный выход:** `АСУ_ТП.pdf` → 11 КП → 11 шкафов,
+  DI/DO/AI/AO 3205/1064/2257/759, G16=920 — те же итоги, что у finished job.
+* **Команда:**
+  ```sh
+  python3 tools/new_job.py --pdf io-vba/Projects/<дата>/ТЗ.pdf --code … --customer … --object …
+  python3 tools/new_job.py --check   # сырой вход обязателен, иначе skip
+  ```
+  **Успех (дословно):** `NEW-JOB PASS: АСУ_ТП.pdf; 11 КП → 11 шкафов;
+  DI/DO/AI/AO 3205/1064/2257/759; G16=920; схема проекта валидна;
+  спецификация/раскладка пусты (ждут книги)`.
+
+### T27. Спецификация в Excel без цен + Word по новому проекту
+
+* **Читать:** `tkp/generate_tkp.py` (`read_project` — секции по КП, описания из
+  каталога), листы 1–17 `tkp/Gen_TKP.xlsm` (раскладка B..K), `tools/build_tkp_full.py`.
+* **Менять:** новый `tools/export_spec_excel.py` — спецификация проекта в Excel
+  точно по колонкам Gen_TKP (B № п/п … G количество, H–K цены): лист на КП,
+  описания — те же, что у Word (`read_project`); H (цена) и J (скидка) пусты —
+  проставляет человек, I/K — формулы от H/G/J. `tools/build_tkp_full.py`:
+  `--project`, раскладка из раздела `placement` самого проекта, по разделу на
+  каждый шкаф — таблица IO (итоги DI/DO/AI/AO + классы сигналов его КП с
+  количеством/направлением/статусом/источником) и раскладка модулей этого шкафа;
+  при пустой спецификации база собирается прямо из шаблона (Приложение 3 —
+  шапка), `check()` выводит ожидания из проекта, якоря finished job — отдельной
+  веткой. Сырой ввод: `.gitignore` закрывает только finished-папку
+  `io-vba/Projects/2026-11-23/`; новые датированные папки проектов коммитятся
+  (репозиторий приватный).
+* **Не трогать:** цены в `Gen_TKP.xlsm` и PriceBook (H/J пустые по постановке),
+  `project/anonymised-project.json` finished job.
+* **Реальный вход → точный выход:** finished project → 206 строк / 4 408 шт.,
+  11 листов; скелет T26 → 0 строк и Word с 11 IO-таблицами шкафов.
+* **Команда:**
+  ```sh
+  python3 tools/export_spec_excel.py [--project project/X.json] [--out project/spec.xlsx]
+  python3 tools/build_tkp_full.py --project project/X.json --check
+  ```
+  **Успех (дословно):** `EXPORT-SPEC PASS: 206 строк, кол-во 4408; листов 11;
+  цены H/J пустые (ручной ввод)`, `TKP-FULL PASS: docx; 206 spec rows; …`.
+
 ---
 
 ## E. Финальная приёмка (шаг 5 повторяется на объединённом инструменте)
@@ -1060,7 +1117,7 @@ End Sub
    совпадают с Табл. А.2; импульсы `AC:AD` вне поставки (D9).
 6. **Происхождение:** каждое входное значение в `project/anonymised-project.json`
    имеет `status` и `source`; `normalizeState` v2 проходит round-trip без потерь;
-  Все проверки в корневом `.github/workflows` зелёные, включая T1–T25.
+  Все проверки в корневом `.github/workflows` зелёные, включая T1–T27.
 7. **ТЗ → входы (T9):** `roadmap/data/tz_extraction.json` извлекает из
    `tz_text.txt` 11 пар, 12 итогов А.2 и 5 якорей с `status`/`source`; 0 расхождений
    с `signals_answer_key.csv` (9 819), `signal_classes` (115), `cabinets` (25, D8),
@@ -1089,7 +1146,7 @@ End Sub
     (`TZ-ANON-001`, 25 шкафов, 1 539 позиций, 9 819 строк, 115 классов,
     `G12:G16`), `npm test` 140/140 (A9).
 16. **Одна команда (T19):** `python3 tools/verify_all.py` → `VERIFY-ALL PASS:
-    14/14 gates (T1–T25)`.
+    15/15 gates (T1–T27)`.
 17. **Реестр в книгах (T20):** `project/filled/*.xlsm` содержат 1 539 позиций
     и **9 819/9 819** строк «1 реестр сигналов» по КП; «1»/«Service»/
     `vbaProject.bin` неизменны (A10).
@@ -1102,10 +1159,10 @@ End Sub
     `status` и `source` на каждом классе (A12).
 21. **Структура шкафов в UI (T24):** 25 строк `KP-1-C1 … LSU-NOV-C1` во вкладке
     «Сводка проекта», `npm test` 140/140 (A12).
-22. **Детерминизм (T19/A13):** `tools/check_determinism.py` — 8 генераторов × 2 прогона
+22. **Детерминизм (T19/A13):** `tools/check_determinism.py` — 10 генераторов × 2 прогона
     (6 изолированных + 2 с фиксированным путём); листы, ячейки, формулы,
     `vbaProject.bin`, XML Word, JSON/TXT совпадают; различается только
     `docProps/core.xml/@modified` (время сохранения).
 
 Команда приёмки T1–T8: `node --test tests/acceptance.test.js && python3 roadmap/tools/verify_roadmap.py` → `ACCEPTANCE PASS …` и `ALL ROADMAP FIXTURES PASS`; отчёт повторной сверки — `roadmap/acceptance-report.md`.
-Команда приёмки T9–T25 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 14/14 gates (T1–T25)`, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 140`.
+Команда приёмки T9–T27 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 15/15 gates (T1–T27)`, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `NEW-JOB PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `EXPORT-SPEC PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 140`.
