@@ -67,7 +67,9 @@ jobs:
   tkp:
     name: ТКП generator (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # unittest-сьют на pyopenvba долгий на раннерах 3.10 (10–20+ мин):
+    # 20 мин не хватает — шаг убивало по таймауту при зелёных тестах.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
