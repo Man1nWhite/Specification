@@ -98,7 +98,7 @@ test('resolveFile работает при корне «/»: скрытые ка�
   // Всё остальное — не публичное: сервер не отдаёт ни репозиторий, ни данные
   // заказчика из io-vba/Projects/.
   assert.equal(resolveFile('/package.json', '/').status, 403);
-  assert.equal(resolveFile('/docs/ROADMAP.md', '/').status, 403);
+  assert.equal(resolveFile('/README.md', '/').status, 403);
   assert.equal(resolveFile('/project/anonymised-project.json', '/').status, 403);
   assert.equal(resolveFile('/io-vba/Projects/2026-11-23/%D0%9A%D0%9F-1.xlsm', '/').status, 403);
   assert.equal(resolveFile('/.git/config', '/').status, 403);

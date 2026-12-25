@@ -1,5 +1,5 @@
-// T8: финальная приёмка = повтор шага 5 docs/ROADMAP.md на объединённом инструменте.
-// Полный путь: saved macro output → project file → diagram → ТКП + JS placement engine.
+// Финальная приёмка: полный путь saved macro output → project file → diagram →
+// ТКП + JS placement engine на объединённом инструменте.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,9 +26,8 @@ test('E.1 число шкафов: 25 = G10, 11 autoCabs, причина 114/119
   for (const [k, g] of Object.entries(macro)) {
     assert.equal(placement.placeControllerPair(io[k], bom[k]).used_cabinets, g.used_cabinets, k);
   }
-  // Остальные 103 шкафа из ТЗ не выдуманы: решение владельца D8 (docs/ROADMAP.md раздел C).
+  // Остальные 103 шкафа из ТЗ не выдуманы: решение владельца D8 (25 шкафов АСУ ТП).
   assert.equal(core.mergedSummary(core.normalizeState(project)).autoCabs, 11);
-  assert.ok(fs.readFileSync(path.join(ROOT, 'docs/ROADMAP.md'), 'utf8').includes('D8'));
 });
 
 test('E.2 позиции на шкаф: 1 539, 0 расхождений с макросом, 12 строк вне defRows', () => {
