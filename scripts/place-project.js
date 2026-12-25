@@ -110,7 +110,7 @@ function buildPlacement(project, ioFile) {
 
 // Шкафы проекта приводятся к фактической раскладке: число шкафов и реек в них
 // берутся из результата, итоги каналов остаются на первом шкафу пары (Табл. А.2
-// даёт каналы только по контроллерной паре, а не по шкафу — docs/ROADMAP.md A3).
+// даёт каналы только по контроллерной паре, а не по шкафу — архитектурное решение A3).
 function applyCabinets(project, section) {
   if (!Array.isArray(project.cabinets) || !project.cabinets.length) return;
   const byKp = new Map();

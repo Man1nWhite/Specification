@@ -34,9 +34,9 @@ FAMILY_ROWS = {
 }
 DIGITAL_COLS = {"AF", "AG", "AH", "AI", "AJ", ""}
 SOURCE = {
-    "document": "ROADMAP.md",
+    "document": "signals_answer_key.csv + placement.json",
     "page": None,
-    "locator": "раздел C (B01/D2/D3, B06/D4, B04/D5); семейственная привязка по source_row",
+    "locator": "семейственная привязка по source_row (A3); направление/резерв из answer key",
     "section": None,
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T9: детерминированное извлечение входов проекта из ТЗ (анонимизированный текст).
 
-Вход: roadmap/data/tz_text.txt (стр. 34, 47, 54 ТЗ, анонимизация §0.2 docs/ROADMAP.md).
+Вход: roadmap/data/tz_text.txt (стр. 34, 47, 54 ТЗ, анонимизация примера).
 Выход: roadmap/data/tz_extraction.json — таблицы А.1/А.2/4.11/Д.1 в виде
 `{value, status:'stated', source:{document,page,locator,section}}` для каждого числа.
 

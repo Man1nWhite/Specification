@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checker for the anonymised finished project and all docs/ROADMAP.md fixtures.
+"""Offline checker for the anonymised finished project and all roadmap fixtures.
 
 Standard library only. Run from the merged repository root:
     python3 roadmap/tools/verify_roadmap.py            # all steps
