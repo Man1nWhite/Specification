@@ -17,33 +17,59 @@ const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'project', 'anonymised-pr
 // Проверка тем же минимальным draft-2020-12 чекером, что ходит в CI
 // (roadmap/tools/verify_roadmap.py). Вывод пишем во временный файл, чтобы не
 // передавать 1,6 МБ через аргументы командной строки.
+// Без Python (Windows без python3 в PATH) тест пропускается, а не падает:
+// в CI python3 есть, и там проверка обязательна.
+function findPython() {
+  for (const bin of ['python3', 'python']) {
+    try {
+      execFileSync(bin, ['--version'], { stdio: 'ignore' });
+      return bin;
+    } catch (_) {
+      /* следующий кандидат */
+    }
+  }
+  return null;
+}
+const PYTHON = findPython();
+const SCHEMA_SKIP = PYTHON ? false : 'python не найден — проверка по schema пропущена';
+
 function assertSchemaValid(instance) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-schema-'));
   const file = path.join(dir, 'project.json');
   fs.writeFileSync(file, JSON.stringify(instance));
   try {
-    execFileSync('python3', ['-c', `
+    execFileSync(
+      PYTHON,
+      [
+        '-c',
+        `
 import importlib.util, json
 spec = importlib.util.spec_from_file_location('vr', ${JSON.stringify(path.join(ROOT, 'roadmap', 'tools', 'verify_roadmap.py'))})
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 schema = json.load(open(${JSON.stringify(SCHEMA)}))
 m.check_schema(json.load(open(${JSON.stringify(file)})), schema, schema)
 print('SCHEMA OK')
-`], { cwd: ROOT, encoding: 'utf8' });
+`,
+      ],
+      { cwd: ROOT, encoding: 'utf8' },
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-test('сериализованный проект валиден по schema/project.schema.json', () => {
+test('сериализованный проект валиден по schema/project.schema.json', { skip: SCHEMA_SKIP }, () => {
   const state = core.normalizeState(raw);
   assertSchemaValid(JSON.parse(core.serializeState(state)));
 });
 
-test('изменённое состояние merged-проекта переживает round-trip без потерь', () => {
+test('изменённое состояние merged-проекта переживает round-trip без потерь', { skip: SCHEMA_SKIP }, () => {
   const state = core.normalizeState(raw);
-  const kp1 = state.autoCabs.find(c => c.id === 'AUTO-KP-1');
-  kp1.diN = 111; kp1.doN = 222; kp1.aiN = 333; kp1.aoN = 444;
+  const kp1 = state.autoCabs.find((c) => c.id === 'AUTO-KP-1');
+  kp1.diN = 111;
+  kp1.doN = 222;
+  kp1.aiN = 333;
+  kp1.aoN = 444;
   kp1.name = 'ШК KP-1 (группа 3 шкафов, правка)';
   state.project.title = 'Правленая схема';
   const out = core.serializeState(state);

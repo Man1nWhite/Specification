@@ -149,7 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     io = json.loads(IO.read_text(encoding="utf-8"))
     result = build(rows, placement, io)
     if args.check:
-        assert args.out.is_file(), f"нет {args.out} — запустите python3 tools/build_signal_map.py"
+        assert args.out.is_file(), (
+            f"нет {args.out} — запустите python3 tools/build_signal_map.py"
+        )
         assert json.loads(args.out.read_text(encoding="utf-8")) == result, (
             f"{args.out} расходится с answer key"
         )

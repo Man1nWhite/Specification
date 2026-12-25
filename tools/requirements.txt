@@ -1,0 +1,8 @@
+# Python-зависимости tools/ (гоняются CI-джобом roadmap-t9-t25).
+# pypdf — чтение исходного ТЗ в anonymise_tz.py / ingest_tz.py;
+# ruff — линт и формат tools/ и io-vba/tools в CI.
+# Обе версии обновляет Dependabot (package-ecosystem: pip, directory: /tools):
+# раньше pypdf был закреплён только инлайном в workflow и обновления
+# молча не доходили.
+pypdf==7.4.2
+ruff==0.17.1

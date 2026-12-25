@@ -35,7 +35,15 @@ test('KP-1: первая позиция и распределение 92/98/37',
   const g = groups['KP-1'];
   assert.deepEqual(g.items_per_cabinet, { 1: 92, 2: 98, 3: 37 });
   assert.deepEqual(g.items[0], {
-    idx: 1, item: 'PS.4/24', source_row: 27, cabinet: 1, rail: 1,
-    side: 'F', side_index: 1, position_mm: 1125.0, width_mm: 45.0, channels: 0,
+    idx: 1,
+    item: 'PS.4/24',
+    source_row: 27,
+    cabinet: 1,
+    rail: 1,
+    side: 'F',
+    side_index: 1,
+    position_mm: 1125.0,
+    width_mm: 45.0,
+    channels: 0,
   });
 });

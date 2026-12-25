@@ -13,9 +13,9 @@ const { build, OUT, SHELL, inlineCode, inlineCss } = require('../scripts/build.j
 test('каркас страницы ссылается на существующие файлы и не ходит в интернет', () => {
   const html = read(SHELL);
   assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//, 'страница должна работать без интернета');
-  const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+  const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(refs.length >= 5, 'стили и скрипты подключаются из файлов репозитория');
-  refs.forEach(ref => assert.ok(fs.existsSync(path.join(ROOT, ref)), `${ref} существует`));
+  refs.forEach((ref) => assert.ok(fs.existsSync(path.join(ROOT, ref)), `${ref} существует`));
 });
 
 test('index.html собран из исходников и ничего не требует извне', () => {
@@ -55,10 +55,20 @@ test('src/styles.css собран из актуальных классов (npm 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-css-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'styles.css');
-  execFileSync(process.execPath, [
-    path.join(ROOT, 'node_modules', 'tailwindcss', 'lib', 'cli.js'),
-    '-c', 'tailwind.config.js', '-i', 'src/tailwind.css', '-o', out, '--minify',
-  ], { cwd: ROOT, stdio: 'pipe' });
+  execFileSync(
+    process.execPath,
+    [
+      path.join(ROOT, 'node_modules', 'tailwindcss', 'lib', 'cli.js'),
+      '-c',
+      'tailwind.config.js',
+      '-i',
+      'src/tailwind.css',
+      '-o',
+      out,
+      '--minify',
+    ],
+    { cwd: ROOT, stdio: 'pipe' },
+  );
   assert.equal(read('src/styles.css'), fs.readFileSync(out, 'utf8'), 'src/styles.css устарел — выполните npm run build:css');
 });
 
@@ -103,8 +113,7 @@ test('дублирующиеся фикстуры и схема совпадаю
     ['schema/project.schema.json', 'roadmap/schema/project.schema.json'],
     ['project/anonymised-project.json', 'roadmap/data/anonymised-project.json'],
   ];
-  pairs.forEach(([a, b]) => assert.equal(read(a), read(b),
-    `${a} и ${b} разошлись: правьте обе копии или сведите к одному источнику`));
+  pairs.forEach(([a, b]) => assert.equal(read(a), read(b), `${a} и ${b} разошлись: правьте обе копии или сведите к одному источнику`));
 });
 
 test('встроенные стили не закрывают <style> раньше времени', () => {

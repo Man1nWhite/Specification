@@ -22,8 +22,8 @@
 | `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
-| `io-vba/` | Исходные документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance; не перемещать) и Python-оракул укладчика `io-vba/tools/plan-spec.py`. VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T25) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
+| `io-vba/` | Python-оракул укладчика `io-vba/tools/plan-spec.py`; сырые документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance) — **локальный вход в `.gitignore`** (только эта датированная папка): не перемещать; на CI чтение сырого входа (`anonymise`/`ingest`/`new_job`/`fill_books`/`check_determinism`) пропускается. Новые датированные папки проектов коммитятся (репозиторий приватный) — их ТЗ читает `tools/new_job.py` (T26). VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T27): `new_job.py` (T26, скелет проекта нового объекта из ТЗ), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
 ## Команды
@@ -31,8 +31,9 @@
 ```bash
 npm ci              # один раз: зависимости для тестов и сборки
 npm run lint        # ESLint для JavaScript; запускается также в CI
+npm run format:check # Prettier для src/tests/scripts (*.js); npm run format — записать
 npm test            # все тесты; должны проходить перед каждым коммитом, ожидаемых падений нет
-npm run test:coverage # тесты с информационным отчётом покрытия Node.js (без порога)
+npm run test:coverage # тесты с отчётом покрытия и порогом 95 % строк / 90 % ветвей (валит CI при падении)
 npm run build       # пересобрать index.html — обязательный шаг после любой правки src/
 npm run build:css   # после добавления/удаления Tailwind-классов
 npm run build:all   # полная пересборка: Tailwind CSS + index.html одной командой
@@ -40,9 +41,11 @@ npm run vendor      # после смены версий react/react-dom/htm в 
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
 
-# Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt (+ pypdf==7.4.2 для tools)
-pip install -r tkp/requirements-dev.txt pypdf==7.4.2
-python3 tools/verify_all.py            # все проверки T1–T25 одной командой
+# Python-части (tkp, tools): зависимости — tkp/requirements-dev.txt + tools/requirements.txt (pypdf, ruff)
+pip install -r tkp/requirements-dev.txt -r tools/requirements.txt
+python3 tools/verify_all.py            # все проверки T1–T27 одной командой
+python3 tools/new_job.py  # скелет нового проекта из ТЗ (T26); --pdf необязателен: finished, иначе новейший PDF в Projects/<дата>/
+python3 tools/export_spec_excel.py       # спецификация проекта в Excel без цен (T27)
 PYTHONPATH=tkp python -m unittest discover -s tkp/tests   # тесты ТКП (дифференциальные VBA/Python — медленные, ~5 мин)
 python3 io-vba/tools/plan-spec.py      # оракул укладчика реек (шаг джоба io-vba)
 python3 roadmap/tools/verify_roadmap.py
@@ -60,7 +63,7 @@ python3 roadmap/tools/verify_roadmap.py
 - **Одна модель — все форматы.** `buildScheme(state)` считает всю геометрию и тексты; `toSvg` (предпросмотр,
   SVG, PNG, JPG) и `toDrawio` только рисуют эту модель. Новый элемент схемы добавляйте в модель и в **оба**
   рендера; `tests/render.test.js` сверяет, что подписи в SVG и Draw.io совпадают.
-- **Трассировка основана на пользовательском `index backup.html`.** Сам файл в репозитории отсутствует; его геометрия закреплена в `tests/fixtures/backup-routes.json`. Точки выхода идут в порядке
+- **Трассировка основана на пользовательском `index backup.html`.** Сам файл в репозитории отсутствует; его геометрия закреплена в `tests/fixtures/backup-routes.json`. Если файл будет приложен как `tests/fixtures/index-backup.html`, запишите его SHA-256 в `_source` той же фикстуры — `tests/backup.test.js` сверит хеш. Точки выхода идут в порядке
   положения целей, входы — в порядке подходов, слоты зазоров распределяются отдельно по уровням,
   с пересчётом после добавления целей. `layoutWithRepair` сначала строит эту геометрию, затем
   устраняет совпавшие отрезки: сдвиг конца обычной связи на половину `EXIT_STEP`, выбор порядка
@@ -102,7 +105,12 @@ python3 roadmap/tools/verify_roadmap.py
   резервная запись не удалась. Скрытие предупреждения не удаляет копию. Для merged-проекта разделы
   хранятся под `STORAGE_SECTIONS_KEY`, а под `STORAGE_KEY` — только схема; старый полный файл имеет
   приоритет над устаревшим ключом разделов. Проверяйте также более новый `FORMAT_VERSION` и отказ
-  `localStorage.setItem`.
+  `localStorage.setItem`. Запись отложенная (`SAVE_DELAY_MS` в `src/app.js`): правки за окно
+  коалесцируются в одну запись, хвост сбрасывают `pagehide` и `window.__flushSchemeSave`
+  (тесты вызывают его перед чтением хранилища). Смена разделов («Открыть проект», первая
+  правка после загрузки) пишет полный файл одной записью в `STORAGE_KEY` — частичный отказ
+  не вправе склеить разделы одного проекта со схемой другого; пока разделы не менялись,
+  каждая правка пишет только схему.
 - **Количества** нормализуются через `toCount`: целые от 0 до `COUNT_MAX`. Пустое значение числового
   поля допускает `''`, чтобы пользователь мог очистить его и сохранить пустоту; `blocksPerRow` отдельно
   ограничивается `clampPerRow`.
@@ -121,12 +129,18 @@ python3 roadmap/tools/verify_roadmap.py
   а не текст исходников. Исправили ошибку — добавьте тест, который её ловит.
 - Изменили поведение или порядок работы — обновите `README.md` (для людей) и этот файл (для агентов).
 - Переносы строк — LF (`.gitattributes`).
-- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm run lint && npm test` на Node.js 22 и 24),
-  `coverage` (`npm run test:coverage` на Node.js 24, информационный отчёт без порога),
+- Формат JavaScript — Prettier (`.prettierrc.json`, `npm run format:check` в CI); Python — `ruff format`
+  (`tkp`, `tools`, `io-vba/tools`, `roadmap/tools`). Не смешивайте стили в одном файле: прогоните `npm run format`.
+- CI (`.github/workflows/merged-ci.yml`) — джобы `node` (`npm ci && npm run lint && npm run format:check && npm test` на Node.js 22 и 24),
+  `coverage` (`npm run test:coverage` на Node.js 24 — порог 95 % строк / 90 % ветвей, падение ниже — красный джоб),
   `audit` (полный `npm audit`), `tkp` (ruff + тесты на Python 3.10 и 3.14), `roadmap-t9-t25`
-  (`tools/* --check` + детерминизм на Python 3.11), `roadmap-gate` и `io-vba`
-  (`io-vba/tools/plan-spec.py`, Python 3.12). Поддерживается Node.js 22+; обе версии CI должны быть зелёными.
-  Не скрывайте падения тестов. Полный план слияния — в `ROADMAP.md`.
+  (`tools/* --check` + детерминизм на Python 3.11; проверки сырого входа пропускаются, если
+  `io-vba/Projects/` не приложен — `ruff check` и `ruff format --check` по `tools` и
+  `roadmap/tools` обязательны),
+  `roadmap-gate` и `io-vba`
+  (`io-vba/tools/plan-spec.py` + `ruff check/format io-vba/tools roadmap/tools`, Python 3.12).
+  Поддерживается Node.js 22.8+; обе версии CI должны быть зелёными.
+  Не скрывайте падения тестов. Полный план слияния — в `docs/ROADMAP.md`.
 - **Вкладка «Раскладка IO»** — замена Excel-конфигуратора: ввод (параметры листа «1» и строки
   27–55) живёт в `state.io` (`IO_ROWS`/`normalizeIo` в `src/core.js`), расчёт — явная кнопка
   `src/placement.js`, результат гасится при правке полей. Коды ошибок — `IO_ERRORS` движка;

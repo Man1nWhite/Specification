@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Проверка детерминизма всех 8 генераторов инструмента (T9–T25, A13).
+"""Проверка детерминизма генераторов инструмента (T9–T27, A13).
 
-Все 8 генераторов поддерживают `--out`: каждый запускается дважды в независимые
+Все генераторы поддерживают `--out`: каждый запускается дважды в независимые
 временные каталоги; сравнивается не байт ZIP (openpyxl записывает в
 `docProps/core.xml` время сохранения), а содержимое — имена листов, все
 ячейки (координата + значение/формула), `xl/vbaProject.bin`, XML Word,
@@ -27,6 +27,14 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+# Сырой вход finished job (ТЗ и 11 книг) — локальные данные заказчика:
+# без них пропускаются только проверки, которые его читают (kind raw/books).
+# T26 (kind raw_new) читает любой PDF под io-vba/Projects/<дата>/: папки
+# новых проектов коммитятся (репозиторий приватный), поэтому его гейт —
+# наличие любого такого PDF, а не именно finished.
+RAW_PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
+PROJECTS_DIR = ROOT / "io-vba" / "Projects"
+ANY_PROJECT_PDF = PROJECTS_DIR.is_dir() and any(PROJECTS_DIR.glob("*/*.pdf"))
 
 BOOKS = {
     "KP-1": "КП-1.xlsm",
@@ -48,6 +56,8 @@ SUFFIX = {
     "tools/write_positions.py": "io-with-positions.xlsx",
     "tools/fill_books.py": "filled",
     "tools/build_tkp_full.py": "ТКП_полный.docx",
+    "tools/export_spec_excel.py": "spec.xlsx",
+    "tools/new_job.py": "new-project.json",
 }
 DOCX_PARTS = (
     "word/document.xml",
@@ -59,7 +69,9 @@ DOCX_PARTS = (
 ISOLATED = [
     ("T13 PDF → TZ", ["tools/anonymise_tz.py"], "raw"),
     ("T22 приёмка загруженного ТЗ", ["tools/ingest_tz.py"], "raw"),
+    ("T26 новый проект из ТЗ", ["tools/new_job.py"], "raw_new"),
     ("T17 реестр сигналов", ["tools/write_signal_register.py"], "xlsx"),
+    ("T27 спецификация Excel", ["tools/export_spec_excel.py"], "xlsx"),
     ("T10 IO + расположение", ["tools/write_positions.py"], "xlsx"),
     ("T14/T20 11 книг .xlsm", ["tools/fill_books.py"], "books"),
     ("T12/T15/T21/T23 Word ТКП", ["tools/build_tkp_full.py"], "docx"),
@@ -121,7 +133,7 @@ def generate(out: Path, cmd: list[str], kind: str):
     out.mkdir(parents=True, exist_ok=True)
     target = out / SUFFIX[cmd[0]]
     run(cmd, ["--out", str(target)])
-    if kind == "raw":
+    if kind in ("raw", "raw_new"):
         return target.read_bytes()
     if kind == "xlsx":
         return xlsx_content(target)
@@ -133,9 +145,21 @@ def generate(out: Path, cmd: list[str], kind: str):
 
 
 def main() -> int:
+    skipped: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for title, cmd, kind in ISOLATED:
+            missing = (kind == "raw_new" and not ANY_PROJECT_PDF) or (
+                kind in ("raw", "books") and not RAW_PDF.exists()
+            )
+            if missing:
+                skipped.append(title)
+                print(
+                    f"skip {title}: сырые документы заказчика отсутствуют "
+                    "(io-vba/Projects, локальные входы)",
+                    flush=True,
+                )
+                continue
             a = generate(root / "a", cmd, kind)
             b = generate(root / "b", cmd, kind)
             assert a == b, f"недетерминированный выход: {title}"
@@ -151,12 +175,22 @@ def main() -> int:
             b.parent.mkdir(parents=True, exist_ok=True)
             run(cmd, ["--out", str(a)])
             run(cmd, ["--out", str(b)])
-            assert a.read_bytes() == b.read_bytes(), f"недетерминированный выход: {title}"
-            assert a.read_bytes() == path.read_bytes(), f"{path} расходится с генерацией"
-            print(f"ok   {title}: два прогона байт-в-байт, совпадает с коммитом", flush=True)
+            assert a.read_bytes() == b.read_bytes(), (
+                f"недетерминированный выход: {title}"
+            )
+            assert a.read_bytes() == path.read_bytes(), (
+                f"{path} расходится с генерацией"
+            )
+            print(
+                f"ok   {title}: два прогона байт-в-байт, совпадает с коммитом",
+                flush=True,
+            )
+    total = len(ISOLATED) + len(COMMITTED)
     print(
-        "DETERMINISM PASS: 8/8 generators (8 isolated, 2 сверены с коммитом); "
-        "sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
+        f"DETERMINISM PASS: {total - len(skipped)}/{total} generators "
+        f"({len(ISOLATED) - len(skipped)} isolated, 2 сверены с коммитом"
+        + (f"; пропущено без сырого входа: {', '.join(skipped)}" if skipped else "")
+        + "); sheets/cells/formulas/vbaProject.bin/word XML/JSON/TXT identical "
         "(только docProps/core.xml modified зависит от времени)"
     )
     return 0

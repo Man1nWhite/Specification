@@ -51,9 +51,13 @@ test('provenance раскладки IO сохраняется вместе со 
       reserve: wrapped(0.1, 'D19'),
       ctrlPair: wrapped('Yes', 'D12'),
       p410: wrapped(2, 'D26'),
-      rows: [{
-        row: wrapped(27, 'C27'), name: wrapped('PS.4/24', 'C27'), qty: wrapped(2, 'D27'),
-      }],
+      rows: [
+        {
+          row: wrapped(27, 'C27'),
+          name: wrapped('PS.4/24', 'C27'),
+          qty: wrapped(2, 'D27'),
+        },
+      ],
     },
   });
   assert.equal(state.io.railLen, 1500);
@@ -138,7 +142,10 @@ test('перечислимые поля принимают только изве
   }
   // Известные значения сохраняются, включая «Без связи».
   const ok = core.normalizeState({
-    opItems: [{ type: 'Принтер', link: 'Оптика' }, { type: 'Панель управления', link: 'KVM' }],
+    opItems: [
+      { type: 'Принтер', link: 'Оптика' },
+      { type: 'Панель управления', link: 'KVM' },
+    ],
     autoCabs: [{ uplink: core.UPLINK_NONE }, { uplink: 'Оптика' }],
   });
   assert.equal(ok.opItems[0].type, 'Принтер');
@@ -152,13 +159,21 @@ test('перечислимые поля принимают только изве
 test('ключи __proto__ из файла не меняют прототипы внутреннего состояния', () => {
   const state = core.normalizeState(JSON.parse('{"project":{"__proto__":{"title":"polluted"}}}'));
   assert.equal(state.project.title, core.PROJECT_DEFAULTS.title);
-  const merged = core.normalizeState(JSON.parse('{"format":"merged-asutp-project","__proto__":{"meta":{"fileName":"evil"}},"scheme":{"format":"structural-scheme","version":2,"project":{}}}'));
+  const merged = core.normalizeState(
+    JSON.parse(
+      '{"format":"merged-asutp-project","__proto__":{"meta":{"fileName":"evil"}},"scheme":{"format":"structural-scheme","version":2,"project":{}}}',
+    ),
+  );
   assert.equal(Object.getPrototypeOf(merged.sections), null);
   assert.equal(merged.sections.meta, undefined);
 });
 
 test('provenance из файла не наследует прототип и сохраняет собственные поля', () => {
-  const state = core.normalizeState(JSON.parse('{"format":"merged-asutp-project","version":1,"scheme":{"format":"structural-scheme","version":2,"project":{"title":{"value":"x","status":"stated","source":{"document":"d","locator":"l"}}},"__proto__":{"value":1,"status":"stated","source":{"document":"d","locator":"l"}}}}'));
+  const state = core.normalizeState(
+    JSON.parse(
+      '{"format":"merged-asutp-project","version":1,"scheme":{"format":"structural-scheme","version":2,"project":{"title":{"value":"x","status":"stated","source":{"document":"d","locator":"l"}}},"__proto__":{"value":1,"status":"stated","source":{"document":"d","locator":"l"}}}}',
+    ),
+  );
   assert.equal(Object.getPrototypeOf(state.provenance), null);
   assert.equal(state.project.title, 'x');
   assert.equal(state.provenance['project.title'].status, 'stated');
@@ -186,7 +201,15 @@ test('serializeState зажимает blocksPerRow «грязного» сост
   // Файл и автосохранение не должны получать недопустимое значение, даже если
   // поле ввода было отредактировано в мусор (зажим на onBlur — в интерфейсе).
   const state = core.createDefaultState();
-  for (const [raw, expected] of [['999', '12'], ['0', '1'], ['', 1], ['abc', 1], [-3, 1], [4, 4], ['7', '7']]) {
+  for (const [raw, expected] of [
+    ['999', '12'],
+    ['0', '1'],
+    ['', 1],
+    ['abc', 1],
+    [-3, 1],
+    [4, 4],
+    ['7', '7'],
+  ]) {
     state.project.blocksPerRow = raw;
     const out = JSON.parse(core.serializeState(state));
     assert.equal(out.project.blocksPerRow, expected, `blocksPerRow ${JSON.stringify(raw)}`);
@@ -198,10 +221,12 @@ test('serializeState зажимает blocksPerRow «грязного» сост
 });
 
 test('сводка суммирует количества числами, не склеивая пустые значения', () => {
-  const state = core.normalizeState({ autoCabs: [
-    { id: 'a', diN: '', doN: 2, aiN: '3', aoN: '' },
-    { id: 'b', diN: 4, doN: '', aiN: 5, aoN: 6 },
-  ] });
+  const state = core.normalizeState({
+    autoCabs: [
+      { id: 'a', diN: '', doN: 2, aiN: '3', aoN: '' },
+      { id: 'b', diN: 4, doN: '', aiN: 5, aoN: 6 },
+    ],
+  });
   assert.equal(state.autoCabs[0].diN, '', 'пустое значение остаётся пустым после загрузки');
   const summary = core.mergedSummary(state);
   assert.deepEqual(

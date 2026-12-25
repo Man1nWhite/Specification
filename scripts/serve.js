@@ -7,8 +7,33 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
+// Страница автономна (тесты запрещают внешние ресурсы), поэтому политика
+// разрешает только своё: скрипты и стили инлайном (один файл сборки),
+// картинки data:/blob: для экспорта PNG. connect-src 'none' — запросов нет.
+// frame-ancestors/X-Frame-Options закрывают встраивание, base-uri/form-action —
+// подмену базы и отправку форм. Заголовки ставятся на все ответы, включая 4xx.
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; '),
 };
 
 // По умолчанию отдаём только файлы, которые нужны самой странице: индекс,
@@ -25,15 +50,18 @@ const isRuntimePath = (rel) => {
 function resolveFile(reqUrl, root = ROOT) {
   root = path.resolve(root);
   let urlPath;
-  try { urlPath = decodeURIComponent(new URL(reqUrl, 'http://x').pathname); }
-  catch (_) { return { status: 400 }; }
+  try {
+    urlPath = decodeURIComponent(new URL(reqUrl, 'http://x').pathname);
+  } catch (_) {
+    return { status: 400 };
+  }
   if (urlPath.includes('\0')) return { status: 400 };
   const file = path.normalize(path.join(root, urlPath === '/' ? 'index.html' : urlPath));
   // Проверка через path.relative, а не startsWith(root + path.sep): при корне '/'
   // тот всегда дал бы 403. Так же, как и проверка настоящего пути ниже.
   const rel = path.relative(root, file);
   if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return { status: 403 };
-  if (rel.split(path.sep).some(p => p.startsWith('.') || p === 'node_modules')) return { status: 403 };
+  if (rel.split(path.sep).some((p) => p.startsWith('.') || p === 'node_modules')) return { status: 403 };
   if (!isRuntimePath(rel)) return { status: 403 };
   return { status: 200, file };
 }
@@ -43,13 +71,13 @@ function createServer(root = ROOT) {
     // Сервер только читает файлы: остальным методам — явный 405 со списком
     // разрешённых. HEAD получает заголовки без тела, как требует HTTP.
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' });
+      res.writeHead(405, { Allow: 'GET, HEAD', ...SECURITY_HEADERS });
       res.end('Method not allowed');
       return;
     }
     const head = req.method === 'HEAD';
     const respond = (status, headers, body) => {
-      res.writeHead(status, headers);
+      res.writeHead(status, { ...SECURITY_HEADERS, ...headers });
       res.end(head ? undefined : body);
     };
     const { status, file } = resolveFile(req.url, root);
@@ -60,22 +88,41 @@ function createServer(root = ROOT) {
     // Символическая ссылка внутри корня не должна вести наружу или в скрытый
     // каталог: проверяем и настоящий путь, а не только текст адреса.
     fs.realpath(root, (rootError, realRoot) => {
-      if (rootError) { respond(404, undefined, 'Not found'); return; }
+      if (rootError) {
+        respond(404, undefined, 'Not found');
+        return;
+      }
       fs.realpath(file, (pathError, realFile) => {
-        if (pathError) { respond(404, undefined, 'Not found'); return; }
+        if (pathError) {
+          respond(404, undefined, 'Not found');
+          return;
+        }
         const relative = path.relative(realRoot, realFile);
-        if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) ||
-            relative.split(path.sep).some(p => p.startsWith('.') || p === 'node_modules') ||
-            !isRuntimePath(relative)) {
-          respond(403, undefined, 'Forbidden'); return;
+        if (
+          !relative ||
+          relative === '..' ||
+          relative.startsWith('..' + path.sep) ||
+          path.isAbsolute(relative) ||
+          relative.split(path.sep).some((p) => p.startsWith('.') || p === 'node_modules') ||
+          !isRuntimePath(relative)
+        ) {
+          respond(403, undefined, 'Forbidden');
+          return;
         }
         fs.readFile(realFile, (err, data) => {
-          if (err) { respond(404, undefined, 'Not found'); return; }
-          respond(200, {
-            'Content-Type': TYPES[path.extname(realFile)] || 'application/octet-stream',
-            'Content-Length': data.length,
-            'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
-          }, data);
+          if (err) {
+            respond(404, undefined, 'Not found');
+            return;
+          }
+          respond(
+            200,
+            {
+              'Content-Type': TYPES[path.extname(realFile)] || 'application/octet-stream',
+              'Content-Length': data.length,
+              'Cache-Control': 'no-cache',
+            },
+            data,
+          );
         });
       });
     });

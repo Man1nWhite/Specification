@@ -34,24 +34,41 @@
   const PLAN_ITEM_LIMIT = 10000;
   const PLAN_CABINET_LIMIT = 1000;
 
-  const TYP_NONE = 0, TYP_DI = 1, TYP_DO = 2, TYP_DIO32 = 32, TYP_DIO64 = 64;
-  const FAM_TC = 1, FAM_AI = 2, FAM_DIO = 3;
+  const TYP_NONE = 0,
+    TYP_DI = 1,
+    TYP_DO = 2,
+    TYP_DIO32 = 32,
+    TYP_DIO64 = 64;
+  const FAM_TC = 1,
+    FAM_AI = 2,
+    FAM_DIO = 3;
 
   const DEF_ROWS = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 47, 49, 50, 51, 52, 53, 54, 55];
   const DEF_LENS_FALLBACK = [35, 164, 164, 157, 157, 157, 157, 110, 110, 100, 100, 23, 13, 23, 23, 13, 13, 13, 23];
-  const FAM_TC_MOD = [28, 29], FAM_TC_BAR = [49, 50];
-  const FAM_AI_MOD = [30, 31, 32], FAM_AI_BAR = [51, 52];
-  const FAM_DIO_REL = [34, 35, 36, 37], FAM_DIO_BAR = [53, 54, 55];
-  const ROWS_KDI = [34, 35], ROWS_KDO = [36, 37], ROWS_DIO = [33], ROWS_MUX = [47];
+  const FAM_TC_MOD = [28, 29],
+    FAM_TC_BAR = [49, 50];
+  const FAM_AI_MOD = [30, 31, 32],
+    FAM_AI_BAR = [51, 52];
+  const FAM_DIO_REL = [34, 35, 36, 37],
+    FAM_DIO_BAR = [53, 54, 55];
+  const ROWS_KDI = [34, 35],
+    ROWS_KDO = [36, 37],
+    ROWS_DIO = [33],
+    ROWS_MUX = [47];
 
   // Ширины из Service!H и каналы из Service!F реального finished job
   // (анонимизированный артикульный справочник; ключ — short name из 1!C).
   // Встроенный запас — для расчёта без загруженного файла проекта; при
   // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
   const SERVICE_WIDTH = {
-    'PS.4/24': 45, 'AIO.1.16/0.CLU2': 165, 'AIO.1.16/2.CLU2': 165,
-    'AIO.1.00/2.CLU2': 165, 'DIO.64.CLD': 165, 'KDI.8DC24': 120,
-    'KDO.8SR': 110, 'TREI S240HC-0': 112,
+    'PS.4/24': 45,
+    'AIO.1.16/0.CLU2': 165,
+    'AIO.1.16/2.CLU2': 165,
+    'AIO.1.00/2.CLU2': 165,
+    'DIO.64.CLD': 165,
+    'KDI.8DC24': 120,
+    'KDO.8SR': 110,
+    'TREI S240HC-0': 112,
   };
   const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
 
@@ -107,7 +124,7 @@
   const inList = (r, list) => list.includes(r);
   // Все словари, ключи которых могут прийти из файла проекта, читаются только
   // как собственные свойства: «constructor»/«toString» не должны стать функциями.
-  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+  const own = (obj, key) => (Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined);
   function readQuantity(value, label) {
     if (value == null || value === '') return 0;
     const n = Number(value);
@@ -116,16 +133,20 @@
     }
     return n;
   }
-  const paramNumber = (value, fallback) => value == null || value === '' ? fallback : Number(value);
+  const paramNumber = (value, fallback) => (value == null || value === '' ? fallback : Number(value));
   const cleanName = (s, row) => {
     const p = String(s || '').indexOf('АРКС400.');
     const res = (p >= 0 ? String(s).slice(p + 'АРКС400.'.length) : String(s || '')).trim();
     return res || `Mod${row}`;
   };
   const familyOf = (r) =>
-    inList(r, FAM_TC_MOD) || inList(r, FAM_TC_BAR) ? FAM_TC :
-    inList(r, FAM_AI_MOD) || inList(r, FAM_AI_BAR) ? FAM_AI :
-    inList(r, FAM_DIO_REL) || inList(r, FAM_DIO_BAR) ? FAM_DIO : 0;
+    inList(r, FAM_TC_MOD) || inList(r, FAM_TC_BAR)
+      ? FAM_TC
+      : inList(r, FAM_AI_MOD) || inList(r, FAM_AI_BAR)
+        ? FAM_AI
+        : inList(r, FAM_DIO_REL) || inList(r, FAM_DIO_BAR)
+          ? FAM_DIO
+          : 0;
   const isBarrier = (r) => inList(r, FAM_TC_BAR) || inList(r, FAM_AI_BAR) || inList(r, FAM_DIO_BAR);
   const typeOf = (r, nm) => {
     if (inList(r, ROWS_KDI)) return TYP_DI;
@@ -133,7 +154,10 @@
     if (inList(r, ROWS_DIO)) return String(nm).includes('32') ? TYP_DIO32 : TYP_DIO64;
     return TYP_NONE;
   };
-  const bundleType = (eng, b) => { const m = eng.mods[b.head - 1]; return typeOf(m.row, m.name); };
+  const bundleType = (eng, b) => {
+    const m = eng.mods[b.head - 1];
+    return typeOf(m.row, m.name);
+  };
 
   function buildModules(io, bom, cat) {
     if (!io || typeof io !== 'object') throw new Error('placement: ioEntry должен быть объектом');
@@ -152,9 +176,7 @@
       const via = cat && own(cat, name);
       const len = (via && via.width) || own(SERVICE_WIDTH, name) || DEF_LENS_FALLBACK[t];
       const typ = typeOf(row, name);
-      const ch = typ === TYP_DI || typ === TYP_DO
-        ? ((via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT)
-        : 0;
+      const ch = typ === TYP_DI || typ === TYP_DO ? (via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT : 0;
       if (!Number.isFinite(len) || len <= 0) {
         throw new Error(`placement: некорректная ширина модуля ${name}`);
       }
@@ -163,9 +185,21 @@
       }
       for (let k = 0; k < qty; k++) {
         mods.push({
-          idx: mods.length + 1, name, row, len, ch,
-          grpType: typ, fam: familyOf(row), isBar: isBarrier(row), isMux: inList(row, ROWS_MUX),
-          mSep: false, mBundle: 0, mAnalogOwner: 0, mPlaced: false, mRail: 0, mPos: 0,
+          idx: mods.length + 1,
+          name,
+          row,
+          len,
+          ch,
+          grpType: typ,
+          fam: familyOf(row),
+          isBar: isBarrier(row),
+          isMux: inList(row, ROWS_MUX),
+          mSep: false,
+          mBundle: 0,
+          mAnalogOwner: 0,
+          mPlaced: false,
+          mRail: 0,
+          mPos: 0,
         });
       }
     });
@@ -174,7 +208,10 @@
 
   function planSearch(level, nBlk, order, blkLen, railIds, freeCap, plan, state, hit) {
     if (hit.value) return false;
-    if (++state.nodes > PLAN_NODE_LIMIT) { hit.value = true; return false; }
+    if (++state.nodes > PLAN_NODE_LIMIT) {
+      hit.value = true;
+      return false;
+    }
     if (level > nBlk) return true;
     const blk = order[level - 1];
     let start = 0;
@@ -188,7 +225,7 @@
     const seenFree = [];
     for (let i = start; i < railIds.length; i++) {
       if (freeCap[i] + EPS < blkLen[blk]) continue;
-      if (seenFree.some(f => Math.abs(freeCap[i] - f) <= EPS)) continue;
+      if (seenFree.some((f) => Math.abs(freeCap[i] - f) <= EPS)) continue;
       seenFree.push(freeCap[i]);
       freeCap[i] -= blkLen[blk];
       plan[blk] = railIds[i];
@@ -210,8 +247,10 @@
       blkLen[blocks[j]] += eng.mods[items[j] - 1].len;
       totalLen += eng.mods[items[j] - 1].len;
     }
-    const railIds = [], freeCap = [];
-    let totalFree = 0, maxFree = 0;
+    const railIds = [],
+      freeCap = [];
+    let totalFree = 0,
+      maxFree = 0;
     for (let i = 1; i <= eng.railCount; i++) {
       if (eng.rCab[i] === cabId && eng.rKind[i] === kind) {
         let fc = eng.rCap[i] - eng.rUsed[i];
@@ -225,29 +264,39 @@
     if (railIds.length === 0 || totalLen > totalFree + EPS) return { ok: false, plan, hit: false };
 
     // Приоритет: вся группа на одной рейке, наименьший остаток.
-    let best = -1, bestWaste = 1e30;
+    let best = -1,
+      bestWaste = 1e30;
     for (let i = 0; i < railIds.length; i++) {
       const waste = freeCap[i] - totalLen;
-      if (waste >= -EPS && waste < bestWaste) { best = i; bestWaste = waste; }
+      if (waste >= -EPS && waste < bestWaste) {
+        best = i;
+        bestWaste = waste;
+      }
     }
     if (best >= 0) {
       for (let blk = 1; blk <= nBlk; blk++) plan[blk] = railIds[best];
       return { ok: true, plan, hit: false };
     }
-    if (blkLen.slice(1).some(bl => bl > maxFree + EPS)) return { ok: false, plan, hit: false };
+    if (blkLen.slice(1).some((bl) => bl > maxFree + EPS)) return { ok: false, plan, hit: false };
 
     // Best-fit decreasing (устойчивая сортировка по убыванию длины блока).
-    const order = Array.from({ length: nBlk }, (_, i) => i + 1)
-      .sort((a, b) => blkLen[b] - blkLen[a]);
+    const order = Array.from({ length: nBlk }, (_, i) => i + 1).sort((a, b) => blkLen[b] - blkLen[a]);
     const greedyFree = freeCap.slice();
     let greedyOK = true;
     for (const blk of order) {
-      let gBest = -1, gWaste = 1e30;
+      let gBest = -1,
+        gWaste = 1e30;
       for (let i = 0; i < railIds.length; i++) {
         const waste = greedyFree[i] - blkLen[blk];
-        if (waste >= -EPS && waste < gWaste) { gBest = i; gWaste = waste; }
+        if (waste >= -EPS && waste < gWaste) {
+          gBest = i;
+          gWaste = waste;
+        }
       }
-      if (gBest < 0) { greedyOK = false; break; }
+      if (gBest < 0) {
+        greedyOK = false;
+        break;
+      }
       plan[blk] = railIds[gBest];
       greedyFree[gBest] -= blkLen[blk];
     }
@@ -319,7 +368,10 @@
           }
           if (partN >= n) break;
           const r = tryPlanBlocks(eng, cabId, kind, items, part, n, partN, state);
-          if (r.ok) { commitPlan(eng, items, part, n, r.plan); return { ok: true, hit: r.hit }; }
+          if (r.ok) {
+            commitPlan(eng, items, part, n, r.plan);
+            return { ok: true, hit: r.hit };
+          }
           if (r.hit) return { ok: false, hit: true };
         }
       }
@@ -332,7 +384,10 @@
     const items = [null, ...items0];
     const blocks = [null, ...blocks0];
     const r = tryPlanBlocks(eng, cabId, kind, items, blocks, n, nBlk, state);
-    if (r.ok) { commitPlan(eng, items, blocks, n, r.plan); return { ok: true, hit: r.hit }; }
+    if (r.ok) {
+      commitPlan(eng, items, blocks, n, r.plan);
+      return { ok: true, hit: r.hit };
+    }
     let hit = r.hit;
     if (nBlk < n) {
       const split = tryPlacePartialSplit(eng, cabId, kind, items, blocks, n, nBlk, state);
@@ -340,7 +395,10 @@
       if (split.hit) hit = true;
       const single = [null, ...Array.from({ length: n }, (_, i) => i + 1)];
       const r2 = tryPlanBlocks(eng, cabId, kind, items, single, n, n, state);
-      if (r2.ok) { commitPlan(eng, items, single, n, r2.plan); return { ok: true, hit: r2.hit }; }
+      if (r2.ok) {
+        commitPlan(eng, items, single, n, r2.plan);
+        return { ok: true, hit: r2.hit };
+      }
       if (r2.hit) hit = true;
     }
     return { ok: false, hit };
@@ -363,11 +421,15 @@
     if (b.placed || b.dioOwner !== 0) return false;
     const items = collectBundle(eng, bid);
     const totalLen = items.reduce((a, i) => a + eng.mods[i - 1].len, 0);
-    let bestRail = 0, bestFree = -1;
+    let bestRail = 0,
+      bestFree = -1;
     for (let i = 1; i <= eng.railCount; i++) {
       if (eng.rCab[i] !== cabId || eng.rKind[i] !== b.kind) continue;
       const curFree = Math.max(0, eng.rCap[i] - eng.rUsed[i]);
-      if (curFree + EPS >= totalLen && curFree > bestFree) { bestRail = i; bestFree = curFree; }
+      if (curFree + EPS >= totalLen && curFree > bestFree) {
+        bestRail = i;
+        bestFree = curFree;
+      }
     }
     if (!bestRail) return false;
     for (const item of items) placeModule(eng, item, bestRail);
@@ -383,7 +445,11 @@
     const items = collectBundle(eng, bid);
     const blocks = items.map(() => 1);
     const res = tryPlaceGroupInCab(eng, cabId, b.kind, items, blocks, items.length, 1, state);
-    if (res.ok) { b.placed = true; b.cab = cabId; return true; }
+    if (res.ok) {
+      b.placed = true;
+      b.cab = cabId;
+      return true;
+    }
     return false;
   }
 
@@ -435,7 +501,10 @@
     if (m.mPlaced) return;
     const kind = m.mSep ? 'S' : 'M';
     let ri = findRail(eng, kind, m.len);
-    if (!ri) { addCabinet(eng, kind); ri = findRail(eng, kind, m.len); }
+    if (!ri) {
+      addCabinet(eng, kind);
+      ri = findRail(eng, kind, m.len);
+    }
     if (!ri) throw ioError(15, `Не найдено место для ${m.name} даже в новом шкафу`);
     placeModule(eng, idx, ri);
   }
@@ -479,10 +548,25 @@
       throw new Error(`placement: превышен предел ${PLAN_CABINET_LIMIT} шкафов для P410`);
     }
     const eng = {
-      gRailsTotal, gRailLen, gFreeFrac, gTwoSided, gCtrlPerBlock, gCtrlRemain: ctrlCount,
-      mods: buildModules(ioEntry, bomEntry, catalog), bundles: [], bundleCount: 0,
-      railCount: 0, cabCount: 0, cabCtrl: [],
-      rCab: [], rKind: [], rSide: [], rSideIdx: [], rCap: [], rUsed: [], rPhys: [],
+      gRailsTotal,
+      gRailLen,
+      gFreeFrac,
+      gTwoSided,
+      gCtrlPerBlock,
+      gCtrlRemain: ctrlCount,
+      mods: buildModules(ioEntry, bomEntry, catalog),
+      bundles: [],
+      bundleCount: 0,
+      railCount: 0,
+      cabCount: 0,
+      cabCtrl: [],
+      rCab: [],
+      rKind: [],
+      rSide: [],
+      rSideIdx: [],
+      rCap: [],
+      rUsed: [],
+      rPhys: [],
       state: { nodes: 0 },
     };
     const mods = eng.mods;
@@ -505,7 +589,10 @@
     // ЭТАП 1.1: реле, подключаемые к P410 (4 KDI + 4 KDO на шкаф).
     for (let c = 1; c <= eng.cabCount; c++) {
       if (eng.cabCtrl[c] <= 0) continue;
-      for (const [typ, want] of [[TYP_DI, DI_PER_CTRL], [TYP_DO, DO_PER_CTRL]]) {
+      for (const [typ, want] of [
+        [TYP_DI, DI_PER_CTRL],
+        [TYP_DO, DO_PER_CTRL],
+      ]) {
         let got = 0;
         for (let b = 1; b <= eng.bundleCount && got < want; b++) {
           const bd = bundles[b];
@@ -520,14 +607,18 @@
     }
 
     // ЭТАП 2: свободные реле назначаются модулям DIO.
-    const freeForDio = (typ) => bundles.slice(1).filter(b =>
-      !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ).length;
-    const dioIdxList = mods.map((m, i) => m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0).filter(Boolean);
+    const freeForDio = (typ) =>
+      bundles.slice(1).filter((b) => !b.placed && b.dioOwner === 0 && b.ctrlCab === 0 && b.kind === 'M' && bundleType(eng, b) === typ)
+        .length;
+    const dioIdxList = mods.map((m, i) => (m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64 ? i + 1 : 0)).filter(Boolean);
     for (const modIdx of dioIdxList) {
       const limit = mods[modIdx - 1].grpType === TYP_DIO64 ? RELAYS_PER_DIO64 : RELAYS_PER_DIO32;
       let takeDI = Math.min(freeForDio(TYP_DI), limit);
       let takeDO = Math.min(freeForDio(TYP_DO), limit - takeDI);
-      for (const [typ, qty] of [[TYP_DI, takeDI], [TYP_DO, takeDO]]) {
+      for (const [typ, qty] of [
+        [TYP_DI, takeDI],
+        [TYP_DO, takeDO],
+      ]) {
         let assigned = 0;
         for (let b = 1; b <= eng.bundleCount && assigned < qty; b++) {
           const bd = bundles[b];
@@ -542,14 +633,16 @@
     // Размещение групп DIO (модуль + до 8 его реле).
     for (const modIdx of dioIdxList) {
       const items = [modIdx];
-      for (let b = 1; b <= eng.bundleCount; b++) if (bundles[b].dioOwner === modIdx) {
-        items.push(...collectBundle(eng, b));
-      }
+      for (let b = 1; b <= eng.bundleCount; b++)
+        if (bundles[b].dioOwner === modIdx) {
+          items.push(...collectBundle(eng, b));
+        }
       placeGroupInExistingOrNewCab(eng, 'M', items, eng.state);
-      for (let b = 1; b <= eng.bundleCount; b++) if (bundles[b].dioOwner === modIdx) {
-        bundles[b].placed = true;
-        bundles[b].cab = eng.rCab[mods[modIdx - 1].mRail];
-      }
+      for (let b = 1; b <= eng.bundleCount; b++)
+        if (bundles[b].dioOwner === modIdx) {
+          bundles[b].placed = true;
+          bundles[b].cab = eng.rCab[mods[modIdx - 1].mRail];
+        }
     }
 
     // ЭТАП 2.2: привязка мультиплексоров (строка 47) к модулям AIO.1/AIO.3.
@@ -561,13 +654,13 @@
         ownerMods.push({ idx: i + 1, cnt: 0, len: 0 });
       }
     }
-    const muxItems = mods.map((m, i) => m.isMux && !m.mPlaced && !m.mSep && !m.mAnalogOwner ? i + 1 : 0).filter(Boolean);
+    const muxItems = mods.map((m, i) => (m.isMux && !m.mPlaced && !m.mSep && !m.mAnalogOwner ? i + 1 : 0)).filter(Boolean);
     for (const mi of muxItems) {
       let best = 0;
       for (let k = 1; k < ownerMods.length; k++) {
-        const a = ownerMods[k], b = ownerMods[best];
-        if (a.cnt < b.cnt || (a.cnt === b.cnt && (a.len < b.len - EPS ||
-            (Math.abs(a.len - b.len) <= EPS && a.idx < b.idx)))) best = k;
+        const a = ownerMods[k],
+          b = ownerMods[best];
+        if (a.cnt < b.cnt || (a.cnt === b.cnt && (a.len < b.len - EPS || (Math.abs(a.len - b.len) <= EPS && a.idx < b.idx)))) best = k;
       }
       if (ownerMods.length === 0) throw ioError(85, 'Нет модулей AIO.1/AIO.3 для мультиплексора');
       mods[mi - 1].mAnalogOwner = ownerMods[best].idx;
@@ -583,8 +676,8 @@
       for (let k = 0; k < mods.length; k++) if (mods[k].mAnalogOwner === i + 1 && !mods[k].mPlaced) items.push(k + 1);
       if (items.length > 1) {
         const head = items[0];
-        const muxes = items.slice(1).filter(x => mods[x - 1].isMux);
-        const bars = items.slice(1).filter(x => mods[x - 1].isBar);
+        const muxes = items.slice(1).filter((x) => mods[x - 1].isMux);
+        const bars = items.slice(1).filter((x) => mods[x - 1].isBar);
         placeGroupInExistingOrNewCab(eng, 'M', [head, ...muxes, ...bars], eng.state);
       }
     }
@@ -600,24 +693,41 @@
     // Неразмещённые модули (например, связки реле без шкафов P410) раньше
     // молча превращались в cabinet: undefined в отчёте. Падаем явно:
     // остаток неразмещённых реле — ошибка исходных данных 28.
-    const unplaced = mods.filter(m => !m.mPlaced);
+    const unplaced = mods.filter((m) => !m.mPlaced);
     if (unplaced.length) {
-      const hasRelay = unplaced.some(m => m.grpType === TYP_DI || m.grpType === TYP_DO);
-      throw ioError(hasRelay ? 28 : 47,
-        `Не размещено модулей: ${unplaced.slice(0, 5).map(m => `#${m.idx} ${m.name}`).join(', ')}`);
+      const hasRelay = unplaced.some((m) => m.grpType === TYP_DI || m.grpType === TYP_DO);
+      throw ioError(
+        hasRelay ? 28 : 47,
+        `Не размещено модулей: ${unplaced
+          .slice(0, 5)
+          .map((m) => `#${m.idx} ${m.name}`)
+          .join(', ')}`,
+      );
     }
 
     // Сборка отчёта в формате ВыгрузитьРаскладку.
-    const itemsOut = mods.map(m => ({
-      idx: m.idx, item: m.name, source_row: m.row, cabinet: eng.rCab[m.mRail],
-      rail: m.mRail, side: eng.rSide[m.mRail], side_index: eng.rSideIdx[m.mRail],
-      position_mm: m.mPos, width_mm: m.len, channels: m.ch,
+    const itemsOut = mods.map((m) => ({
+      idx: m.idx,
+      item: m.name,
+      source_row: m.row,
+      cabinet: eng.rCab[m.mRail],
+      rail: m.mRail,
+      side: eng.rSide[m.mRail],
+      side_index: eng.rSideIdx[m.mRail],
+      position_mm: m.mPos,
+      width_mm: m.len,
+      channels: m.ch,
     }));
     const railsOut = [];
     for (let i = 1; i <= eng.railCount; i++) {
       railsOut.push({
-        rail: i, cabinet: eng.rCab[i], kind: eng.rKind[i], side: eng.rSide[i],
-        side_index: eng.rSideIdx[i], used_mm: eng.rUsed[i], capacity_mm: eng.rCap[i],
+        rail: i,
+        cabinet: eng.rCab[i],
+        kind: eng.rKind[i],
+        side: eng.rSide[i],
+        side_index: eng.rSideIdx[i],
+        used_mm: eng.rUsed[i],
+        capacity_mm: eng.rCap[i],
         physical_mm: eng.rPhys[i],
       });
     }
@@ -641,9 +751,16 @@
   }
 
   const api = {
-    placeControllerPair, buildModules, catalogMap, ioError,
-    SERVICE_WIDTH, SERVICE_CHANNELS, DEF_ROWS, IO_ERRORS,
-    PLAN_ITEM_LIMIT, PLAN_CABINET_LIMIT,
+    placeControllerPair,
+    buildModules,
+    catalogMap,
+    ioError,
+    SERVICE_WIDTH,
+    SERVICE_CHANNELS,
+    DEF_ROWS,
+    IO_ERRORS,
+    PLAN_ITEM_LIMIT,
+    PLAN_CABINET_LIMIT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.placement = api;
