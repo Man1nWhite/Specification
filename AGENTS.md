@@ -19,11 +19,11 @@
 | `src/placement.js` | Движок раскладки DIN-реек IO (бывший конфигуратор VBA, `Module1.bas`): считает шкафы/рейки/позиции, ошибки несут `.code` (таблица «Ошибки» в git-истории `io-vba/README.md`). Входит в страницу — вкладка «Раскладка IO»; золотая сверка — `tests/placement-match.test.js`. |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-match.test.js` / `placement-fixture.test.js` — движок против сохранённого вывода макроса item-by-item и сам фикстур; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `schema-roundtrip.test.js` — валидность сериализованного файла по JSON Schema и round-trip изменённого merged-проекта; `verify-roadmap-schema.test.js` — `additionalProperties` в `verify_roadmap.py`; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени); `questionnaire.test.js` — опросные листы: правила резерва и NAMUR, авто-разбиение шкафов, оба листа Excel, таблицы Word, вкладки «Раскладка IO» и «Сводка проекта» на `tests/fixtures/questionnaire-sample.{json,csv,pdf}`. |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check` сверяет с выводом макроса item-by-item). |
 | `tkp/` | Генератор ТКП из `Gen_Tkp.xlsm`: `generate_tkp.py`, `tools/` (синхронизация ресурсов), тесты `tkp/tests/` с `PYTHONPATH=tkp` (Python 3.10+). Свои `README.md`, `requirements*.txt`, `ruff.toml`. |
 | `io-vba/` | Python-оракул укладчика `io-vba/tools/plan-spec.py`; сырые документы finished job (`Projects/2026-11-23/` — ТЗ и 11 книг, локаторы provenance) — **локальный вход в `.gitignore`** (только эта датированная папка): не перемещать; на CI чтение сырого входа (`anonymise`/`ingest`/`new_job`/`fill_books`/`check_determinism`) пропускается. Новые датированные папки проектов коммитятся (репозиторий приватный) — их ТЗ читает `tools/new_job.py` (T26). VBA-конфигуратор удалён — раскладку считает `src/placement.js`. Свой `README.md`. |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T29): `new_job.py` (T26, скелет проекта нового объекта из ТЗ + раздел `io_inputs` с матрицей листа «1» из Табл. А.2), `build_bom.py` (T28, количества строк 23–56 по 19 формулам листа «1» и запись `specification`), `place-project.js` в `scripts/` (T29, раскладка), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word (T9–T29): `new_job.py` (T26, скелет проекта нового объекта из ТЗ **или опросного листа** — `--from-json`, `--from-csv`, `--pdf` с текстовым слоем, `--format {auto,tz,questionnaire}`, правила `--reserve`/`--reserve-mode`/`--namur-rule`/`--namur-barrier`/`--controller-redundancy`, `--build-all` — весь конвейер одной командой; раздел `io_inputs` с матрицей листа «1» по столбцам G–AJ), `build_bom.py` (T28, количества строк 23–56 по 19 формулам листа «1», резерв `ceil` с минимумом `+1`, NAMUR 1+1, артикулы `ЛПА-340-100`/`ЛПА-142-101` и запись `specification`), `place-project.js` в `scripts/` (T29, раскладка), `export_spec_excel.py` (T27, спецификация в Excel по колонкам Gen_TKP без цен; `--with-summary` добавляет листы «Сводная спецификация» и «Сигналы и шкафы» — для опросных листов включены всегда), `build_tkp_full.py` (Word ТКП с таблицами IO, параметрами проектирования и цифровыми интерфейсами) и `verify_all.py` (все проверки одной командой, тот же интерпретатор — `sys.executable`). |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта; `project/` и `roadmap/` содержат дубликаты (`project.schema.json`, `anonymised-project.json`) — `tests/repo.test.js` и `roadmap/tools/verify_roadmap.py` сверяют их байт-в-байт. |
 
 ## Команды
@@ -46,6 +46,8 @@ npm start           # сервер на http://localhost:8000/; адрес — H
 pip install -r tkp/requirements-dev.txt -r tools/requirements.txt
 python3 tools/verify_all.py            # все проверки T1–T29 одной командой (13/17 без сырого входа, 17/17 с ним)
 python3 tools/new_job.py  # скелет нового проекта из ТЗ (T26); --pdf необязателен: finished, иначе новейший PDF в Projects/<дата>/
+python3 tools/new_job.py --from-json tests/fixtures/questionnaire-sample.json --out /tmp/q.json --build-all
+                    # опросный лист: BOM → раскладка → Excel → Word одной командой (--from-csv / --pdf тоже)
 python3 tools/build_bom.py               # строки 23–56 → specification проекта (T28)
 node scripts/place-project.js            # раскладка по шкафам и рейкам (T29)
 python3 tools/export_spec_excel.py       # спецификация проекта в Excel без цен (T27)
@@ -163,6 +165,25 @@ python3 roadmap/tools/verify_roadmap.py
   `PLAN_CABINET_LIMIT`, чтобы повреждённый BOM не зависил браузер. Строки ввода (`IO_ROWS`)
   обязаны совпадать с `DEF_ROWS` движка — это держит `tests/io-ui.test.js`. VBA-конфигуратор
   удалён: не воссоздавайте `Module1.bas` и зеркала `*-spec.py` (кроме `plan-spec.py`).
+- **Опросный лист идёт тем же путём, что ТЗ.** Вход — `--from-json` (участки с типами сигналов),
+  `--from-csv` (та же матрица строкой на участок) или `--pdf` с текстовым слоем
+  (`parse_questionnaire_pdf`); `--format {auto,tz,questionnaire}` переключает разбор вручную.
+  Правила расчёта — часть контракта, менять их можно только вместе с тестами:
+  резерв `apply_reserve` — `ceil` и минимум `+1` при `N > 0`; NAMUR `1bar_2di` — 1 датчик =
+  2 входа DI (`KDI.8DC24`: сигнал + контроль линии) **и** 1 барьер (`--namur-barrier`,
+  `ЛПА-340-100` либо `ЛПА-142-101`), обычный сухой контакт 24 В считается отдельно;
+  D12 = `Yes` даёт 2 × `АРКС400.P410` на пару. Ничего не «оптимизируйте» вниз: CI и
+  `tests/questionnaire.test.js` держат числа (фикстура — 8 участков → 7 шкафов, U1: 24 NAMUR
+  → 27 барьеров).
+- **Пустые значения остаются пустыми.** Номер и дата КП по умолчанию пустые: в Excel ячейка
+  «(заполнить вручную)», в Word плейсхолдер `№ __/1 от __.__.2026` (не вызывайте
+  `set_bookmark_text(..., "")`); цены H/J не выдумываются. Ethernet/полевые шины наоборот
+  обязаны быть в таблицах Excel и Word и в «Сводке проекта», даже если протокол не согласован.
+- **Строки реле и барьеров (53, 54) допускают один артикул дважды** — это разные ряды клемм.
+  Дедупликация по артикулу внутри пары запрещена (`usedBarrierByArticle` учитывает строку).
+- **Никаких данных заказчика в репозитории.** Он публичный: опросные листы, ФИО, телефоны,
+  почта и названия заказчиков живут только в локальном `.gitignore`; тесты и примеры — только
+  синтетические фикстуры `tests/fixtures/questionnaire-sample.{json,csv,pdf}`.
 
 ## npm audit
 

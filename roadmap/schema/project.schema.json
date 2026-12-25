@@ -54,6 +54,9 @@
         "date": {
           "$ref": "#/$defs/inputString"
         },
+        "proposal_number": {
+          "$ref": "#/$defs/inputString"
+        },
         "anonymised": {
           "type": "boolean"
         },
@@ -388,6 +391,137 @@
         }
       },
       "additionalProperties": false
+    },
+    "digital_interfaces": {
+      "description": "Цифровые интерфейсы (Ethernet, Profibus DP, Foundation Fieldbus, Modbus RS-232/RS-485) по участкам/шкафам.",
+      "type": "object",
+      "required": [
+        "source",
+        "status",
+        "rows"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "protocols": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kp"
+            ],
+            "properties": {
+              "kp": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "ethernet": {
+                "$ref": "#/$defs/inputInteger"
+              },
+              "profibus": {
+                "$ref": "#/$defs/inputInteger"
+              },
+              "foundation_fieldbus": {
+                "$ref": "#/$defs/inputInteger"
+              },
+              "modbus_rs232": {
+                "$ref": "#/$defs/inputInteger"
+              },
+              "modbus_rs485": {
+                "$ref": "#/$defs/inputInteger"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "project_config": {
+      "description": "Инженерные параметры опросного листа (резерв сигналов, правило NAMUR, резервирование ЦП, исполнение шкафа).",
+      "type": "object",
+      "required": [
+        "source",
+        "status"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "reserve_percent": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reserve_rounding": {
+          "type": "string",
+          "enum": [
+            "ceil",
+            "round",
+            "none"
+          ]
+        },
+        "controller_redundancy": {
+          "type": "string",
+          "enum": [
+            "Yes",
+            "No"
+          ]
+        },
+        "namur_rule": {
+          "type": "string",
+          "enum": [
+            "1bar_2di",
+            "1bar_1di",
+            "1di_0bar"
+          ]
+        },
+        "namur_barrier": {
+          "type": "string"
+        },
+        "cabinet_lighting": {
+          "type": "boolean"
+        },
+        "cabinet_ip": {
+          "type": "string"
+        },
+        "climate": {
+          "type": "string"
+        },
+        "automation_type": {
+          "type": "string"
+        },
+        "scada": {
+          "type": "boolean"
+        },
+        "digital_protocols_checked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "$defs": {
@@ -710,6 +844,9 @@
         "kp": {
           "type": "string"
         },
+        "kp_name": {
+          "type": "string"
+        },
         "cabinet_no": {
           "type": "integer"
         },
@@ -738,6 +875,27 @@
               "$ref": "#/$defs/inputInteger"
             },
             "ao": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "fi": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "namur": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "ethernet": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "profibus": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "foundation_fieldbus": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "modbus_rs232": {
+              "$ref": "#/$defs/inputInteger"
+            },
+            "modbus_rs485": {
               "$ref": "#/$defs/inputInteger"
             }
           },
@@ -1015,6 +1173,23 @@
         "saved_D21": {
           "type": "integer",
           "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "namur_sensors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "base_signals": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "digital": {
+          "type": "object"
         },
         "params": {
           "type": "object",

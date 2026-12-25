@@ -275,8 +275,122 @@
     { row: 55, name: 'ЛПА-142-101' },
   ];
   const IO_ROW_MAP = new Map(IO_ROWS.map((r) => [r.row, r.name]));
+  const IO_ROW_LABELS = Object.assign(Object.create(null), {
+    27: 'Блок питания 24В 4А',
+    28: 'AI термопары (32 кан.)',
+    29: 'AI 4–20 мА / RTD (32 кан.)',
+    30: 'AI 4–20 мА (16 кан.)',
+    31: 'AI термопары (16 кан.)',
+    32: 'AO 4–20 мА (16 кан.)',
+    33: 'DI / DO 24В (64 кан.)',
+    34: 'DI 220В AC (8 кан.)',
+    35: 'DI 24В DC / NAMUR (8 кан.; 2 DI на датчик)',
+    36: 'DO релейные (8 кан.)',
+    37: 'DO оптоэлектронные (8 кан.)',
+    47: 'FI — частотные входы (TREI S240HC-0)',
+    49: 'Барьер Exi / AI Exi',
+    50: 'Блок искрозащиты БИ-004-Б',
+    51: 'Барьер Exi AI/DI',
+    52: 'Барьер Exi DI',
+    53: 'Барьер Exi DI (NAMUR / 24В)',
+    54: 'Барьер Exi DI (NAMUR / 24В)',
+    55: 'Барьер Exi (альт.)',
+  });
+  const IO_BARRIER_ROWS = [49, 50, 51, 52, 53, 54, 55];
+  const IO_BARRIER_SET = new Set(IO_BARRIER_ROWS);
+  const IO_BARRIER_OPTIONS = ['ЛПА-340-100', 'ЛПА-142-101', 'ЛПА-350-110', 'БИ-004-Б', 'ЛПА-151-111', 'ЛПА-310-100'];
   const IO_RAILS = [3, 4, 6, 8]; // D18: 3/4 — односторонний, 6/8 — двухсторонний
   const IO_DEFAULTS = { railLen: 1800, railsPerCab: 8, reserve: 0.2, ctrlPair: 'No', p410: 1, rows: [] };
+
+  // Резерв сигналов опросного листа сверху: ceil (мин. +1 при N > 0), round или none.
+  function applyReserve(count, reservePct = 10, mode = 'ceil') {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (n <= 0) return 0;
+    const pct = Math.max(0, Number(reservePct) || 0);
+    if (pct <= 0 || mode === 'none') return n;
+    if (mode === 'round') return Math.round((n * (100 + pct)) / 100);
+    const extra = Math.ceil((n * pct) / 100);
+    return n + Math.max(1, extra);
+  }
+
+  // Расчёт BOM-строк листа «1» (27..55) и ЦП по сигналам опросного листа
+  // (зеркало tools/build_bom.py:plan_columns_from_signals, включая NAMUR 1+1).
+  function planColumnsFromSignals(sig = {}, opts = {}) {
+    const getN = (k) => Math.max(0, Math.floor(Number(sig[k]) || 0));
+    const reservePct = opts.reservePercent !== undefined ? Number(opts.reservePercent) : 10;
+    const reserveMode = opts.reserveRounding || 'ceil';
+    const namurRule = opts.namurRule || '1bar_2di';
+    const namurBarrier = opts.namurBarrier || 'ЛПА-340-100';
+    const namurFactor = namurRule === '1bar_2di' ? 2 : 1;
+    const ctrlPair = opts.ctrlPair === 'Yes' ? 'Yes' : 'No';
+
+    const aiBase = getN('aiTc') + getN('aiRtd') + getN('ai420');
+    const aoBase = getN('ao');
+    const namurBase = getN('diNamur');
+    const diBase = getN('di24') + namurBase * namurFactor + getN('di220');
+    const doBase = getN('do24') + getN('do220');
+    const fiBase = getN('fi');
+
+    const aiN = applyReserve(aiBase, reservePct, reserveMode);
+    const aoN = applyReserve(aoBase, reservePct, reserveMode);
+    const diN = applyReserve(diBase, reservePct, reserveMode);
+    const doN = applyReserve(doBase, reservePct, reserveMode);
+    const fiN = applyReserve(fiBase, reservePct, reserveMode);
+    const namurRes = namurRule === '1di_0bar' ? 0 : applyReserve(namurBase, reservePct, reserveMode);
+
+    const p410 = opts.p410 !== undefined ? Math.max(0, Math.floor(Number(opts.p410) || 0)) : ctrlPair === 'Yes' ? 2 : 1;
+    const tagsTotal = aiN + aoN + diN + doN + fiN;
+    const ctrlsNum = tagsTotal > 0 ? p410 : 0;
+    const di24Count = Math.max(0, diN - getN('di220'));
+
+    const cols = [];
+    if (ctrlsNum > 0) {
+      cols.push({ row: 26, name: 'PS.4/24 (с источником питания)', qty: 2 * ctrlsNum });
+      cols.push({ row: 27, name: 'PS.4/24', qty: Math.max(0, 2 * ctrlsNum - 1) });
+    }
+    if (aiN > 0) {
+      cols.push({ row: 30, name: 'AIO.1.16/0.CLU2', qty: Math.ceil(aiN / 16) });
+    }
+    if (aoN > 0) {
+      cols.push({ row: 32, name: 'AIO.1.00/2.CLU2', qty: Math.ceil(aoN / 16) });
+    }
+    if (di24Count > 0 || doN > 0) {
+      const dioQty = Math.floor(di24Count / 16) + Math.floor(doN / 16);
+      if (dioQty > 0) cols.push({ row: 33, name: 'DIO.64.CLD', qty: dioQty });
+      const remDi = di24Count % 16;
+      const remDo = doN % 16;
+      if (remDi > 0) cols.push({ row: 35, name: 'KDI.8DC24', qty: Math.ceil(remDi / 8) });
+      if (remDo > 0) cols.push({ row: 37, name: 'KDO.8SR', qty: Math.ceil(remDo / 8) });
+    }
+    if (getN('di220') > 0) {
+      cols.push({ row: 34, name: 'KDI.8AC220', qty: Math.ceil(applyReserve(getN('di220'), reservePct, reserveMode) / 8) });
+    }
+    if (getN('do220') > 0) {
+      cols.push({ row: 36, name: 'KDO.8R', qty: Math.ceil(applyReserve(getN('do220'), reservePct, reserveMode) / 8) });
+    }
+    if (fiN > 0) {
+      cols.push({ row: 47, name: 'TREI S240HC-0', qty: 1 });
+    }
+    if (namurRes > 0 && namurRule !== '1di_0bar') {
+      cols.push({ row: 53, name: namurBarrier, qty: namurRes });
+    }
+    return {
+      p410: ctrlsNum,
+      ctrlPair,
+      columns: cols.filter((c) => IO_ROW_MAP.has(c.row)),
+      allColumns: cols,
+      totals: {
+        ai: aiN,
+        ao: aoN,
+        di: diN,
+        do: doN,
+        fi: fiN,
+        namurSensors: namurBase,
+        namurBarriers: namurRes,
+        tagsTotal,
+      },
+    };
+  }
 
   // Пустой ввод (нет io в состоянии): значения по умолчанию без строк —
   // форму показывает интерфейс, состояние заполняется первой правкой.
@@ -493,7 +607,7 @@
     return JSON.stringify(schemeObject(state), null, 2);
   }
 
-  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ),
+  // Для v2 числа autoCabs берутся из cabinets[].signal_totals (Табл. А.2 ТЗ / опросный лист),
   // а не из демонстрационных значений поля.
   function deriveCabinetCounts(raw) {
     const totals = Object.create(null);
@@ -502,12 +616,177 @@
       const kp = unwrapValue(cab && cab.kp);
       const st = cab && cab.signal_totals;
       if (!kp || !isPlainObject(st)) return;
+      const get = (k) => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : st[k] || 0);
       if (!totals[kp]) {
-        const get = (k) => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : st[k] || {});
-        totals[kp] = { diN: get('di'), doN: get('do'), aiN: get('ai'), aoN: get('ao') };
+        totals[kp] = { diN: toCount(get('di'), 0), doN: toCount(get('do'), 0), aiN: toCount(get('ai'), 0), aoN: toCount(get('ao'), 0) };
       }
     });
     return totals;
+  }
+
+  // Поиск кода КП (латиница и кириллица: KP-1, LSU-NOV, У1, СВП-1, Сушка) в id/name шкафа.
+  function matchCabinetKp(it, cabCounts) {
+    const keys = Object.keys(cabCounts);
+    if (!keys.length) return null;
+    const hay = `${it.id || ''} ${it.name || ''}`;
+    // 1. Точное вхождение ключа КП как отдельного токена или подстроки.
+    for (let i = 0; i < keys.length; i++) {
+      const kp = keys[i];
+      const esc = kp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?:^|[^A-Za-zА-Яа-яЁё0-9])${esc}(?=$|[^A-Za-zА-Яа-яЁё0-9])`, 'i');
+      if (re.test(hay)) return kp;
+    }
+    // 2. Совместимость с шаблоном «КП-N / KP-N / У-N».
+    const tokens = hay.match(/[A-ZА-ЯЁ]+(?:-(?:\d+|NOV))?/gi) || [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (Object.prototype.hasOwnProperty.call(cabCounts, tok)) return tok;
+    }
+    return null;
+  }
+
+  const unwrapAny = (v) => (isPlainObject(v) && 'value' in v ? v.value : v);
+
+  // Сводная спецификация по всем секциям КП (пустая цена — ручной ввод).
+  function buildConsolidatedSpec(sections) {
+    const rows = sections && sections.specification && Array.isArray(sections.specification.rows) ? sections.specification.rows : [];
+    const map = new Map();
+    const order = [];
+    rows.forEach((r) => {
+      const art = String(unwrapAny(r && r.article) || '').trim();
+      if (!art) return;
+      const desc = String(unwrapAny(r && r.description) || '').trim();
+      const unit = String(unwrapAny(r && r.unit) || 'шт.').trim();
+      const qty = Number(unwrapAny(r && r.quantity) || 0);
+      const key = `${art}\0${desc}\0${unit}`;
+      if (!map.has(key)) {
+        map.set(key, { article: art, description: desc, unit, qty: 0, price: '' });
+        order.push(key);
+      }
+      map.get(key).qty += Number.isFinite(qty) ? qty : 0;
+    });
+    return order.map((k) => map.get(k));
+  }
+
+  const csvCell = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csvLine = (arr) => arr.map(csvCell).join(';');
+
+  // Экспорт сводки проекта в CSV (UTF-8 BOM, разделитель «;», пустой номер КП и цены).
+  function buildProjectSummaryCsv(state) {
+    const sec = state.sections || {};
+    const v = (obj, key) => (obj && obj[key] !== undefined ? unwrapAny(obj[key]) : '');
+    const meta = sec.meta || {};
+    const tkp = sec.tkp || {};
+    const out = [];
+    out.push(csvLine(['Параметр', 'Значение']));
+    out.push(csvLine(['Код проекта', v(meta, 'project_code')]));
+    out.push(csvLine(['Номер КП (заполнить вручную)', v(meta, 'proposal_number')]));
+    out.push(csvLine(['Дата КП (заполнить вручную)', v(meta, 'date')]));
+    out.push(csvLine(['Заказчик', v(meta, 'customer')]));
+    out.push(csvLine(['Объект', v(meta, 'object')]));
+    out.push(csvLine(['Шкафов (G10)', v(tkp, 'G10')]));
+    out.push(csvLine(['AI (G12)', v(tkp, 'G12')]));
+    out.push(csvLine(['AO (G13)', v(tkp, 'G13')]));
+    out.push(csvLine(['DI (G14)', v(tkp, 'G14')]));
+    out.push(csvLine(['DO (G15)', v(tkp, 'G15')]));
+    out.push(csvLine(['Цифровые (G16)', v(tkp, 'G16')]));
+    out.push('');
+    out.push(csvLine(['Артикул', 'Наименование оборудования', 'Ед. изм.', 'Количество', 'Цена без НДС, руб. (вручную)']));
+    buildConsolidatedSpec(sec).forEach((it) => {
+      out.push(csvLine([it.article, it.description, it.unit, it.qty, '']));
+    });
+    return '\uFEFF' + out.join('\r\n') + '\r\n';
+  }
+
+  // Экспорт таблицы сигналов, шкафов и цифровых интерфейсов (включая Ethernet) в CSV.
+  function buildSignalsCsv(state) {
+    const sec = state.sections || {};
+    const cab = Array.isArray(sec.cabinets) ? sec.cabinets : [];
+    const dig = sec.digital_interfaces && Array.isArray(sec.digital_interfaces.rows) ? sec.digital_interfaces.rows : [];
+    const digByKp = new Map(dig.map((d) => [String(unwrapAny(d.kp) || ''), d]));
+    const v = (obj, key) => (obj && obj[key] !== undefined ? unwrapAny(obj[key]) : '');
+    const out = [];
+    out.push(
+      csvLine([
+        'КП',
+        'Участок',
+        'Шкаф',
+        '№',
+        'ЦП',
+        'Рейки',
+        'DI',
+        'DO',
+        'AI',
+        'AO',
+        'FI',
+        'NAMUR (датчиков)',
+        'Ethernet',
+        'Profibus DP',
+        'Foundation Fieldbus',
+        'Modbus RS-232',
+        'Modbus RS-485',
+        'Примечание / интерфейсы',
+      ]),
+    );
+    const seen = new Set();
+    cab.forEach((c) => {
+      const kp = String(v(c, 'kp') || '');
+      const st = c.signal_totals || {};
+      const drow = digByKp.get(kp) || {};
+      seen.add(kp);
+      out.push(
+        csvLine([
+          kp,
+          c.kp_name || drow.name || kp,
+          v(c, 'id'),
+          v(c, 'cabinet_no'),
+          v(c, 'controller_count'),
+          c.rail_count || 0,
+          v(st, 'di'),
+          v(st, 'do'),
+          v(st, 'ai'),
+          v(st, 'ao'),
+          v(st, 'fi') || 0,
+          v(st, 'namur') || 0,
+          v(drow, 'ethernet') !== '' ? v(drow, 'ethernet') : v(st, 'ethernet') || 0,
+          v(drow, 'profibus') || 0,
+          v(drow, 'foundation_fieldbus') || 0,
+          v(drow, 'modbus_rs232') || 0,
+          v(drow, 'modbus_rs485') || 0,
+          drow.note || '',
+        ]),
+      );
+    });
+    dig.forEach((d) => {
+      const kp = String(v(d, 'kp') || '');
+      if (seen.has(kp)) return;
+      out.push(
+        csvLine([
+          kp,
+          d.name || kp,
+          '',
+          '',
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          v(d, 'ethernet') || 0,
+          v(d, 'profibus') || 0,
+          v(d, 'foundation_fieldbus') || 0,
+          v(d, 'modbus_rs232') || 0,
+          v(d, 'modbus_rs485') || 0,
+          d.note || '',
+        ]),
+      );
+    });
+    return '\uFEFF' + out.join('\r\n') + '\r\n';
   }
   // Перечислимые поля принимают только известные значения: чужой файл может
   // принести «Wi-Fi», пустую строку или «toString» вместо типа связи.
@@ -587,8 +866,7 @@
         // уже записанное в scheme (в том числе правка пользователя), не
         // перетираем: иначе оно молча откатывалось бы при каждом открытии.
         if (merged && k === 'autoCabs' && Object.keys(cabCounts).length) {
-          const tokens = `${it.id || ''} ${it.name || ''}`.match(/[A-Z]+-(?:\d+|NOV)/g) || [];
-          const kp = tokens.find((tok) => Object.prototype.hasOwnProperty.call(cabCounts, tok));
+          const kp = matchCabinetKp(it, cabCounts);
           if (kp) {
             const cab = cabCounts[kp];
             ['diN', 'doN', 'aiN', 'aoN'].forEach((f) => {
@@ -2047,12 +2325,24 @@
     STORAGE_BACKUP_KEY,
     STORAGE_SECTIONS_KEY,
     IO_ROWS,
+    IO_ROW_LABELS,
+    IO_BARRIER_ROWS,
+    IO_BARRIER_SET,
+    IO_BARRIER_OPTIONS,
     IO_RAILS,
     IO_DEFAULTS,
+    applyReserve,
+    planColumnsFromSignals,
     createDefaultIo,
     createEmptyIo,
     normalizeIo,
+    deriveCabinetCounts,
+    matchCabinetKp,
+    buildConsolidatedSpec,
+    buildProjectSummaryCsv,
+    buildSignalsCsv,
     unwrapValue,
+    unwrapAny,
     isProvenance,
     projectFileName,
     mergedSummary,

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from decimal import ROUND_UP, Decimal
 from pathlib import Path
@@ -119,6 +120,78 @@ COLUMN_HEADERS = {
     "AB": ["DO", "сухой конт.", "", "24V DC"],
 }
 
+# Полная шапка листа «1» (G4:AJ7) для всех физических, искробезопасных и цифровых
+# интерфейсов. Новые опросные листы раскладываются по этим столбцам.
+ALL_COLUMN_HEADERS = {
+    "G": ["AI", "TC", "Exi", "4-х пров.сх."],
+    "H": ["AI", "TC", "", "4-х пров.сх."],
+    "I": ["AI", "RTD", "Exi", "4-х пров.сх."],
+    "J": ["AI", "RTD", "", "4-х пров.сх."],
+    "K": ["AI", "RTD > 4-20 мА", "Exi", "2-х пров.сх."],
+    "L": ["AI", "0-10 В", "Exi", "2-х пров.сх."],
+    "M": ["AI", "0-10 В", "", "2-х пров.сх."],
+    "N": ["AI", "4-20 мА", "Exi", "2-х пров.сх."],
+    "O": ["AI", "4-20 мА", "", "2-х пров.сх."],
+    "P": ["AI HART", "4-20 мА", "Exi", "2-х пров.сх."],
+    "Q": ["AI HART", "4-20 мА", "", "2-х пров.сх."],
+    "R": ["AO HART", "4-20 мА/ 0-10 В", "Exi", "2-х пров.сх."],
+    "S": ["AO HART", "4-20 мА/ 0-10 В", "", "2-х пров.сх."],
+    "T": ["AO", "4-20 мА/ 0-10 В", "Exi", "2-х пров.сх."],
+    "U": ["AO", "4-20 мА/ 0-10 В", "", "2-х пров.сх."],
+    "V": ["DI", "сухой конт.", "Exi", "24V DC"],
+    "W": ["DI", "сухой конт.", "", "24V DC"],
+    "X": ["DI", "NAMUR", "", "24V DC"],
+    "Y": ["DI", "сухой конт.", "", "220V AC"],
+    "Z": ["DO", "сухой конт.", "", "220V AC"],
+    "AA": ["DO", "сухой конт.", "Exi", "24V DC"],
+    "AB": ["DO", "сухой конт.", "", "24V DC"],
+    "AC": ["FI ", "частотно-импульсный", "Exi", "2-х пров.сх."],
+    "AD": ["FI ", "частотно-импульсный", "", "2-х пров.сх."],
+    "AE": ["", "", "", ""],
+    "AF": ["Ethernet ", "", "", "интерфейсов"],
+    "AG": ["Profibus DP", "", "", "интерфейсов"],
+    "AH": ["Foundation Fieldbus", "", "", "интерфейсов"],
+    "AI": ["Modbus", "RS232", "", "интерфейсов"],
+    "AJ": ["Modbus", "RS485", "", "интерфейсов"],
+}
+
+# Искробезопасные (Exi) барьеры по строкам листа «1» (D49:D55).
+EXI_COLUMNS = {
+    49: ("G",),
+    50: ("I",),
+    51: ("K",),
+    52: ("L", "N", "P", "R", "T"),
+    53: ("V", "AA"),
+    54: ("X",),
+    55: ("AC",),
+}
+
+# Ступени лицензий ПО АРКС400 по числу тегов/сигналов в контроллерной паре.
+SOFTWARE_LICENSE_TIERS: tuple[tuple[int, str, str, str], ...] = (
+    (640, "АРКС.конфигуратор.1.640", "АРКС.СРВ.1.w/l.640", "АРКС.СРВ.1.lc/wc.640"),
+    (2500, "АРКС.конфигуратор.1.2,5k", "АРКС.СРВ.1.w/l.2,5k", "АРКС.СРВ.1.lc/wc.2,5k"),
+    (10000, "АРКС.конфигуратор.1.10k", "АРКС.СРВ.1.w/l.10k", "АРКС.СРВ.1.lc.10k"),
+    (40000, "АРКС.конфигуратор.1.40k", "АРКС.СРВ.1.w/l.40k", "АРКС.СРВ.1.lc.10k"),
+    (160000, "АРКС.конфигуратор.1.160k", "АРКС.СРВ.1.w/l.160k", "АРКС.СРВ.1.lc.10k"),
+    (320000, "АРКС.конфигуратор.1.320k", "АРКС.СРВ.1.w/l.320k", "АРКС.СРВ.1.lc.10k"),
+)
+
+# Резервные описания для артикулов, у которых в каталоге пустые PriceBook/Service.
+FALLBACK_DESCRIPTIONS = {
+    "YN-SI2700AE RM": "Коммутатор промышленный управляемый Ethernet YN-SI2700AE RM",
+    "MGate 5111": "Шлюз промышленный Modbus / Profibus DP MGate 5111",
+    "G0313": "Шлюз Foundation Fieldbus G0313",
+    "TREI S240HC-0": "Hart-мультиплексор TREI S240HC-0 (16 каналов)",
+    "tDS-718 CR": "Преобразователь интерфейсов RS-485 / Ethernet tDS-718 CR",
+    "ЛПА-350-110": "Барьер искробезопасности ЛПА-350-110 (TC, 1 канал)",
+    "БИ-004-Б": "Барьер искробезопасности БИ-004-Б (RTD, 1 канал)",
+    "ЛПА-151-111": "Барьер искробезопасности ЛПА-151-111 (RTD -> 4-20 мА, 1 канал)",
+    "ЛПА-310-100": "Барьер искробезопасности ЛПА-310-100 (AI/AO 4-20 мА, 1 канал)",
+    "ЛПА-340-100": "Барьер искробезопасности ЛПА-340-100 (DI/DO 24В, NAMUR, 1 канал)",
+    "ЛПА-142-101": "Барьер искробезопасности ЛПА-142-101 («сухой контакт» / NAMUR / FI, 1 канал)",
+    "6PK-214": "Комплект аксессуаров / маркировки 6PK-214",
+}
+
 # VLOOKUP-диапазоны листа «Service» (E:F), на которые опираются формулы
 # количества. Пары «строка формулы → (первая, последняя строка Service)».
 SERVICE_RANGES = {
@@ -137,6 +210,13 @@ SERVICE_RANGES = {
     48: (141, 150),
     39: (60, 62),
     40: (63, 65),
+    49: (151, 162),
+    50: (163, 174),
+    51: (175, 186),
+    52: (187, 198),
+    53: (199, 209),
+    54: (210, 220),
+    55: (221, 229),
 }
 ALT_SERVICE_RANGES = {
     (29, "ao"): (25, 27),
@@ -192,6 +272,288 @@ def lookup(
         if hit and hit[0] == article:
             return hit[1]
     raise KeyError(f"VLOOKUP: {article} нет в Service!E{lo}:F{hi}")
+
+
+def lookup_any(
+    table: dict[int, tuple[str, int | None]],
+    article: str,
+    lo: int,
+    hi: int,
+    fallback: int = 1,
+) -> int:
+    """Сначала ищет в диапазоне Service!E{lo}:F{hi}, затем по всему Service, иначе fallback."""
+    try:
+        return lookup(table, article, lo, hi)
+    except KeyError:
+        target = article.rstrip("`")
+        for row in sorted(table):
+            hit = table[row]
+            if hit and hit[0].rstrip("`") == target and hit[1] is not None:
+                return int(hit[1])
+        return fallback
+
+
+def apply_reserve(count: int, reserve_ratio: float = 0.10, mode: str = "ceil") -> int:
+    """Добавить резерв сигналов сверху с заданным правилом округления.
+
+    При mode == 'ceil' (по умолчанию) и count > 0 добавляется минимум +1 канал
+    (ceil(count * reserve_ratio)), например: 1 -> +1, 27 -> +3, 100 -> +10.
+    """
+    n = max(0, int(count or 0))
+    if n == 0 or reserve_ratio <= 0 or mode == "none":
+        return n
+    if mode == "round":
+        return n + round(n * reserve_ratio)
+    # ceil (по умолчанию): минимум +1 при N > 0.
+    return n + max(1, math.ceil(n * reserve_ratio))
+
+
+def software_articles_for_tags(total_tags: int) -> tuple[str, str, str]:
+    """Подобрать артикулы ФПО/СРВ/БПО (C23, C24, C25) по числу тегов пары."""
+    tags = max(0, int(total_tags or 0))
+    if tags <= 640:
+        return (
+            "АРКС.конфигуратор.1.640",
+            "АРКС.СРВ.1.w/l.640",
+            "АРКС.СРВ.1.lc/wc.640",
+        )
+    for limit, fpo, srv, bpo in SOFTWARE_LICENSE_TIERS[1:]:
+        if tags <= limit:
+            return (fpo, srv, bpo)
+    return (
+        "АРКС.конфигуратор.1.320k",
+        "АРКС.СРВ.1.w/l.320k",
+        "АРКС.СРВ.1.lc.10k",
+    )
+
+
+# Канонические ключи сигналов опросного листа и их русские/альтернативные синонимы.
+SIGNAL_ALIASES: dict[str, tuple[str, ...]] = {
+    "ai_tc": ("ai_tc", "ai_tp", "тп", "термопары", "термопара", "ai tp", "ai тп"),
+    "ai_tc_exi": ("ai_tc_exi", "ai_tp_exi", "ai_tc_ex", "ai_tp_ex"),
+    "ai_rtd": ("ai_rtd", "rtd", "трп", "термосопротивление"),
+    "ai_rtd_exi": ("ai_rtd_exi", "ai_rtd_ex"),
+    "ai_4_20": (
+        "ai_4_20",
+        "ai_4_20ma",
+        "ai420",
+        "ai",
+        "4-20",
+        "4–20",
+        "4_20",
+        "ai 4-20",
+        "ai 4–20",
+    ),
+    "ai_4_20_exi": ("ai_4_20_exi", "ai_exi", "ai_420_exi", "4-20_exi", "ai 4-20 exi"),
+    "ai_0_10": ("ai_0_10", "ai_010", "ai 0-10", "ai 0–10", "0-10", "0–10"),
+    "ai_0_10_exi": ("ai_0_10_exi", "ai_010_exi"),
+    "ai_hart": ("ai_hart", "hart", "hart_ai"),
+    "ai_hart_exi": ("ai_hart_exi", "hart_exi"),
+    "ao": ("ao", "ao_4_20", "ao 4-20", "ao 4–20"),
+    "ao_exi": ("ao_exi", "ao_ex"),
+    "ao_hart": ("ao_hart", "hart_ao"),
+    "ao_hart_exi": ("ao_hart_exi",),
+    "di_24": ("di_24", "di_dry_24", "di_dry", "di_suh", "di", "сухой_24", "ди_24"),
+    "di_24_exi": ("di_24_exi", "di_exi", "сухой_24_exi", "ди_24_exi"),
+    "di_namur": ("di_namur", "namur", "намур", "di namur", "di намур"),
+    "di_220": ("di_220", "di_220v", "ди_220", "di 220"),
+    "do_24": ("do_24", "do", "до_24", "do 24"),
+    "do_24_exi": ("do_24_exi", "do_exi"),
+    "do_220": ("do_220", "do_220v", "до_220", "do 220"),
+    "fi": ("fi", "pi", "impulse", "импульсный", "частотник"),
+    "fi_exi": ("fi_exi", "pi_exi", "fi_ex"),
+    "ethernet": ("ethernet", "eth", "eth_10_100", "eth_1g", "ethernet_10_100"),
+    "profibus": ("profibus", "profibus_dp", "dp", "pb"),
+    "foundation_fieldbus": ("foundation_fieldbus", "ff", "fieldbus"),
+    "modbus_rs232": ("modbus_rs232", "modbus_232", "rs232", "rs_232", "modbus rs232"),
+    "modbus_rs485": ("modbus_rs485", "modbus_485", "rs485", "rs_485", "modbus rs485"),
+    "vibro": ("vibro", "вибро"),
+}
+
+_CANONICAL_SIGNAL_KEYS: tuple[str, ...] = tuple(SIGNAL_ALIASES.keys())
+_SIGNAL_ALIAS_MAP: dict[str, str] = {
+    alias: canon for canon, aliases in SIGNAL_ALIASES.items() for alias in aliases
+}
+
+
+def normalize_signals(raw: dict | None) -> dict[str, int]:
+    """Привести разнородные ключи (русские/английские) к каноническим целым >= 0."""
+    out: dict[str, int] = {k: 0 for k in _CANONICAL_SIGNAL_KEYS}
+    if not isinstance(raw, dict):
+        return out
+    for key, val in raw.items():
+        norm_key = str(key).strip().lower().replace("-", "_").replace(" ", "_")
+        canon = _SIGNAL_ALIAS_MAP.get(norm_key)
+        if canon is None:
+            low = str(key).strip().lower()
+            canon = _SIGNAL_ALIAS_MAP.get(low)
+            if canon is None:
+                low_dash = low.replace("_", "-")
+                canon = _SIGNAL_ALIAS_MAP.get(low_dash)
+        if canon is None:
+            continue
+        if isinstance(val, bool) or val is None or val == "":
+            continue
+        try:
+            num = int(float(str(val).strip().replace(",", ".")))
+        except ValueError:
+            continue
+        if num > 0:
+            out[canon] += num
+    return out
+
+
+def plan_columns_from_signals(
+    signals: dict | None,
+    *,
+    reserve_percent: float = 10.0,
+    reserve_rounding: str = "ceil",
+    namur_rule: str = "1bar_2di",
+) -> tuple[dict[str, dict], dict]:
+    """Построить полную матрицу столбцов G:AJ листа «1» из детальных сигналов опросного листа.
+
+    Возвращает (cols, summary), где:
+    - `cols` — столбцы листа «1» (G..AJ) с signals и reserve;
+    - `summary` — сводные количества (базовые и с резервом, NAMUR с 1+1, цифровые интерфейсы).
+    """
+    sig = normalize_signals(signals)
+    ratio = max(0.0, float(reserve_percent or 0)) / 100.0
+    mode = reserve_rounding if reserve_rounding in ("ceil", "round", "none") else "ceil"
+    rule = (
+        namur_rule if namur_rule in ("1bar_2di", "1bar_1di", "1di_0bar") else "1bar_2di"
+    )
+
+    cols: dict[str, dict] = {}
+
+    def put(col: str, base: int, res: int) -> None:
+        if base > 0 or res > 0:
+            cols[col] = {
+                "header": ALL_COLUMN_HEADERS[col],
+                "signals": int(base),
+                "reserve": int(res),
+            }
+
+    # NAMUR: правило 1bar_2di (по умолчанию) -> 1 датчик = 2 DI (сигнал + ошибка) + 1 барьер.
+    namur_sensors = sig["di_namur"]
+    if namur_sensors > 0:
+        namur_di_mult = 2 if rule == "1bar_2di" else 1
+        namur_base_di = namur_sensors * namur_di_mult
+        namur_res_sensors = (
+            apply_reserve(namur_sensors, ratio, mode) - namur_sensors
+            if rule == "1bar_2di"
+            else apply_reserve(namur_base_di, ratio, mode) - namur_base_di
+        )
+        namur_res_di = namur_res_sensors * namur_di_mult
+        namur_barriers = (
+            apply_reserve(namur_sensors, ratio, mode) if rule != "1di_0bar" else 0
+        )
+    else:
+        namur_di_mult = 2 if rule == "1bar_2di" else 1
+        namur_base_di = 0
+        namur_res_di = 0
+        namur_barriers = 0
+
+    plain_map = (
+        ("G", sig["ai_tc_exi"]),
+        ("H", sig["ai_tc"]),
+        ("I", sig["ai_rtd_exi"]),
+        ("J", sig["ai_rtd"]),
+        ("L", sig["ai_0_10_exi"]),
+        ("M", sig["ai_0_10"]),
+        ("N", sig["ai_4_20_exi"]),
+        ("O", sig["ai_4_20"]),
+        ("P", sig["ai_hart_exi"]),
+        ("Q", sig["ai_hart"]),
+        ("R", sig["ao_hart_exi"]),
+        ("S", sig["ao_hart"]),
+        ("T", sig["ao_exi"]),
+        ("U", sig["ao"]),
+        ("V", sig["di_24_exi"]),
+        ("W", sig["di_24"]),
+        ("X", namur_base_di),
+        ("Y", sig["di_220"]),
+        ("Z", sig["do_220"]),
+        ("AA", sig["do_24_exi"]),
+        ("AB", sig["do_24"]),
+        ("AC", sig["fi_exi"]),
+        ("AD", sig["fi"]),
+    )
+    for col, base in plain_map:
+        if col == "X":
+            put("X", namur_base_di, namur_res_di)
+        else:
+            res = apply_reserve(base, ratio, mode) - base
+            put(col, base, res)
+
+    def col_tot(col: str) -> int:
+        c = cols.get(col)
+        return (c["signals"] + c["reserve"]) if c else 0
+
+    ai_base = (
+        sig["ai_tc"]
+        + sig["ai_tc_exi"]
+        + sig["ai_rtd"]
+        + sig["ai_rtd_exi"]
+        + sig["ai_0_10"]
+        + sig["ai_0_10_exi"]
+        + sig["ai_4_20"]
+        + sig["ai_4_20_exi"]
+        + sig["ai_hart"]
+        + sig["ai_hart_exi"]
+    )
+    ai_total = sum(
+        col_tot(c) for c in ("G", "H", "I", "J", "L", "M", "N", "O", "P", "Q")
+    )
+    ao_base = sig["ao"] + sig["ao_exi"] + sig["ao_hart"] + sig["ao_hart_exi"]
+    ao_total = sum(col_tot(c) for c in ("R", "S", "T", "U"))
+    di_base = sig["di_24"] + sig["di_24_exi"] + namur_base_di + sig["di_220"]
+    di_total = sum(col_tot(c) for c in ("V", "W", "X", "Y"))
+    do_base = sig["do_24"] + sig["do_24_exi"] + sig["do_220"]
+    do_total = sum(col_tot(c) for c in ("Z", "AA", "AB"))
+    fi_base = sig["fi"] + sig["fi_exi"]
+    fi_total = col_tot("AC") + col_tot("AD")
+
+    # Цифровые интерфейсы AF..AJ (пишутся в таблицы, не теряются).
+    digital = {
+        "ethernet": sig["ethernet"],
+        "profibus": sig["profibus"],
+        "foundation_fieldbus": sig["foundation_fieldbus"],
+        "modbus_rs232": sig["modbus_rs232"],
+        "modbus_rs485": sig["modbus_rs485"],
+    }
+    for col, key in (
+        ("AF", "ethernet"),
+        ("AG", "profibus"),
+        ("AH", "foundation_fieldbus"),
+        ("AI", "modbus_rs232"),
+        ("AJ", "modbus_rs485"),
+    ):
+        if digital[key] > 0:
+            put(col, digital[key], 0)
+
+    summary = {
+        "ai": ai_total,
+        "ai_base": ai_base,
+        "ao": ao_total,
+        "ao_base": ao_base,
+        "di": di_total,
+        "di_base": di_base,
+        "do": do_total,
+        "do_base": do_base,
+        "fi": fi_total,
+        "fi_base": fi_base,
+        "di_namur_sensors": namur_sensors,
+        "di_namur_channels_base": namur_base_di,
+        "di_namur_channels_total": col_tot("X"),
+        "di_namur_barriers": namur_barriers,
+        "namur_rule": rule,
+        "namur_di_per_sensor": namur_di_mult,
+        "digital": digital,
+        "digital_total": sum(digital.values()),
+        "physical_total": ai_total + ao_total + di_total + do_total + fi_total,
+        "tags_total": ai_total + ao_total + di_total + do_total + fi_total,
+    }
+    return cols, summary
 
 
 def _count(value: object) -> int:
@@ -250,40 +612,57 @@ def compute_rows(
     d17 = float(params.get("D17", 1))
     d20 = float(params.get("D20", 0.25))
     d21 = float(params.get("D21", 0))
+    namur_di_per_sensor = float(params.get("namur_di_per_sensor", 1) or 1)
 
     out: dict[int, float] = {}
-    # ФПО / СРВ / БПО — константы шаблона.
+    # ФПО / СРВ / БПО — константы шаблона (артикулы C23..C25 могут быть выбраны
+    # по числу тегов через software_articles_for_tags для новых объектов).
     out[23] = 1
     out[24] = 1
     out[26] = factor * roundup(col_sum("G:AD") / vlookup(26))
     out[25] = out[26]
-    out[27] = roundup(d20 * col_sum("L:U") / 4)
-    d31 = min(
-        max(
-            d14 * roundup(col_sum("L:M") / vlookup(31, alt="rtd")),
-            d14 * roundup(col_sum("K:Q") / vlookup(31)),
-            0,
-        ),
-        d15 * roundup(col_sum("R:U") / vlookup(31, alt="ao")),
-    )
-    d29 = max(
+    ps_qty = roundup(d20 * col_sum("L:U") / 4)
+    if ps_qty == 0 and col_sum("G:K") > 0:
+        ps_qty = 1
+    out[27] = ps_qty
+    d31 = (
         min(
-            roundup((col_sum("G:H") + col_sum("I:J") * 2) / vlookup(29)) * d14,
-            roundup(
-                (col_sum("R:U") - d31 * vlookup(31, alt="ao") / d14)
-                / vlookup(29, alt="ao")
-            )
-            * d15,
-        ),
-        0,
-    )
-    out[28] = max(
-        0,
-        roundup(
-            (col_sum("G:H") + col_sum("I:J") * 2 - d29 * vlookup(29) / d14)
-            / vlookup(28)
+            max(
+                d14 * roundup(col_sum("L:M") / vlookup(31, alt="rtd")),
+                d14 * roundup(col_sum("K:Q") / vlookup(31)),
+                0,
+            ),
+            d15 * roundup(col_sum("R:U") / vlookup(31, alt="ao")),
         )
-        * d14,
+        if (d14 > 0 and d15 > 0)
+        else 0.0
+    )
+    d29 = (
+        max(
+            min(
+                roundup((col_sum("G:H") + col_sum("I:J") * 2) / vlookup(29)) * d14,
+                roundup(
+                    (col_sum("R:U") - d31 * vlookup(31, alt="ao") / d14)
+                    / vlookup(29, alt="ao")
+                )
+                * d15,
+            ),
+            0,
+        )
+        if (d14 > 0 and d15 > 0)
+        else 0.0
+    )
+    out[28] = (
+        max(
+            0,
+            roundup(
+                (col_sum("G:H") + col_sum("I:J") * 2 - d29 * vlookup(29) / d14)
+                / vlookup(28)
+            )
+            * d14,
+        )
+        if d14 > 0
+        else 0.0
     )
     out[29] = d29
     out[30] = (
@@ -296,27 +675,42 @@ def compute_rows(
             0,
         )
         * d14
+        if d14 > 0
+        else 0.0
     )
     out[31] = d31
-    out[32] = max(
-        0,
-        roundup(
-            (
-                col_sum("R:U") * d15
-                - (d29 * vlookup(29, alt="ao") + d31 * vlookup(31, alt="ao")) / d14
-            )
-            / vlookup(32)
-        ),
+    out[32] = (
+        max(
+            0,
+            roundup(
+                (
+                    col_sum("R:U") * d15
+                    - (d29 * vlookup(29, alt="ao") + d31 * vlookup(31, alt="ao"))
+                    / (d14 or 1.0)
+                )
+                / vlookup(32)
+            ),
+        )
+        if d15 > 0
+        else 0.0
     )
     out[34] = d16 * roundup(col_sum("Y") / vlookup(34))
-    out[35] = d16 * roundup(col_sum("V:X", "X", "AC:AD") / vlookup(35))
+    # В формуле книги D35 указано SUM(V:X,X,AC:AD); при namur_di_per_sensor == 2
+    # столбец X уже содержит 2 DI (сигнал + ошибка) на датчик, поэтому X не дублируется.
+    di_dc_sum = (
+        col_sum("V:X", "AC:AD")
+        if namur_di_per_sensor == 2
+        else col_sum("V:X", "X", "AC:AD")
+    )
+    out[35] = d16 * roundup(di_dc_sum / vlookup(35))
     out[36] = d17 * roundup(col_sum("Z") / vlookup(36))
     out[37] = d17 * roundup(col_sum("AA:AB") / vlookup(37))
     out[33] = roundup(
         max(0, out[34] + out[35] - 4 * out[26] / factor) / vlookup(33)
         + max(0, out[36] + out[37] - 4 * out[26] / factor) / vlookup(33)
     )
-    # D38 в finished job заменён на 0 (коммутатор не учтён — решение D7/B11).
+    # D38 в finished job заменён на 0 (коммутатор не учтён — решение D7/B11);
+    # для новых проектов Ethernet пишется в таблицу без домысливания коммутаторов.
     out[38] = 0
     ag = totals.get("AG", 0)
     ah = totals.get("AH", 0)
@@ -326,24 +720,91 @@ def compute_rows(
     out[42] = out[26] * 2 + out[33] * (2 if article(33) == "АРКС400.DIO.32.CLD" else 4)
     out[43] = out[26] * 3 + out[35] + out[37] + out[36] + out[34]
     out[44] = roundup((out[34] + out[35] + out[36] + out[37]) * 2 / 30) * 30
-    out[45] = 2 * (out[26] + (d21 - out[26] / factor))
+    out[45] = (
+        0.0 if (out[26] == 0 and d21 == 0) else 2 * (out[26] + (d21 - out[26] / factor))
+    )
     out[46] = out[45] / 2
     out[47] = sum(roundup(totals.get(c, 0) / vlookup(47)) for c in ("P", "Q", "R", "S"))
-    out[48] = roundup(out[47] / vlookup(48))
-    # Барьеры 49–55 в finished job не задействованы (Exi не выявлены, D3).
-    for row in (49, 50, 51, 52, 53, 54, 55):
-        out[row] = 0
+    out[48] = roundup(out[47] / vlookup(48)) if out[47] else 0
+    # Барьеры искробезопасности 49–55 (TC, RTD, RTD>4-20, AI/AO, DI/DO 24, NAMUR, FI).
+    # В finished job все Exi/NAMUR равны 0 — результат совпадает с кэшем 0/0/0/0/0/0/0.
+    # В новых проектах барьеры рассчитываются по строке 10 соответствующих столбцов Exi/NAMUR.
+    for row, exi_cols in EXI_COLUMNS.items():
+        sig_sum = col_sum(*exi_cols)
+        if not sig_sum:
+            out[row] = 0
+            continue
+        ch = lookup_any(table, article(row), *SERVICE_RANGES[row], fallback=1)
+        denom = max(1.0, namur_di_per_sensor * ch) if row == 54 else max(1.0, float(ch))
+        out[row] = roundup(sig_sum / denom)
     out[56] = 1
     return out
 
 
 def plan_columns(totals: dict) -> dict:
-    """Матрица столбцов листа «1» из Табл. А.2 (агрегаты без/с резервом, HART).
+    """Матрица столбцов листа «1» из Табл. А.2 или расширенного набора сигналов.
 
-    `totals` — целые: di/do/ai/ao (без резерва), di_reserve/… (с резервом),
-    hart. Резерв типа ставится в его основной столбец, HART резерва не имеет
-    (правило проверено на 11 книгах finished job, см. --check).
+    Для старых агрегатов Табл. А.2 (di/do/ai/ao + *_reserve + hart + drives + other)
+    даёт прежние столбцы O/Q/U/W/AB (+ AF). Если переданы детальные типы опросного
+    листа (ai_tc, ai_rtd, di_namur, di_220, do_220, fi, ethernet, *_exi и т.д.),
+    раскладывает сигналы по полной матрице G..AJ листа «1».
     """
+    rich_keys = {
+        "ai_tc",
+        "ai_tc_exi",
+        "ai_rtd",
+        "ai_rtd_exi",
+        "ai_4_20",
+        "ai_4_20_exi",
+        "ai_0_10",
+        "ai_0_10_exi",
+        "ai_hart_exi",
+        "ao_exi",
+        "ao_hart",
+        "ao_hart_exi",
+        "di_24",
+        "di_24_exi",
+        "di_namur",
+        "di_220",
+        "do_24",
+        "do_24_exi",
+        "do_220",
+        "fi",
+        "fi_exi",
+        "ethernet",
+        "profibus",
+        "foundation_fieldbus",
+        "modbus_rs232",
+        "modbus_rs485",
+    }
+    if any(k in totals for k in rich_keys):
+        sig = dict(totals)
+        if (
+            "ai" in totals
+            and "ai_4_20" not in totals
+            and "ai_tc" not in totals
+            and "ai_rtd" not in totals
+        ):
+            sig["ai_4_20"] = totals.get("ai") or 0
+        if "ao" in totals:
+            sig["ao"] = totals.get("ao") or 0
+        if (
+            "di" in totals
+            and "di_24" not in totals
+            and "di_namur" not in totals
+            and "di_220" not in totals
+        ):
+            sig["di_24"] = totals.get("di") or 0
+        if "do" in totals and "do_24" not in totals and "do_220" not in totals:
+            sig["do_24"] = totals.get("do") or 0
+        cols, _summary = plan_columns_from_signals(
+            sig,
+            reserve_percent=float(totals.get("reserve_percent", 0) or 0),
+            reserve_rounding=str(totals.get("reserve_rounding") or "none"),
+            namur_rule=str(totals.get("namur_rule") or "1bar_2di"),
+        )
+        return cols
+
     cols: dict[str, dict] = {}
     for kind, column in TYPE_COLUMNS.items():
         signals = int(totals.get(kind) or 0)
@@ -401,7 +862,7 @@ def _catalog_entry(project: dict, article: str) -> dict | None:
 
 
 def description_of(project: dict, article: str) -> tuple[str, str]:
-    """(описание, откуда взято): PriceBook → Service → сам артикул."""
+    """(описание, откуда взято): PriceBook → Service → резервный справочник → артикул."""
     entry = _catalog_entry(project, article)
     if entry:
         for source in ("pricebook", "service"):
@@ -409,6 +870,9 @@ def description_of(project: dict, article: str) -> tuple[str, str]:
                 text = str(row.get("description") or "").strip()
                 if text:
                     return text, "PriceBook_PLC" if source == "pricebook" else "Service"
+    norm = str(article or "").strip().rstrip("`")
+    if norm in FALLBACK_DESCRIPTIONS:
+        return FALLBACK_DESCRIPTIONS[norm], "fallback_catalog"
     return article, "article"
 
 

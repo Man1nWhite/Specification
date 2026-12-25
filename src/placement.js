@@ -62,15 +62,52 @@
   // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
   const SERVICE_WIDTH = {
     'PS.4/24': 45,
+    'AIO.2.32/0.CLU22': 164,
+    'AIO.2.32/2.CLU22': 164,
+    'AIO.2.16/0.CLU2': 164,
+    'AIO.2.16/2.CLU2': 164,
+    'AIO.2.08/0.CLU2': 164,
+    'AIO.2.08/2.CLU2': 164,
     'AIO.1.16/0.CLU2': 165,
     'AIO.1.16/2.CLU2': 165,
+    'AIO.1.08/0.CLU2': 165,
+    'AIO.1.08/2.CLU2': 165,
+    'AIO.1.00/0.CLU2': 165,
     'AIO.1.00/2.CLU2': 165,
     'DIO.64.CLD': 165,
+    'DIO.32.CLD': 110,
+    'KDI.8AC220': 120,
+    'KDI.8DC220': 120,
+    'KDI.8AC24': 120,
     'KDI.8DC24': 120,
+    'KDO.8R': 110,
     'KDO.8SR': 110,
     'TREI S240HC-0': 112,
+    'ЛПА-350-110': 13,
+    'ЛПА-350-220': 13,
+    'БИ-004-Б': 23,
+    'ЛПА-151-111': 23,
+    'ЛПА-151-211': 23,
+    'ЛПА-310-100': 13,
+    'ЛПА-310-200': 13,
+    'ЛПА-340-100': 13,
+    'ЛПА-340-200': 13,
+    'ЛПА-142-101': 23,
+    'ЛПА-142-201': 23,
+    'ЛПА-140-101': 23,
+    'ЛПА-140-201': 23,
+    'ЛПА-141-201': 13,
+    'ЛПА-141-301': 23,
+    'ЛПА-141-401': 23,
   };
-  const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
+  const SERVICE_CHANNELS = {
+    'KDI.8AC220': 8,
+    'KDI.8DC220': 8,
+    'KDI.8AC24': 8,
+    'KDI.8DC24': 8,
+    'KDO.8R': 8,
+    'KDO.8SR': 8,
+  };
 
   // Коды ошибок конфигуратора (таблица «Ошибки» README io-vba): номер в
   // окне — «код N». Тексты — короткие пояснения для интерфейса.
@@ -164,11 +201,27 @@
     if (!bom || typeof bom !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = io.params || {};
     const mods = []; // 0-based; mIdx = i + 1
+    const usedBarrierByArticle = Object.create(null);
     DEF_ROWS.forEach((row, t) => {
       const full = params[`C${row}`];
       if (typeof full !== 'string') return;
-      const qty = readQuantity(own(bom, full), `количество строки ${row}`);
+      let qty = readQuantity(own(bom, full), `количество строки ${row}`);
       if (!qty) return;
+      // Две барьерные строки (например, 53 DI/DO 24 Exi и 54 NAMUR) могут
+      // использовать один артикул (ЛПА-340-100): суммарный BOM не должен
+      // задваиваться; при наличии явного params[`D${row}`] берётся доля строки.
+      if (isBarrier(row)) {
+        const already = usedBarrierByArticle[full] || 0;
+        const remaining = Math.max(0, qty - already);
+        if (own(params, `D${row}`) !== undefined && own(params, `D${row}`) !== null && own(params, `D${row}`) !== '') {
+          const explicit = readQuantity(own(params, `D${row}`), `количество D${row}`);
+          qty = Math.min(explicit, remaining);
+        } else {
+          qty = remaining;
+        }
+        usedBarrierByArticle[full] = already + qty;
+        if (!qty) return;
+      }
       if (qty > PLAN_ITEM_LIMIT - mods.length) {
         throw new Error(`placement: превышен предел ${PLAN_ITEM_LIMIT} позиций раскладки`);
       }
