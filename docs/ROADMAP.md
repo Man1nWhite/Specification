@@ -902,12 +902,15 @@ End Sub
 * **Читать:** `docs/ROADMAP.md` раздел E, `.github/workflows/merged-ci.yml`.
 * **Менять:** `tools/verify_all.py` (14 шагов по порядку: T16 → T13 → T22 → T9–T15 →
   T17 → T1–T8 → `npm test` → `check_determinism.py`), `tools/check_determinism.py`,
-  CI job `roadmap-t9-t25` (+`write_signal_register.py --check`,
+  CI job `roadmap-t9-t29` (+`write_signal_register.py --check`,
   `check_determinism.py`, `ruff check tools`), раздел E.
   **Не трогать:** исходные данные, алгоритмы, шаги CI в `io-vba`/`tkp`/`node`.
 * **Не трогать:** ослабление проверок или пропуск падений (первый ненулевой код
   возврата прерывает прогон).
-* **Реальный вход → точный выход:** все фикстуры finished job → 15/15 зелёных гейтов.
+* **Реальный вход → точный выход:** все фикстуры finished job → 15/15 зелёных гейтов
+  (после T28/T29 гейтов 17 — добавлены `build_bom.py --check` и
+  `place-project.js --check`; на чистом клоне 13/17, четыре пропускаются
+  без сырых документов заказчика).
 * **Команда:**
   ```sh
   python3 tools/verify_all.py
@@ -1096,6 +1099,69 @@ End Sub
   **Успех (дословно):** `EXPORT-SPEC PASS: 206 строк, кол-во 4408; листов 11;
   цены H/J пустые (ручной ввод)`, `TKP-FULL PASS: docx; 206 spec rows; …`.
 
+### T28. Количества строк 23–56 («Service») по формулам листа «1»
+
+* **Читать:** лист «1» `tkp/Gen_TKP.xlsm` (D23:D56, `VLOOKUP` в `Service!E:F`),
+  `roadmap/data/io_inputs.json` (параметры и столбцы 11 книг),
+  `roadmap/data/bom.json` (золотые количества), `tools/new_job.py` (скелет T26).
+* **Почему:** удалённый VBA-конфигуратор считал количества строк 23–56 формулами
+  книги; без переноса этих 19 формул Excel и Word по новому ТЗ выходили
+  пустыми — скелет не содержал ни строк спецификации, ни данных для раскладки.
+* **Менять:** новый `tools/build_bom.py` (стандартная библиотека, без openpyxl):
+  `service_table` (артикулы и профили `Service!E:F` из каталога проекта),
+  `DEFAULT_PARAMS` (D12/D13/D14–D17/B18/D18–D20 — значения шаблона, одинаковые
+  во всех 11 книгах), `compute_rows` (D23:D56, включая `D26 = f*ROUNDUP(SUM(G:AD)/P410)`,
+  `D33` через `MAX(0,D34+D35-4*D26/f)/ch33`, `D42`, `D44`, `D45`, `D47`, `D48`),
+  `plan_columns` (матрица `cols` из агрегатов Табл. А.2: сигналы и резерв в
+  основной физический столбец типа, HART → Q без резерва), `specification_rows`
+  (206 строк / 4 408 шт. / 20 артикулов), `apply(project)`, `--check`.
+  `tools/new_job.py`: раздел `io_inputs` в скелете (C23:C56 = `ROW_ARTICLES`,
+  D* = `DEFAULT_PARAMS`, `cols` = `plan_columns(Табл. А.2)`), каталог платформы
+  из `project/anonymised-project.json`, предупреждение о выборе PDF без `--pdf`,
+  понятная ошибка разбора ТЗ вместо трейсбека.
+  **Не трогать:** `roadmap/data/io_inputs.json`, `bom.json`, `project/anonymised-project.json`.
+* **Не трогать:** подгонку формул под ответ: приоритет — дословный перенос
+  формул листа «1», совпадение с золотыми количествами обязательно для всех 11 книг.
+* **Реальный вход → точный выход:** 11 книг — количества D23:D56 совпадают
+  по всем артикулам; матрица из Табл. А.2 воспроизводит O/Q/U/W/AB каждой книги;
+  пересчёт даёт спецификацию finished job **206 строк / 4 408 шт. / 20 артикулов**;
+  синтетическое ТЗ (2 пары) — 38 строк / 257 шт.
+* **Команда:**
+  ```sh
+  python3 tools/build_bom.py --check
+  python3 tools/build_bom.py --project project/X.json [--out project/Y.json]
+  ```
+  **Успех (дословно):** `BOM PASS: 11/11 книг — количества строк 23–56 совпали
+  с кэшем D23:D56; матрица из Табл. А.2 совпала по O/Q/U/W/AB; спецификация
+  206 строк / 4408 шт. / 20 артикулов`.
+
+### T29. Раскладка по шкафам и рейкам для файла проекта
+
+* **Читать:** `src/placement.js` (`placeControllerPair`, `DEF_ROWS`, `IO_ERRORS`),
+  `project/placement.json` (вывод макроса, 1 539 позиций), `tools/build_tkp_full.py`.
+* **Менять:** новый `scripts/place-project.js` — `src/placement.js` по разделу
+  `io_inputs` и строкам `specification` проекта (без `io_inputs` берётся
+  `roadmap/data/io_inputs.json`): пишет `placement` (`items`, `rails`,
+  `saved_D21`, диалог), перестраивает `cabinets` под фактическое число шкафов
+  и реек, ставит `tkp.G10` = сумма сохранённых D21 (инвариант `tkp/work_lines.py`)
+  и `D21` в `io_inputs` — после этого `build_bom.py` уточняет строки 45–46;
+  `--check` сверяет item-by-item с сохранённым выводом макроса.
+  `tools/build_tkp_full.py`: число пар в строке «Итого» таблицы шкафов — из
+  проекта, а не константа «11 пар».
+  **Не трогать:** `src/placement.js` (движок), `project/placement.json`.
+* **Не трогать:** происхождение `source` при повторном прогоне, если значение
+  не изменилось (иначе finished job перестаёт быть неподвижной точкой).
+* **Реальный вход → точный выход:** finished job — 1 539 позиций / 25 шкафов /
+  200 реек, `G10` не меняется, `cabinets` не меняются; синтетическое ТЗ —
+  72 позиции / 2 шкафа / 16 реек.
+* **Команда:**
+  ```sh
+  node scripts/place-project.js --check
+  node scripts/place-project.js --project project/X.json
+  ```
+  **Успех (дословно):** `PLACE PASS: 1539 позиций / 25 шкафов / 200 реек —
+  совпало с project/placement.json (вывод макроса, item-by-item)`.
+
 ---
 
 ## E. Финальная приёмка (шаг 5 повторяется на объединённом инструменте)
@@ -1171,4 +1237,4 @@ End Sub
     `docProps/core.xml/@modified` (время сохранения).
 
 Команда приёмки T1–T8: `node --test tests/acceptance.test.js && python3 roadmap/tools/verify_roadmap.py` → `ACCEPTANCE PASS …` и `ALL ROADMAP FIXTURES PASS`; отчёт повторной сверки — `roadmap/acceptance-report.md`.
-Команда приёмки T9–T27 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 15/15 gates (T1–T27)`, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `NEW-JOB PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `EXPORT-SPEC PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 184`.
+Команда приёмки T9–T29 (и всей приёмки E): `python3 tools/verify_all.py` → `VERIFY-ALL PASS: 17/17 gates (T1–T29)` с сырыми документами заказчика / `13/17` на чистом клоне, включая `BAS-RESTORE PASS …`, `TZ-ANON PASS …`, `TZ-INGEST PASS …`, `NEW-JOB PASS …`, `TZ-EXTRACT PASS …`, `EXCEL-WRITE PASS …`, `SIGNAL-MAP PASS …`, `BOM PASS …`, `PLACE PASS …`, `TKP-FULL PASS …`, `BOOK-FILL PASS …`, `SIGNAL-REGISTER PASS …`, `EXPORT-SPEC PASS …`, `ALL ROADMAP FIXTURES PASS`, `ACCEPTANCE PASS …`, `# pass 190`.

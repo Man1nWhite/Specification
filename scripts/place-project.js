@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+// T29: раскладка шкафов по DIN-рейкам из файла проекта (мост «проект → Word/Excel»).
+//
+// Считает `placement` тем же движком, что вкладка «Раскладка IO»
+// (`src/placement.js`), и записывает раздел в общий файл проекта. Раньше
+// раскладка существовала только как результат макроса в `roadmap/data/*` и как
+// чертёж в браузере: ни Word, ни Excel не могли её получить для нового объекта.
+//
+// Вход: раздел `io_inputs` проекта (параметры листа «1» и матрица столбцов,
+// заполняет `tools/new_job.py`) + раздел `specification` (количества строк
+// 23–56, считает `tools/build_bom.py`). Для finished job, где `io_inputs` в
+// проекте нет, матрица берётся из `roadmap/data/io_inputs.json` (тот же вход,
+// на котором проверен движок).
+//
+// Команда:
+//   node scripts/place-project.js --check
+//   node scripts/place-project.js --project project/new-project.json [--out …]
+//
+// --check сверяет результат с `project/placement.json` (1 539 позиций,
+// 25 шкафов, 200 реек) — то есть с сохранённым выводом макроса, item-by-item.
+const fs = require('node:fs');
+const path = require('node:path');
+const placement = require('../src/placement.js');
+
+const ROOT = path.join(__dirname, '..');
+const DEFAULT_PROJECT = path.join(ROOT, 'project', 'anonymised-project.json');
+const DEFAULT_IO = path.join(ROOT, 'roadmap', 'data', 'io_inputs.json');
+const CHANNELS = ['di', 'do', 'ai', 'ao'];
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const pv = (value) => (value && typeof value === 'object' && 'value' in value ? value.value : value);
+// Сравнение «по значению»: порядок ключей в файле проекта не значим.
+const canon = (value) =>
+  Array.isArray(value)
+    ? value.map(canon)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, canon(value[key])]),
+        )
+      : value;
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+function bomFor(project, kp) {
+  const rows = (project.specification && project.specification.rows) || [];
+  const out = {};
+  for (const row of rows) {
+    if (pv(row.kp) !== kp) continue;
+    const article = String(pv(row.article));
+    out[article] = (out[article] || 0) + Number(pv(row.quantity));
+  }
+  return out;
+}
+
+function pairsOf(project, ioFile) {
+  const own = project.io_inputs && project.io_inputs.controller_pairs;
+  if (own && Object.keys(own).length) return own;
+  if (ioFile && fs.existsSync(ioFile)) return readJson(ioFile).controller_pairs || {};
+  return {};
+}
+
+function buildPlacement(project, ioFile) {
+  const pairs = pairsOf(project, ioFile);
+  const keys = Object.keys(pairs);
+  if (!keys.length) {
+    throw new Error(
+      'в проекте нет раздела io_inputs и не найден файл матрицы листа «1» — ' +
+        'сначала tools/new_job.py (для finished job: --io roadmap/data/io_inputs.json)',
+    );
+  }
+  const catalog = project.catalog || { articles: [] };
+  const controllerPairs = {};
+  let items = 0;
+  let rails = 0;
+  let cabinets = 0;
+  for (const kp of keys) {
+    const bom = bomFor(project, kp);
+    if (!Object.keys(bom).length) {
+      throw new Error(`${kp}: в спецификации нет позиций — сначала tools/build_bom.py`);
+    }
+    let result;
+    try {
+      result = placement.placeControllerPair(pairs[kp], bom, catalog);
+    } catch (err) {
+      throw new Error(`${kp}: ${err.message}${err.code ? ` (код ${err.code})` : ''}`, { cause: err });
+    }
+    controllerPairs[kp] = result;
+    items += result.total_items;
+    rails += result.rail_count;
+    cabinets += result.used_cabinets;
+  }
+  return {
+    section: {
+      source: {
+        document: 'scripts/place-project.js',
+        page: null,
+        locator: 'раскладка src/placement.js по разделам io_inputs + specification',
+        section: null,
+      },
+      status: 'derived',
+      total_items: items,
+      controller_pairs: controllerPairs,
+    },
+    items,
+    rails,
+    cabinets,
+  };
+}
+
+// Шкафы проекта приводятся к фактической раскладке: число шкафов и реек в них
+// берутся из результата, итоги каналов остаются на первом шкафу пары (Табл. А.2
+// даёт каналы только по контроллерной паре, а не по шкафу — docs/ROADMAP.md A3).
+function applyCabinets(project, section) {
+  if (!Array.isArray(project.cabinets) || !project.cabinets.length) return;
+  const byKp = new Map();
+  for (const cab of project.cabinets) {
+    const kp = String(pv(cab.kp));
+    if (!byKp.has(kp)) byKp.set(kp, []);
+    byKp.get(kp).push(cab);
+  }
+  const out = [];
+  for (const [kp, list] of byKp) {
+    const pair = section.controller_pairs[kp];
+    if (!pair) {
+      out.push(...list);
+      continue;
+    }
+    const railsPer = {};
+    for (const rail of pair.rails) {
+      const n = String(rail.cabinet);
+      railsPer[n] = (railsPer[n] || 0) + 1;
+    }
+    const template = list[0];
+    for (let n = 1; n <= pair.cabinet_count; n++) {
+      const existing = list.find((cab) => Number(pv(cab.cabinet_no)) === n);
+      const cab = existing ? { ...existing } : JSON.parse(JSON.stringify(template));
+      cab.id = existing ? cab.id : `${kp}-C${n}`;
+      cab.cabinet_no = n;
+      cab.rail_count = railsPer[String(n)] || 0;
+      if (!existing) {
+        const totals = {};
+        for (const key of CHANNELS) {
+          const wrap = template.signal_totals[key];
+          totals[key] = { ...wrap, value: 0 };
+        }
+        cab.signal_totals = totals;
+      }
+      out.push(cab);
+    }
+  }
+  project.cabinets = out;
+}
+
+// Инварианты, которые держит остальной инструмент:
+//   * G10 «Сводной спецификации» = сумма сохранённых D21 (tkp/work_lines.py);
+//   * D21 каждой пары = число шкафов после раскладки (строки 45–46 — блоки
+//     питания, они не размещаются на рейках, поэтому второй прогон
+//     tools/build_bom.py уточняет их количества).
+function applyWorkInputs(project, section) {
+  let used = 0;
+  for (const pair of Object.values(section.controller_pairs)) used += pair.saved_D21;
+  if (project.tkp && project.tkp.G10) {
+    // Совпало с уже записанным значением — происхождение не переписываем:
+    // повторный прогон на finished job должен быть no-op.
+    if (Number(pv(project.tkp.G10)) === used) return;
+    project.tkp.G10 = {
+      ...project.tkp.G10,
+      value: used,
+      status: 'derived',
+      source: {
+        document: 'scripts/place-project.js',
+        page: null,
+        locator: 'сумма сохранённых D21 по всем парам',
+        section: null,
+      },
+    };
+  }
+  const own = project.io_inputs && project.io_inputs.controller_pairs;
+  if (!own) return;
+  for (const [kp, pair] of Object.entries(section.controller_pairs)) {
+    const entry = own[kp];
+    if (!entry) continue;
+    entry.saved_D21 = pair.saved_D21;
+    entry.params = { ...(entry.params || {}), D21: pair.saved_D21 };
+  }
+}
+
+function check(projectFile, ioFile) {
+  const project = readJson(projectFile);
+  const expected = readJson(path.join(ROOT, 'project', 'placement.json'));
+  const { section, items, rails, cabinets } = buildPlacement(project, ioFile);
+  const before = JSON.stringify(project.cabinets);
+  const g10 = JSON.stringify(project.tkp && project.tkp.G10);
+  applyCabinets(project, section);
+  applyWorkInputs(project, section);
+  if (JSON.stringify(project.tkp && project.tkp.G10) !== g10) {
+    throw new Error('G10 finished job изменился бы при повторной раскладке');
+  }
+  if (items !== 1539 || rails !== 200 || cabinets !== 25) {
+    throw new Error(`раскладка ${items} позиций / ${rails} реек / ${cabinets} шкафов`);
+  }
+  // Источник отличается намеренно (макрос против движка); сверяются данные.
+  if (!same(section.controller_pairs, expected.controller_pairs)) {
+    throw new Error('раскладка разошлась с project/placement.json');
+  }
+  if (section.total_items !== expected.total_items) {
+    throw new Error(`позиций ${section.total_items} != ${expected.total_items}`);
+  }
+  if (JSON.stringify(project.cabinets) !== before) {
+    throw new Error('шкафы finished job изменились бы при повторной раскладке');
+  }
+  for (const [kp, pair] of Object.entries(expected.controller_pairs)) {
+    const got = section.controller_pairs[kp];
+    if (got.total_items !== pair.total_items || got.saved_D21 !== pair.saved_D21) {
+      throw new Error(`${kp}: ${got.total_items}/${got.saved_D21} != ${pair.total_items}/${pair.saved_D21}`);
+    }
+  }
+  console.log(
+    `PLACE PASS: ${items} позиций / ${cabinets} шкафов / ${rails} реек — ` +
+      'совпало с project/placement.json (вывод макроса, item-by-item)',
+  );
+}
+
+function main(argv) {
+  const args = { check: false, project: DEFAULT_PROJECT, io: DEFAULT_IO, out: null };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--check') args.check = true;
+    else if (argv[i] === '--project') args.project = path.resolve(argv[++i]);
+    else if (argv[i] === '--io') args.io = path.resolve(argv[++i]);
+    else if (argv[i] === '--out') args.out = path.resolve(argv[++i]);
+    else throw new Error(`неизвестный аргумент: ${argv[i]}`);
+  }
+  if (args.check) {
+    check(args.project, args.io);
+    return 0;
+  }
+  const project = readJson(args.project);
+  const { section, items, rails, cabinets } = buildPlacement(project, args.io);
+  // Повторный прогон на том же проекте не должен переписывать происхождение:
+  // если числа совпали с уже сохранённой раскладкой, её source остаётся.
+  const previous = project.placement;
+  if (previous && same(previous.controller_pairs, section.controller_pairs)) {
+    section.source = previous.source;
+    section.status = previous.status;
+  }
+  project.placement = section;
+  applyCabinets(project, section);
+  applyWorkInputs(project, section);
+  const out = args.out || args.project;
+  fs.writeFileSync(out, JSON.stringify(project, null, 1) + '\n');
+  const shown = path.relative(ROOT, out).startsWith('..') ? out : path.relative(ROOT, out);
+  console.log(
+    `written ${shown}: раскладка ${items} позиций / ${cabinets} шкафов / ${rails} реек; ` +
+      'следующий шаг — tools/build_tkp_full.py / tools/export_spec_excel.py',
+  );
+  return 0;
+}
+
+if (require.main === module) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (err) {
+    console.error(`ошибка: ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { buildPlacement, applyCabinets, applyWorkInputs, bomFor, pairsOf };

@@ -44,6 +44,15 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # Тесты T26/T28/T29 прогоняют tools/*.py как чёрный ящик (синтетическое
+      # ТЗ → проект → BOM → раскладка → Excel). Без pypdf/openpyxl они
+      # молча пропускались — то есть путь нового объекта в CI не проверялся.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - run: python -m pip install -r tools/requirements.txt
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
@@ -61,6 +70,12 @@ jobs:
           cache: npm
       # Пороги зашиты в npm run test:coverage: падение покрытия ниже
       # 95% строк / 90% ветвей валит джобу, а не только пишет в лог.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - run: python -m pip install -r tools/requirements.txt
       - run: npm ci
       - run: npm run test:coverage
 
@@ -87,8 +102,8 @@ jobs:
       - run: python tkp/tools/sync_assets.py --check
       - run: PYTHONPATH=tkp python -m unittest discover -s tkp/tests -v
 
-  roadmap-t9-t27:
-    name: ROADMAP T9–T27 (PDF → ТЗ → Excel / signals / Word / UI)
+  roadmap-t9-t29:
+    name: ROADMAP T9–T29 (PDF → ТЗ → BOM → раскладка → Excel / Word / UI)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -127,6 +142,10 @@ jobs:
         run: python3 tools/ingest_tz.py --check
       - if: steps.rawnew.outputs.present == 'true'
         run: python3 tools/new_job.py --check
+      # T28/T29 собирают из скелета ТЗ строки спецификации и раскладку: без них
+      # Excel и Word по новому объекту выходят пустыми.
+      - run: python3 tools/build_bom.py --check
+      - run: node scripts/place-project.js --check
       - run: python3 tools/extract_tz.py --check
       - run: python3 tools/write_positions.py --check
       - run: python3 tools/build_signal_map.py --check

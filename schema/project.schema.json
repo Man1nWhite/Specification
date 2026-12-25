@@ -162,10 +162,10 @@
         "sha256"
       ],
       "properties": {
-      "path": {
-        "type": "string",
-        "pattern": "\\.csv$"
-      },
+        "path": {
+          "type": "string",
+          "pattern": "\\.csv$"
+        },
         "rows": {
           "$ref": "#/$defs/inputInteger"
         },
@@ -353,6 +353,37 @@
             "additionalProperties": {
               "$ref": "#/$defs/inputValue"
             }
+          }
+        },
+        "io": {
+          "description": "Ввод вкладки «Раскладка IO» (параметры листа «1»). Пишется интерфейсом; в файлах из макроса ключа нет.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "io_inputs": {
+      "description": "Параметры и столбцы листа «1» по контроллерным парам: вход tools/build_bom.py (строки 23–56) и scripts/place-project.js. У проектов, собранных только из вывода макроса, раздела нет.",
+      "type": "object",
+      "required": [
+        "source",
+        "status",
+        "controller_pairs"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/provenance"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "controller_pairs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ioPair"
           }
         }
       },
@@ -967,6 +998,34 @@
         },
         "source": {
           "$ref": "#/$defs/provenance"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ioPair": {
+      "type": "object",
+      "required": [
+        "params",
+        "cols"
+      ],
+      "properties": {
+        "source_book": {
+          "type": "string"
+        },
+        "saved_D21": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "cols": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "dialog": {
+          "type": "string"
         }
       },
       "additionalProperties": false

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T19: один вход для всех проверок T1–T27 (локальный gate объединённого инструмента).
+"""T19: один вход для всех проверок T1–T29 (локальный gate объединённого инструмента).
 
 Запускает по порядку все фикстурные/регрессионные проверки и падает на первой
 ошибке. Для CI остаются отдельные джобы `.github/workflows/merged-ci.yml`.
@@ -38,12 +38,22 @@ STEPS = [
     ("T13 PDF → TZ", [sys.executable, "tools/anonymise_tz.py", "--check"]),
     ("T22 приёмка загруженного ТЗ", [sys.executable, "tools/ingest_tz.py", "--check"]),
     ("T26 новый проект из ТЗ", [sys.executable, "tools/new_job.py", "--check"]),
+    # T28/T29 идут сразу за T26: без них скелет нового ТЗ остаётся без строк
+    # спецификации и без раскладки, и Excel/Word выходят пустыми.
+    (
+        "T28 количества строк 23–56 (BOM)",
+        [sys.executable, "tools/build_bom.py", "--check"],
+    ),
     ("T9 TZ → входы", [sys.executable, "tools/extract_tz.py", "--check"]),
     (
         "T10 Excel IO/расположение",
         [sys.executable, "tools/write_positions.py", "--check"],
     ),
     ("T11 привязка сигналов", [sys.executable, "tools/build_signal_map.py", "--check"]),
+    (
+        "T29 раскладка по шкафам",
+        ["node", "scripts/place-project.js", "--check"],
+    ),
     ("T12/T15/T21 Word ТКП", [sys.executable, "tools/build_tkp_full.py", "--check"]),
     ("T14/T20 настоящие .xlsm", [sys.executable, "tools/fill_books.py", "--check"]),
     (
@@ -56,8 +66,8 @@ STEPS = [
     ),
     ("T1–T8 фикстуры", [sys.executable, "roadmap/tools/verify_roadmap.py"]),
     ("T1–T8 приёмка", ["node", "--test", "tests/acceptance.test.js"]),
-    ("T1–T27 Structural-Scheme + UI", ["npm", "test"]),
-    ("T1–T27 детерминизм генераторов", [sys.executable, "tools/check_determinism.py"]),
+    ("T1–T29 Structural-Scheme + UI", ["npm", "test"]),
+    ("T1–T29 детерминизм генераторов", [sys.executable, "tools/check_determinism.py"]),
 ]
 
 
@@ -97,7 +107,7 @@ def main() -> int:
         print(f"ok   {title}: {last}", flush=True)
         passed += 1
     note = f", пропущено без сырого входа: {skipped}" if skipped else ""
-    print(f"VERIFY-ALL PASS: {passed}/{len(STEPS)} gates (T1–T27){note}")
+    print(f"VERIFY-ALL PASS: {passed}/{len(STEPS)} gates (T1–T29){note}")
     return 0
 
 

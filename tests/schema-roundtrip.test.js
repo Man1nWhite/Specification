@@ -77,3 +77,53 @@ test('изменённое состояние merged-проекта пережи
   assert.deepEqual(back, state, 'правки количеств и имени откатываются при перезагрузке');
   assertSchemaValid(JSON.parse(out));
 });
+
+test('ввод «Раскладка IO» и раздел io_inputs проходят схему', { skip: SCHEMA_SKIP }, () => {
+  // Интерфейс пишет scheme.io (параметры листа «1»), tools/new_job.py — раздел
+  // io_inputs. Раньше и то и другое схема отвергала: `$.scheme: unexpected
+  // property 'io'`, и сохранённый проект становился невалидным.
+  const state = core.normalizeState(raw);
+  state.io = { ...(state.io || {}), railLen: 1800, railsPerCab: 8, reserve: 0.25, p410: 3 };
+  const parsed = JSON.parse(core.serializeState(state));
+  assert.ok(parsed.scheme.io, 'scheme.io сохраняется');
+  assert.equal(parsed.scheme.io.railLen, 1800);
+  assertSchemaValid(parsed);
+
+  // Файл с provenance пишет те же поля парами {value,status,source} и строки IO
+  // отдельными пакетами — схема должна принимать обе формы.
+  const wrapped = JSON.parse(JSON.stringify(parsed));
+  const src = { document: 'Gen_TKP.xlsm', page: null, locator: 'лист «1»', section: null };
+  wrapped.scheme.io = {
+    railLen: { value: 1800, status: 'stated', source: src },
+    railsPerCab: { value: 8, status: 'stated', source: src },
+    reserve: { value: 0.2, status: 'stated', source: src },
+    ctrlPair: { value: 'Yes', status: 'stated', source: src },
+    p410: { value: 2, status: 'stated', source: src },
+    rows: [
+      {
+        row: { value: 27, status: 'stated', source: src },
+        name: { value: 'PS.4/24', status: 'stated', source: src },
+        qty: { value: 2, status: 'stated', source: src },
+      },
+    ],
+  };
+  assertSchemaValid(wrapped);
+
+  // Минимальный io_inputs: params/cols свободной формы, provenance обязателен.
+  const minimal = JSON.parse(JSON.stringify(parsed));
+  minimal.io_inputs = {
+    source: { document: 'tools/new_job.py', page: null, locator: 'ioPair', section: null },
+    status: 'derived',
+    controller_pairs: {
+      'КП-1': { params: { C23: 'АРКС400.P410', D21: 2 }, cols: { DI: { signals: 10 } } },
+    },
+  };
+  assertSchemaValid(minimal);
+
+  // Лишнее поле в паре — ошибка, а не тихий проход.
+  minimal.io_inputs.controller_pairs['КП-1'].extra = 1;
+  assert.throws(() => assertSchemaValid(minimal));
+  // Без cols пара неполна.
+  delete minimal.io_inputs.controller_pairs['КП-1'].cols;
+  assert.throws(() => assertSchemaValid(minimal));
+});

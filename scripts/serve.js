@@ -36,6 +36,21 @@ const SECURITY_HEADERS = {
   ].join('; '),
 };
 
+// Предпросмотр в хостингах/IDE открывает страницу во встроенном фрейме, а
+// X-Frame-Options: DENY и frame-ancestors 'none' его блокируют и оставляют
+// пустое окно. ALLOW_EMBED=1 осознанно снимает только эти две директивы;
+// остальная политика и список отдаваемых файлов не меняются.
+const headersFor = (embed) => {
+  if (!embed) return SECURITY_HEADERS;
+  const relaxed = { ...SECURITY_HEADERS };
+  delete relaxed['X-Frame-Options'];
+  relaxed['Content-Security-Policy'] = SECURITY_HEADERS['Content-Security-Policy']
+    .split('; ')
+    .map((d) => (d.startsWith('frame-ancestors') ? 'frame-ancestors *' : d))
+    .join('; ');
+  return relaxed;
+};
+
 // По умолчанию отдаём только файлы, которые нужны самой странице: индекс,
 // src/ и vendor/. Остальное (io-vba/ с исходными документами заказчика, tkp/,
 // project/, tests/, tools/, схема) — не публичное: dev-сервер не должен
@@ -66,18 +81,20 @@ function resolveFile(reqUrl, root = ROOT) {
   return { status: 200, file };
 }
 
-function createServer(root = ROOT) {
+function createServer(root = ROOT, options = {}) {
+  const embed = options.embed === undefined ? process.env.ALLOW_EMBED === '1' : options.embed;
+  const headers = headersFor(embed);
   return http.createServer((req, res) => {
     // Сервер только читает файлы: остальным методам — явный 405 со списком
     // разрешённых. HEAD получает заголовки без тела, как требует HTTP.
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD', ...SECURITY_HEADERS });
+      res.writeHead(405, { Allow: 'GET, HEAD', ...headers });
       res.end('Method not allowed');
       return;
     }
     const head = req.method === 'HEAD';
-    const respond = (status, headers, body) => {
-      res.writeHead(status, { ...SECURITY_HEADERS, ...headers });
+    const respond = (status, extra, body) => {
+      res.writeHead(status, { ...headers, ...extra });
       res.end(head ? undefined : body);
     };
     const { status, file } = resolveFile(req.url, root);
@@ -137,4 +154,4 @@ if (require.main === module) {
   createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
 }
 
-module.exports = { createServer, resolveFile };
+module.exports = { createServer, resolveFile, headersFor };

@@ -19,6 +19,9 @@ This repository bundles three tools that share one project file:
 - **ТКП generator** (`tkp/`) — Python generator of the commercial-proposal Word document (Python 3.10+).
 - **IO placement oracle** (`io-vba/tools/plan-spec.py`) — independent Python oracle of the rail
   packing algorithm; raw customer inputs live only in your local checkout (see `io-vba/README.md`).
+- **New ТЗ → Excel/Word** (`tools/new_job.py` → `tools/build_bom.py` → `node scripts/place-project.js`
+  → `tools/export_spec_excel.py` / `tools/build_tkp_full.py`) — turns a customer PDF into project
+  skeleton, specification rows and per-cabinet module placement.
 
 Development: `npm ci && npm run lint && npm run format:check && npm test`; `npm run test:coverage`
 enforces the 95 % lines / 90 % branches coverage gate. CI runs all of the above plus Python
@@ -35,13 +38,32 @@ enforces the 95 % lines / 90 % branches coverage gate. CI runs all of the above 
 | `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (движок раскладки DIN-реек — вкладка «Раскладка IO», входит в страницу), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер) |
 | `tkp/` | Генератор ТКП (Word Приложение 3) из `Gen_TKP.xlsm`: `generate_tkp.py`, дифференциальные тесты VBA/Python (`PYTHONPATH=tkp`, Python 3.10+) |
 | `io-vba/` | Python-оракул укладчика `tools/plan-spec.py`; сырые документы finished job (ТЗ и 11 книг, папка `2026-11-23/`) — **локальный вход**: в `.gitignore` (только эта папка), читают их `tools/ingest_tz.py`, `anonymise_tz.py`, `fill_books.py`; ТЗ новых объектов в датированных папках читает `tools/new_job.py` — см. `io-vba/README.md` |
-| `tools/` | Генераторы полного пути ТЗ → Excel/Word: `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `build_tkp_full.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `new_job.py` (новый объект из ТЗ), `export_spec_excel.py` (спецификация в Excel без цен), `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
+| `tools/` | Генераторы полного пути ТЗ → Excel/Word: `new_job.py` (новый объект из ТЗ: скелет проекта + `io_inputs`), `build_bom.py` (строки спецификации 23–56 по формулам листа «1»), `export_spec_excel.py` (спецификация в Excel без цен), `build_tkp_full.py` (Word ТКП с таблицами IO), `anonymise_tz.py`, `ingest_tz.py`, `extract_tz.py`, `write_positions.py`, `build_signal_map.py`, `fill_books.py`, `write_signal_register.py`, `build_catalog.py`, `import_macro_dump.py`, `check_determinism.py`, `verify_all.py` (все проверки одной командой) |
+| `scripts/place-project.js` | Раскладка по рейкам для файла проекта: `src/placement.js` на `io_inputs` + спецификации → раздел `placement` и шкафы; совпадает с выводом макроса item-by-item (1 539 позиций / 25 шкафов / 200 реек) |
 | `roadmap/`, `schema/`, `project/` | Фикстуры и схема общего файла проекта (`project.schema.json`, `anonymised-project.json` — дубликаты в `project/` и `roadmap/`, сверяются тестом), план слияния в `docs/ROADMAP.md` |
 
 Python-части требуют установленных зависимостей: `pip install -r tkp/requirements-dev.txt -r tools/requirements.txt`
-(`tools/requirements.txt` — pypdf и ruff для `tools/`, `io-vba/tools` и `roadmap/tools`, их обновляет Dependabot).
-Локальный прогон всех проверок (T1–T27) — `python3 tools/verify_all.py`
-(использует тот же интерпретатор, что и сам скрипт).
+(`tools/requirements.txt` — pypdf, openpyxl и ruff для `tools/`, `io-vba/tools` и `roadmap/tools`, их обновляет Dependabot).
+Локальный прогон всех проверок (T1–T29) — `python3 tools/verify_all.py`
+(использует тот же интерпретатор, что и сам скрипт): 17 гейтов, из них 4 требуют сырых документов
+заказчика и на чистом клоне пропускаются (`VERIFY-ALL PASS: 13/17 gates`).
+
+### Новое ТЗ → Excel и Word
+
+```bash
+python3 tools/new_job.py --pdf io-vba/Projects/<дата>/ТЗ.pdf \
+    --code TZ-NEW-001 --customer "…" --object "…" --out project/new-project.json
+python3 tools/build_bom.py --project project/new-project.json
+node scripts/place-project.js --project project/new-project.json
+python3 tools/build_bom.py --project project/new-project.json   # уточняет строки 45–46 по D21
+python3 tools/export_spec_excel.py --project project/new-project.json --out spec.xlsx
+python3 tools/build_tkp_full.py --project project/new-project.json --out tkp.docx
+```
+
+Цены (колонки H/J) и завод-изготовитель чужих артикулов заполняет человек: инструмент их не
+выдумывает. Числа на синтетическом ТЗ (2 контроллерные пары, `tests/fixtures/tz-sample.pdf`):
+38 строк / 257 шт. спецификации, 2 шкафа / 16 реек / 72 позиции — эта цепочка проверяется тестом
+`tests/new-job.test.js`.
 
 ## Запуск
 
