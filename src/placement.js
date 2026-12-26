@@ -60,17 +60,65 @@
   // (анонимизированный артикульный справочник; ключ — short name из 1!C).
   // Встроенный запас — для расчёта без загруженного файла проекта; при
   // наличии раздела catalog (раздел общего файла проекта) берётся оттуда.
+  // Значения сверены с листом «Service» Macro-книг (Example.xlsm и КП-1…10
+  // IO-Distribution): AIO.2.32 — 170 мм, AIO.2.16/2.08 — 165, DIO.32 — 165,
+  // KDO.8R — 120. DEF_LENS_FALLBACK ниже — это «запас» макроса на случай,
+  // когда ширины в Service нет (164/110/100), а не реальные ширины.
   const SERVICE_WIDTH = {
     'PS.4/24': 45,
+    'AIO.2.32/0.CLU22': 170,
+    'AIO.2.32/2.CLU22': 170,
+    'AIO.2.16/0.CLU2': 165,
+    'AIO.2.16/2.CLU2': 165,
+    'AIO.2.08/0.CLU2': 165,
+    'AIO.2.08/2.CLU2': 165,
+    'AIO.3.12/0.CLU2': 174,
+    'AIO.3.12/6.CLU2': 174,
+    'AIO.3.00/6.CLU2': 174,
     'AIO.1.16/0.CLU2': 165,
     'AIO.1.16/2.CLU2': 165,
+    'AIO.1.08/0.CLU2': 165,
+    'AIO.1.08/2.CLU2': 165,
     'AIO.1.00/2.CLU2': 165,
     'DIO.64.CLD': 165,
+    'DIO.32.CLD': 165,
+    'KDI.8AC220': 120,
+    'KDI.8DC220': 120,
+    'KDI.8AC24': 120,
     'KDI.8DC24': 120,
+    'KDO.8R': 120,
     'KDO.8SR': 110,
     'TREI S240HC-0': 112,
+    'KR-HART-MUX8.M3': 23,
+    'MOXA NPORT 5232I': 67,
+    'КА5003Ex-02': 18,
+    'КА5013Ех-10': 13,
+    'КА5241Ex-01': 13,
+    'ЛПА-350-110': 13,
+    'ЛПА-350-220': 13,
+    'БИ-004-Б': 23,
+    'ЛПА-151-111': 23,
+    'ЛПА-151-211': 23,
+    'ЛПА-310-100': 13,
+    'ЛПА-310-200': 13,
+    'ЛПА-340-100': 13,
+    'ЛПА-340-200': 13,
+    'ЛПА-142-101': 23,
+    'ЛПА-142-201': 23,
+    'ЛПА-140-101': 23,
+    'ЛПА-140-201': 23,
+    'ЛПА-141-201': 13,
+    'ЛПА-141-301': 23,
+    'ЛПА-141-401': 23,
   };
-  const SERVICE_CHANNELS = { 'KDI.8DC24': 8, 'KDO.8SR': 8 };
+  const SERVICE_CHANNELS = {
+    'KDI.8AC220': 8,
+    'KDI.8DC220': 8,
+    'KDI.8AC24': 8,
+    'KDI.8DC24': 8,
+    'KDO.8R': 8,
+    'KDO.8SR': 8,
+  };
 
   // Коды ошибок конфигуратора (таблица «Ошибки» README io-vba): номер в
   // окне — «код N». Тексты — короткие пояснения для интерфейса.
@@ -164,11 +212,27 @@
     if (!bom || typeof bom !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = io.params || {};
     const mods = []; // 0-based; mIdx = i + 1
+    const usedBarrierByArticle = Object.create(null);
     DEF_ROWS.forEach((row, t) => {
       const full = params[`C${row}`];
       if (typeof full !== 'string') return;
-      const qty = readQuantity(own(bom, full), `количество строки ${row}`);
+      let qty = readQuantity(own(bom, full), `количество строки ${row}`);
       if (!qty) return;
+      // Две барьерные строки (например, 53 DI/DO 24 Exi и 54 NAMUR) могут
+      // использовать один артикул (ЛПА-340-100): суммарный BOM не должен
+      // задваиваться; при наличии явного params[`D${row}`] берётся доля строки.
+      if (isBarrier(row)) {
+        const already = usedBarrierByArticle[full] || 0;
+        const remaining = Math.max(0, qty - already);
+        if (own(params, `D${row}`) !== undefined && own(params, `D${row}`) !== null && own(params, `D${row}`) !== '') {
+          const explicit = readQuantity(own(params, `D${row}`), `количество D${row}`);
+          qty = Math.min(explicit, remaining);
+        } else {
+          qty = remaining;
+        }
+        usedBarrierByArticle[full] = already + qty;
+        if (!qty) return;
+      }
       if (qty > PLAN_ITEM_LIMIT - mods.length) {
         throw new Error(`placement: превышен предел ${PLAN_ITEM_LIMIT} позиций раскладки`);
       }
