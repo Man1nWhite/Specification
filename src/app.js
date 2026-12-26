@@ -193,6 +193,7 @@
     ['op', 'Операторная'],
     ['srv', 'Серверная'],
     ['auto', 'Шкафы автоматики'],
+    ['quest', 'Опросный лист'],
     ['io', 'Раскладка IO'],
     ['summary', 'Сводка проекта'],
   ];
@@ -288,6 +289,8 @@
     // Живёт здесь, а не в ioTab — тот вызывается как обычная функция, хуки
     // в нём нарушали бы порядок. Снимок входа ловит устаревший результат.
     const [ioRes, setIoRes] = useState(null);
+    // Результат расчёта шкафов по опросному листу (вкладка «Опросный лист»).
+    const [questRes, setQuestRes] = useState(null);
     const [ioSig, setIoSig] = useState({
       aiTc: 0,
       aiRtd: 0,
@@ -937,6 +940,249 @@
       </div>`;
     };
 
+    // ---------- Вкладка «Опросный лист» ----------
+    // Строки участков как в бумажном опросном листе. Количества сигналов дают
+    // строки листа «1» (23–56) и DIN-раскладку по каждому участку; выгрузка —
+    // вход для tools/new_job.py --from-json / --from-csv, где считается проект,
+    // спецификация, Excel и Word. Итоги вкладки совпадают с Python-конвейером
+    // (тест сверяет строки с tools/build_bom.py).
+    const questionnaireTab = () => {
+      const q = state.questionnaire ? C.normalizeQuestionnaire(state.questionnaire) : null;
+      const plan = C.questionnairePlan({ ...state, questionnaire: q || { groups: [] } });
+      const setQuest = (patch, key) => {
+        setQuestRes(null);
+        setState(
+          (s) => ({
+            ...s,
+            questionnaire: { ...C.normalizeQuestionnaire(s.questionnaire), ...patch },
+          }),
+          key,
+        );
+      };
+      const setGroup = (id, field, value) =>
+        setState(
+          (s) => {
+            const cur = C.normalizeQuestionnaire(s.questionnaire);
+            return {
+              ...s,
+              questionnaire: {
+                ...cur,
+                groups: cur.groups.map((g) => (g.id === id ? { ...g, [field]: value } : g)),
+              },
+            };
+          },
+          'quest:' + id + ':' + field,
+        );
+      const addGroup = () =>
+        setState((s) => {
+          const cur = C.normalizeQuestionnaire(s.questionnaire);
+          return { ...s, questionnaire: { ...cur, groups: [...cur.groups, C.newQuestionnaireGroup({ questionnaire: cur })] } };
+        });
+      const delGroup = (id) =>
+        setState((s) => {
+          const cur = C.normalizeQuestionnaire(s.questionnaire);
+          return { ...s, questionnaire: { ...cur, groups: cur.groups.filter((g) => g.id !== id) } };
+        });
+      // Раскладка по участкам: строки листа «1» каждого участка → движок
+      // src/placement.js. Шкафы складываются в G10 так же, как их считает
+      // scripts/place-project.js после tools/build_bom.py.
+      const calcCabinets = () => {
+        const cur = C.normalizeQuestionnaire(state.questionnaire);
+        if (!cur.groups.length) return setQuestRes({ ok: false, message: 'добавьте хотя бы один участок' });
+        const cat = P.catalogMap(state.sections && state.sections.catalog);
+        const results = [];
+        let cabinets = 0;
+        let rails = 0;
+        let items = 0;
+        let failed = null;
+        for (const g of cur.groups) {
+          const planOne = C.planColumnsFromSignals(g, {
+            reservePercent: cur.reservePct,
+            reserveRounding: cur.reserveRounding,
+            namurRule: cur.namurRule,
+            namurBarrier: cur.namurBarrier,
+            ctrlPair: cur.ctrlPair,
+          });
+          const params = {
+            B18: (state.io && state.io.railLen) || C.IO_DEFAULTS.railLen,
+            D18: (state.io && state.io.railsPerCab) || C.IO_DEFAULTS.railsPerCab,
+            D19: (state.io && state.io.reserve) !== undefined ? state.io.reserve : C.IO_DEFAULTS.reserve,
+            D12: cur.ctrlPair,
+          };
+          const bom = Object.create(null);
+          if (planOne.p410 > 0) bom['АРКС400.P410'] = planOne.p410;
+          planOne.allColumns.forEach((c) => {
+            if (c.qty > 0) bom[c.article] = (bom[c.article] || 0) + c.qty;
+            if (C.IO_BARRIER_SET.has(c.row)) params['D' + c.row] = c.qty;
+            params['C' + c.row] = c.article;
+          });
+          try {
+            const out = P.placeControllerPair({ params }, bom, cat);
+            cabinets += out.used_cabinets;
+            rails += out.rail_count;
+            items += out.total_items;
+            results.push({ code: g.code, name: g.name, cabinets: out.used_cabinets, rails: out.rail_count, items: out.total_items });
+          } catch (e) {
+            failed = { code: g.code, message: e.message };
+            results.push({ code: g.code, name: g.name, cabinets: '—', rails: '—', items: '—', error: true });
+          }
+        }
+        setQuestRes({ ok: true, results, cabinets, rails, items, failed });
+      };
+      const exportJson = () =>
+        download(
+          new Blob([C.buildQuestionnaireJson(state)], { type: 'application/json;charset=utf-8' }),
+          C.projectFileName(state) + '_questionnaire.json',
+        );
+      const exportCsv = () =>
+        download(
+          new Blob(['\uFEFF' + C.buildQuestionnaireCsv(state)], { type: 'text/csv;charset=utf-8' }),
+          C.projectFileName(state) + '_questionnaire.csv',
+        );
+      const numField = (g, key, label) =>
+        html`<${Num} aria-label=${`${g.code || 'участок'}: ${label}`} value=${g[key]}
+          onChange=${(e) => setGroup(g.id, key, e.target.value === '' ? 0 : C.toCount(e.target.value))} />`;
+      const cols = [
+        ['aiTc', 'AI ТП'],
+        ['aiRtd', 'AI ТСП'],
+        ['ai420', 'AI 4–20'],
+        ['ao', 'AO'],
+        ['di24', 'DI 24В'],
+        ['diNamur', 'NAMUR'],
+        ['di220', 'DI 220В'],
+        ['do24', 'DO 24В'],
+        ['do220', 'DO 220В'],
+        ['fi', 'FI'],
+        ['ethernet', 'Ethernet'],
+      ];
+      return html`<div data-testid="quest-tab" className="space-y-4">
+        <div className="text-sm text-gray-600">
+          Количества сигналов по участкам — как в бумажном опросном листе. Итоги и шкафы считаются здесь же
+          (резерв +${plan.questionnaire.reservePct}% ${plan.questionnaire.reserveRounding}, NAMUR:
+          ${plan.questionnaire.namurRule === '1bar_2di' ? '2 DI + 1 барьер' : plan.questionnaire.namurRule === '1bar_1di' ? '1 DI + 1 барьер' : '1 DI без барьера'}),
+          а проект, спецификацию, Excel и Word — конвейером
+          <span className="font-mono text-xs"> tools/new_job.py --from-json </span>
+          по выгруженному файлу.
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-gray-50 rounded border border-gray-200">
+          <${Lbl} label="Резерв сигналов, %">
+            <input type="number" min="0" max="90" step="1" aria-label="Опросный лист: резерв, %"
+              value=${plan.questionnaire.reservePct}
+              onChange=${(e) => setQuest({ reservePct: e.target.value === '' ? 0 : Number(e.target.value) }, 'quest:reserve')}
+              className="border border-gray-300 rounded px-2 py-1 text-sm w-20" />
+          <//>
+          <${Lbl} label="Резерв ЦП (D12)">
+            <${Sel} aria-label="Опросный лист: D12" value=${plan.questionnaire.ctrlPair}
+              onChange=${(e) => setQuest({ ctrlPair: e.target.value }, 'quest:d12')}>
+              <option value="Yes">Yes (2× P410)</option><option value="No">No (1× P410)</option><//>
+          <//>
+          <${Lbl} label="Правило NAMUR">
+            <${Sel} aria-label="Опросный лист: правило NAMUR" value=${plan.questionnaire.namurRule}
+              onChange=${(e) => setQuest({ namurRule: e.target.value }, 'quest:namur')}>
+              <option value="1bar_2di">1bar_2di (2 DI + барьер)</option>
+              <option value="1bar_1di">1bar_1di (1 DI + барьер)</option>
+              <option value="1di_0bar">1di_0bar (без барьера)</option><//>
+          <//>
+          <${Lbl} label="Барьер NAMUR">
+            <${Sel} aria-label="Опросный лист: барьер NAMUR" value=${plan.questionnaire.namurBarrier}
+              onChange=${(e) => setQuest({ namurBarrier: e.target.value }, 'quest:barrier')}>
+              <option value="ЛПА-340-100">ЛПА-340-100</option>
+              <option value="ЛПА-142-101">ЛПА-142-101</option>
+              <option value="ЛПА-350-110">ЛПА-350-110</option><//>
+          <//>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="min-w-[1080px]">
+            <div className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1 text-xs font-semibold text-gray-500 mb-1 px-1">
+              <div>Код</div><div className="col-span-2">Участок</div>
+              ${cols.map(([k, l]) => html`<div key=${k}>${l}</div>`)}
+              <div />
+            </div>
+            ${plan.questionnaire.groups.map(
+              (g) => html`
+              <div key=${g.id} className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1 items-center mb-1">
+                <div><${Inp} aria-label=${`${g.code}: код`} value=${g.code} onChange=${(e) => setGroup(g.id, 'code', e.target.value)} /></div>
+                <div className="col-span-2"><${Inp} aria-label=${`${g.code}: название`} value=${g.name} onChange=${(e) => setGroup(g.id, 'name', e.target.value)} /></div>
+                ${cols.map(([key, label]) => html`<div key=${key}>${numField(g, key, label)}</div>`)}
+                <${DelBtn} label=${`${g.code}: удалить участок`} onClick=${() => delGroup(g.id)} />
+              </div>`,
+            )}
+            <${AddBtn} onClick=${addGroup}>Добавить участок<//>
+          </div>
+        </div>
+        <div className="p-3 bg-gray-50 rounded border border-gray-200 text-sm" data-testid="quest-totals">
+          С резервом: AI ${plan.totals.ai} · AO ${plan.totals.ao} · DI ${plan.totals.di} · DO ${plan.totals.do} ·
+          FI ${plan.totals.fi} · NAMUR: ${plan.totals.namurSensors} датчиков / ${plan.totals.namurBarriers} барьеров ·
+          Ethernet ${plan.totals.ethernet} · P410 ${plan.totals.p410} · тегов ${plan.totals.tags}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="text-sm w-full text-left" data-testid="quest-bom">
+            <thead className="text-xs text-gray-500">
+              <tr><th className="py-1 pr-3">Строка</th><th className="py-1 pr-3">Артикул</th><th className="py-1 pr-3">Кол-во</th></tr>
+            </thead>
+            <tbody>
+              ${(() => {
+                const sum = new Map();
+                plan.groups.forEach(({ plan: p }) =>
+                  p.allColumns.forEach((c) => {
+                    if (!(c.qty > 0)) return;
+                    const cur = sum.get(c.row) || { row: c.row, article: c.article, name: c.name, qty: 0 };
+                    cur.qty += c.qty;
+                    sum.set(c.row, cur);
+                  }),
+                );
+                return [...sum.values()]
+                  .sort((a, b) => a.row - b.row)
+                  .map(
+                    (c) => html`<tr key=${c.row} className="border-b border-gray-100">
+                      <td className="py-1 pr-3 font-mono">${c.row}</td>
+                      <td className="py-1 pr-3">${c.article}</td>
+                      <td className="py-1 pr-3 font-mono">${c.qty}</td>
+                    </tr>`,
+                  );
+              })()}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button data-testid="quest-calc" onClick=${calcCabinets}
+            className="px-3 py-1.5 text-sm text-white rounded bg-blue-600 hover:bg-blue-700">Рассчитать шкафы</button>
+          <button data-testid="quest-export-json" onClick=${exportJson} className=${BTN_FILE}>⬇ JSON (для --from-json)</button>
+          <button data-testid="quest-export-csv" onClick=${exportCsv} className=${BTN_FILE}>⬇ CSV (для --from-csv)</button>
+        </div>
+        ${
+          questRes &&
+          (questRes.ok
+            ? html`<div data-testid="quest-cabinets" className="p-3 rounded border border-emerald-300 bg-emerald-50 text-sm text-emerald-900 space-y-2">
+                <div className="font-medium">
+                  Шкафов (G10): ${questRes.cabinets} · Реек: ${questRes.rails} · Позиций: ${questRes.items}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="text-xs w-full text-left">
+                    <thead className="text-emerald-800">
+                      <tr><th className="py-1 pr-3">Участок</th><th className="py-1 pr-3">Шкафов</th><th className="py-1 pr-3">Реек</th><th className="py-1 pr-3">Позиций</th></tr>
+                    </thead>
+                    <tbody>
+                      ${questRes.results.map(
+                        (r) => html`<tr key=${r.code} className="border-t border-emerald-200">
+                          <td className="py-1 pr-3">${r.code} — ${r.name}</td>
+                          <td className="py-1 pr-3 font-mono">${r.cabinets}</td>
+                          <td className="py-1 pr-3 font-mono">${r.rails}</td>
+                          <td className="py-1 pr-3 font-mono">${r.items}</td>
+                        </tr>`,
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                ${questRes.failed && html`<div className="text-amber-800">Участок ${questRes.failed.code}: ${questRes.failed.message}</div>`}
+              </div>`
+            : html`<div data-testid="quest-error" role="alert" className="p-3 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+                ${questRes.message}
+              </div>`)
+        }
+      </div>`;
+    };
+
     const summaryTab = () => {
       const sec = state.sections;
       if (!sec)
@@ -1140,7 +1386,15 @@
       </div>`;
     };
 
-    const TAB_VIEWS = { project: projectTab, op: opTab, srv: srvTab, auto: autoTab, io: ioTab, summary: summaryTab };
+    const TAB_VIEWS = {
+      project: projectTab,
+      op: opTab,
+      srv: srvTab,
+      auto: autoTab,
+      quest: questionnaireTab,
+      io: ioTab,
+      summary: summaryTab,
+    };
 
     return html`
       <div className="p-4 bg-gray-100 min-h-screen font-sans">

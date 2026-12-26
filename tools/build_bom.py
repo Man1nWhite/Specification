@@ -546,6 +546,7 @@ def plan_columns_from_signals(
         "di_namur_channels_base": namur_base_di,
         "di_namur_channels_total": col_tot("X"),
         "di_namur_barriers": namur_barriers,
+        "namur_barriers_enabled": rule != "1di_0bar",
         "namur_rule": rule,
         "namur_di_per_sensor": namur_di_mult,
         "digital": digital,
@@ -613,6 +614,7 @@ def compute_rows(
     d20 = float(params.get("D20", 0.25))
     d21 = float(params.get("D21", 0))
     namur_di_per_sensor = float(params.get("namur_di_per_sensor", 1) or 1)
+    namur_barriers_enabled = bool(params.get("namur_barriers_enabled", True))
 
     out: dict[int, float] = {}
     # ФПО / СРВ / БПО — константы шаблона (артикулы C23..C25 могут быть выбраны
@@ -732,6 +734,10 @@ def compute_rows(
     for row, exi_cols in EXI_COLUMNS.items():
         sig_sum = col_sum(*exi_cols)
         if not sig_sum:
+            out[row] = 0
+            continue
+        if row == 54 and not namur_barriers_enabled:
+            # Правило 1di_0bar: датчик идёт прямо в DI, искрозащитный барьер не ставится.
             out[row] = 0
             continue
         ch = lookup_any(table, article(row), *SERVICE_RANGES[row], fallback=1)

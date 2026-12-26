@@ -61,6 +61,7 @@ sys.path.insert(0, str(ROOT / "roadmap" / "tools"))
 from build_bom import (
     DEFAULT_PARAMS,
     ROW_ARTICLES,
+    SIGNAL_ALIASES,
     plan_columns,
     plan_columns_from_signals,
     software_articles_for_tags,
@@ -857,6 +858,42 @@ def _slug_kp(raw: str, idx: int) -> str:
     return f"Уч-{idx}"
 
 
+# Служебные ключи группы опросного листа (не сигналы): в плоской записи
+# они лежат рядом с количествами и не должны считаться опечатками.
+QUESTIONNAIRE_META_KEYS = {
+    "code",
+    "kp",
+    "id",
+    "name",
+    "участок",
+    "signals",
+    "controller_count",
+    "ctrls",
+    "ethernet_note",
+    "note",
+    "примечание",
+}
+
+
+def unknown_signal_keys(raw: dict) -> list[str]:
+    """Ключи сигналов, которые normalize_signals отбросит молча (опечатки).
+
+    Понимает оба написания: канонические snake_case (ai_tc, di_namur) и
+    подписи формы («AI ТП», «NAMUR»); служебные ключи группы пропускает.
+    """
+    canonical = set(SIGNAL_ALIASES)
+    unknown: list[str] = []
+    for key in raw:
+        low = str(key).strip().lower()
+        spaced = low.replace("_", " ")
+        if low in QUESTIONNAIRE_META_KEYS or spaced in QUESTIONNAIRE_META_KEYS:
+            continue
+        if low in canonical or low in _SIGNAL_LABEL_MAP or spaced in _SIGNAL_LABEL_MAP:
+            continue
+        unknown.append(str(key))
+    return unknown
+
+
 def load_questionnaire_json(path: Path) -> dict:
     """Прочитать структурированный опросный лист из JSON."""
     raw = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -975,6 +1012,90 @@ def load_questionnaire_csv(path: Path) -> dict:
         "digital_protocols_checked": sorted(protocols_seen),
         "digital_notes": "",
     }
+
+
+QUESTIONNAIRE_TEMPLATE_SIGNALS = (
+    "ai_tc",
+    "ai_rtd",
+    "ai_4_20",
+    "ao",
+    "di_24",
+    "di_namur",
+    "di_220",
+    "do_24",
+    "do_220",
+    "fi",
+    "ethernet",
+)
+
+
+def questionnaire_template(
+    groups: int = 4,
+    *,
+    code: str = "",
+    reserve_percent: float = 10.0,
+    reserve_rounding: str = "ceil",
+    namur_rule: str = "1bar_2di",
+    namur_barrier: str = "ЛПА-340-100",
+    controller_redundancy: str = "Yes",
+) -> dict:
+    """Пустой опросный лист: участки с нулями — заполнить по бумажной форме.
+
+    Формат тот же, что читает --from-json / --from-csv, поэтому шаблон можно
+    заполнить вручную (Excel, текстовый редактор) и сразу подать в конвейер.
+    """
+    count = max(1, min(int(groups), 40))
+    return {
+        "meta": {
+            "project_code": code,
+            "proposal_number": "",
+            "customer": "",
+            "object": "",
+            "date": "",
+        },
+        "defaults": {
+            "reserve_percent": float(reserve_percent),
+            "reserve_rounding": reserve_rounding,
+            "controller_redundancy": controller_redundancy,
+            "namur_rule": namur_rule,
+            "namur_barrier": namur_barrier,
+        },
+        "digital_protocols_checked": ["Ethernet"],
+        "groups": [
+            {
+                "code": f"U{i}",
+                "name": f"Участок {i}",
+                "signals": {key: 0 for key in QUESTIONNAIRE_TEMPLATE_SIGNALS},
+                "ethernet_note": "",
+            }
+            for i in range(1, count + 1)
+        ],
+    }
+
+
+def write_questionnaire_template(path: Path, doc: dict) -> None:
+    """Записать шаблон: .csv — таблица участков, иначе JSON для --from-json."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() == ".csv":
+        header = ["code", "name", *QUESTIONNAIRE_TEMPLATE_SIGNALS, "note"]
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, lineterminator="\n")
+        writer.writerow(header)
+        for group in doc["groups"]:
+            signals = group.get("signals") or {}
+            writer.writerow(
+                [
+                    group.get("code", ""),
+                    group.get("name", ""),
+                    *[signals.get(key, 0) for key in QUESTIONNAIRE_TEMPLATE_SIGNALS],
+                    group.get("ethernet_note", ""),
+                ]
+            )
+        path.write_text(buffer.getvalue(), encoding="utf-8")
+        return
+    path.write_text(
+        json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _detect_checked_flag(text: str, pattern: str) -> bool | None:
@@ -1267,8 +1388,13 @@ def build_questionnaire_project(
     namur_barrier: str = "ЛПА-340-100",
     controller_redundancy: str | None = None,
     anonymised: bool = False,
+    strict: bool = False,
 ) -> dict:
-    """Собрать schema-валидный скелет merged-asutp-project из структурированного опросного листа."""
+    """Собрать schema-валидный скелет merged-asutp-project из структурированного опросного листа.
+
+    `strict` (режим --check) превращает неизвестные ключи сигналов в ошибку:
+    иначе опечатка вроде `di_namyr` молча обнуляет сигналы участка.
+    """
     meta_in = spec.get("meta") or {}
     cfg_in = spec.get("defaults") or {}
     raw_groups = spec.get("groups") or []
@@ -1407,6 +1533,19 @@ def build_questionnaire_project(
         raw_signals = (
             grp.get("signals") if isinstance(grp.get("signals"), dict) else grp
         )
+        unknown = unknown_signal_keys(raw_signals)
+        if unknown:
+            message = (
+                f"участок «{kp_name}»: неизвестные ключи сигналов "
+                f"{', '.join(sorted(unknown))} — они пропущены"
+            )
+            if strict:
+                raise ValueError(
+                    message
+                    + "; допустимые ключи: ai_tc, ai_rtd, ai_4_20, ao, di_24, di_namur, "
+                    "di_220, do_24, do_220, fi, ethernet и их *_exi варианты"
+                )
+            print(f"ВНИМАНИЕ: {message}", file=sys.stderr)
         cols, summ = plan_columns_from_signals(
             raw_signals,
             reserve_percent=eff_reserve,
@@ -1614,6 +1753,7 @@ def build_questionnaire_project(
             "D21": 0,
             "C54": eff_namur_barrier,
             "namur_di_per_sensor": summ["namur_di_per_sensor"],
+            "namur_barriers_enabled": summ["namur_barriers_enabled"],
         }
         if ctrls_num > 0:
             fpo, srv, bpo = software_articles_for_tags(summ["tags_total"])
@@ -1875,6 +2015,18 @@ def main(argv: list[str] | None = None) -> int:
         help="ТЗ / опросный лист PDF (по умолчанию: finished, иначе новейшая папка Projects/<дата>)",
     )
     ap.add_argument(
+        "--template-out",
+        type=Path,
+        default=None,
+        help="записать пустой шаблон опросного листа (.json для --from-json или .csv для --from-csv) и выйти",
+    )
+    ap.add_argument(
+        "--template-groups",
+        type=int,
+        default=4,
+        help="число участков в шаблоне опросного листа (по умолчанию 4)",
+    )
+    ap.add_argument(
         "--from-json",
         type=Path,
         default=None,
@@ -1952,6 +2104,35 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
 
+    # Шаблон опросного листа: печатаем пустую форму и выходим — так скан
+    # размечается один раз, без ручного написания JSON/CSV.
+    if args.template_out is not None:
+        doc = questionnaire_template(
+            args.template_groups,
+            code="" if not args.code or args.code == "TZ-NEW-001" else args.code,
+            reserve_percent=args.reserve if args.reserve is not None else 10.0,
+            reserve_rounding=args.reserve_mode,
+            namur_rule=args.namur_rule,
+            namur_barrier=args.namur_barrier,
+            controller_redundancy=(
+                "No"
+                if str(args.controller_redundancy or "Yes").lower() == "no"
+                else "Yes"
+            ),
+        )
+        write_questionnaire_template(args.template_out, doc)
+        suffix = (
+            "CSV (--from-csv)"
+            if args.template_out.suffix.lower() == ".csv"
+            else "JSON (--from-json)"
+        )
+        print(
+            f"written {args.template_out}: {len(doc['groups'])} участков, "
+            f"шаблон {suffix}; заполните количества сигналов и запустите "
+            f"--{'from-csv' if args.template_out.suffix.lower() == '.csv' else 'from-json'} <файл>"
+        )
+        return 0
+
     project: dict
     source_label: str
 
@@ -1986,6 +2167,7 @@ def main(argv: list[str] | None = None) -> int:
                 namur_barrier=args.namur_barrier,
                 controller_redundancy=args.controller_redundancy,
                 anonymised=args.anon,
+                strict=args.check,
             )
             validate(project)
         except (ValueError, KeyError, AssertionError) as exc:
@@ -2020,6 +2202,7 @@ def main(argv: list[str] | None = None) -> int:
                 namur_barrier=args.namur_barrier,
                 controller_redundancy=args.controller_redundancy,
                 anonymised=args.anon,
+                strict=args.check,
             )
             validate(project)
         except (ValueError, KeyError, AssertionError) as exc:
@@ -2090,6 +2273,7 @@ def main(argv: list[str] | None = None) -> int:
                         namur_barrier=args.namur_barrier,
                         controller_redundancy=args.controller_redundancy,
                         anonymised=args.anon,
+                        strict=args.check,
                     )
             validate(project)
         except (ValueError, KeyError, AssertionError) as exc:

@@ -30,6 +30,13 @@ const waitFor = async (predicate, timeoutMs = 10000) => {
   }
 };
 
+// Кнопки добавления строк подписаны «＋ …» — ищем по вхождению текста.
+const findAddGroup = (app) => {
+  const btn = [...app.w.document.querySelectorAll('button')].find((b) => b.textContent.includes('Добавить участок'));
+  assert.ok(btn, 'кнопка «Добавить участок» существует');
+  return btn;
+};
+
 const hasPythonDeps = (() => {
   try {
     execFileSync(PYTHON, ['-c', 'import pypdf, openpyxl, docx'], { stdio: 'pipe' });
@@ -75,6 +82,7 @@ async function openApp({ storage } = {}) {
   virtualConsole.on('warn', (...a) => errors.push(a.join(' ')));
   virtualConsole.on('jsdomError', (e) => errors.push(String(e.stack || e)));
   const downloads = [];
+  const blobs = [];
   const dom = new JSDOM(PAGE, {
     url: ORIGIN,
     runScripts: 'dangerously',
@@ -82,7 +90,13 @@ async function openApp({ storage } = {}) {
     pretendToBeVisual: true,
     beforeParse(w) {
       if (storage) Object.entries(storage).forEach(([k, v]) => w.localStorage.setItem(k, v));
-      w.URL.createObjectURL = () => 'blob:test';
+      // jsdom-Blob не умеет text(): подменяем на Blob из Node, чтобы тест мог
+      // прочитать выгруженный файл (URL.createObjectURL всё равно заглушён).
+      w.Blob = Blob;
+      w.URL.createObjectURL = (blob) => {
+        blobs.push(blob);
+        return 'blob:test';
+      };
       w.URL.revokeObjectURL = () => {};
       const origClick = w.HTMLAnchorElement.prototype.click;
       w.HTMLAnchorElement.prototype.click = function () {
@@ -101,6 +115,7 @@ async function openApp({ storage } = {}) {
     w,
     errors,
     downloads,
+    blobs,
     $: (sel) => w.document.querySelector(sel),
     $$: (sel) => [...w.document.querySelectorAll(sel)],
     button: (text) => {
@@ -143,28 +158,101 @@ test('core.applyReserve: ceil с минимумом +1 при N > 0, round и no
   assert.equal(core.applyReserve(14, 10, 'round'), 15);
 });
 
-test('core.planColumnsFromSignals: NAMUR 1+1, FI, DO 220В, D12=Yes/No и выбор барьера', () => {
+test('core.planColumnsFromSignals: строки листа «1» 23–56 и правила NAMUR/резерва', () => {
   const plan = core.planColumnsFromSignals(
     { ai420: 16, ao: 8, di24: 6, diNamur: 20, do24: 16, do220: 4, fi: 1 },
     { reservePercent: 10, reserveRounding: 'ceil', namurRule: '1bar_2di', namurBarrier: 'ЛПА-142-101', ctrlPair: 'Yes' },
   );
   assert.equal(plan.ctrlPair, 'Yes');
-  assert.equal(plan.p410, 2);
-  assert.equal(plan.totals.namurBarriers, 22, '20 NAMUR + 10% ceil = 22 барьера');
-  assert.equal(plan.totals.fi, 2, '1 FI + 10% ceil = 2');
+  assert.equal(plan.p410, 2, 'D12 = Yes → 2 × P410 на пару');
+  assert.equal(plan.totals.namurBarriers, 22, '20 NAMUR + 10 % ceil = 22 барьера');
+  assert.equal(plan.totals.namurChannels, 40, '20 датчиков × 2 DI = 40 каналов');
+  assert.equal(plan.totals.fi, 2, '1 FI + 10 % ceil = 2');
   const byRow = new Map(plan.columns.map((c) => [c.row, c]));
-  assert.equal(byRow.get(53).name, 'ЛПА-142-101');
-  assert.equal(byRow.get(53).qty, 22);
-  assert.equal(byRow.get(47).name, 'TREI S240HC-0');
-  assert.equal(byRow.get(36).name, 'KDO.8R');
+  // NAMUR-барьер живёт в строке 54 (C54 у tools/new_job.py), артикул — из настроек.
+  assert.equal(byRow.get(54).name, 'ЛПА-142-101');
+  assert.equal(byRow.get(54).qty, 22);
+  assert.equal(byRow.get(54).article, 'ЛПА-142-101');
+  assert.equal(byRow.get(35).name, 'KDI.8DC24', 'DI 24В и каналы NAMUR идут в KDI.8DC24');
+  assert.ok(plan.rows[35] > 0);
+  assert.ok(plan.rows[36] > 0, 'DO 220В → KDO.8R (строка 36)');
+  assert.ok(plan.rows[37] > 0, 'DO 24В → KDO.8SR (строка 37)');
+  assert.ok(plan.rows[32] > 0, 'AO → AIO.1.00/2.CLU2 (строка 32)');
+  assert.equal(plan.rows[47], 0, 'FI не превращается в TREI: строка 47 считается по HART');
+  assert.equal(plan.rows[23], 1, 'ФПО — константа шаблона');
+  assert.equal(plan.rows[56], 1, '6PK-214 — константа шаблона');
 
+  // HART-входы включают строку 47 и её источник питания (48).
+  const hart = core.planColumnsFromSignals({ ai_hart: 32 }, { ctrlPair: 'Yes' });
+  assert.equal(hart.rows[47], 3, '32 HART + резерв = 36 каналов → ROUNDUP(36 / 16) = 3');
+  assert.ok(hart.rows[48] >= 1);
+
+  // Правило 1di_0bar: барьеров нет, каждый датчик — один DI.
   const noBar = core.planColumnsFromSignals({ diNamur: 10 }, { namurRule: '1di_0bar', ctrlPair: 'No' });
   assert.equal(noBar.p410, 1);
   assert.equal(
-    noBar.columns.find((c) => c.row === 53),
+    noBar.columns.find((c) => c.row === 54),
     undefined,
   );
   assert.equal(noBar.totals.namurBarriers, 0);
+  assert.equal(noBar.totals.namurChannels, 10);
+  assert.equal(core.planColumnsFromSignals({}, {}).rows[26], 0, 'без сигналов контроллеров нет');
+});
+
+test('калькулятор браузера и tools/build_bom.py дают одинаковые строки 23–56', { skip: !hasPythonDeps }, () => {
+  const cases = {
+    U1: { ai_tc: 12, ai_rtd: 3, ai_4_20: 10, ao: 8, di_24: 22, di_namur: 24, di_220: 5, do_24: 30, do_220: 9, fi: 1, ethernet: 2 },
+    U2: { ai_tc: 7, ao: 3, di_24: 40, di_namur: 6, do_24: 17, do_220: 4 },
+    big: {
+      ai_tc: 120,
+      ai_rtd: 30,
+      ai_4_20: 80,
+      ao: 60,
+      di_24: 300,
+      di_namur: 270,
+      di_220: 20,
+      do_24: 480,
+      do_220: 180,
+      fi: 6,
+      ethernet: 6,
+    },
+    exi: { ai_tc_exi: 5, ai_rtd_exi: 2, ai_4_20_exi: 4, ao_exi: 3, di_24_exi: 10, do_24_exi: 7, fi_exi: 2, di_namur: 9 },
+    noBarrier: { di_namur: 10, di_24: 4 },
+    empty: {},
+  };
+  const code = `
+import json, sys
+sys.path.insert(0, 'tools')
+import build_bom as b
+payload = json.load(sys.stdin)
+project = json.loads(open('project/anonymised-project.json', encoding='utf-8').read())
+table = b.service_table(project)
+params = {**b.DEFAULT_PARAMS, **{f'C{r}': a for r, a in b.ROW_ARTICLES.items()}}
+params['D21'] = 0
+out = {}
+for name, sig in payload.items():
+    rule = '1di_0bar' if name == 'noBarrier' else '1bar_2di'
+    cols, summary = b.plan_columns_from_signals(sig, reserve_percent=10, reserve_rounding='ceil', namur_rule=rule)
+    params['namur_di_per_sensor'] = summary['namur_di_per_sensor']
+    params['namur_barriers_enabled'] = summary['namur_barriers_enabled']
+    out[name] = {str(r): int(q) for r, q in b.compute_rows(params, cols, table).items()}
+print(json.dumps(out))
+`;
+  const pyRows = JSON.parse(execFileSync(PYTHON, ['-c', code], { cwd: ROOT, encoding: 'utf8', input: JSON.stringify(cases) }));
+  for (const [name, sig] of Object.entries(cases)) {
+    const plan = core.planColumnsFromSignals(sig, {
+      reservePercent: 10,
+      reserveRounding: 'ceil',
+      namurRule: name === 'noBarrier' ? '1di_0bar' : '1bar_2di',
+      namurBarrier: 'ЛПА-340-100',
+      ctrlPair: 'Yes',
+    });
+    const jsRows = {};
+    Object.keys(pyRows[name]).forEach((r) => {
+      jsRows[r] = plan.rows[r] || 0;
+    });
+    assert.deepEqual(jsRows, pyRows[name], `строки 23–56 расходятся с build_bom.py: ${name}`);
+  }
 });
 
 test('core: кириллические коды КП (У1, СВП) подхватывают signal_totals без потерь', () => {
@@ -261,6 +349,119 @@ test('core: buildConsolidatedSpec, buildProjectSummaryCsv и buildSignalsCsv', (
   assert.ok(sigCsv.includes('Ethernet'));
   assert.ok(sigCsv.includes('Ethernet 2 шт'));
   assert.ok(sigCsv.includes('NAMUR (датчиков)'));
+});
+
+test('core: normalizeQuestionnaire/plan/JSON/CSV — зажимы, обрезка и форматы конвейера', () => {
+  // Пустой вход — значения по умолчанию, участков нет.
+  const empty = core.normalizeQuestionnaire(undefined);
+  assert.deepEqual(empty.groups, []);
+  assert.equal(empty.reservePct, 10);
+  assert.equal(empty.reserveRounding, 'ceil');
+  assert.equal(empty.ctrlPair, 'Yes');
+  assert.equal(empty.namurRule, '1bar_2di');
+  assert.equal(empty.namurBarrier, 'ЛПА-340-100');
+
+  // Мусор в параметрах не проходит в расчёт.
+  const weird = core.normalizeQuestionnaire({
+    reservePct: 500,
+    reserveRounding: 'floor',
+    ctrlPair: 'maybe',
+    namurRule: 'x',
+    namurBarrier: 'ЛПА-нет-такого',
+    groups: 'не список',
+  });
+  assert.equal(weird.reservePct, 90, 'резерв больше 90 % зажимается');
+  assert.equal(weird.reserveRounding, 'ceil');
+  assert.equal(weird.ctrlPair, 'Yes');
+  assert.equal(weird.namurRule, '1bar_2di');
+  assert.equal(weird.namurBarrier, 'ЛПА-340-100');
+  assert.deepEqual(weird.groups, []);
+
+  // Больше 40 участков не берём; дубли id делаются уникальными; строки обрезаются.
+  const many = core.normalizeQuestionnaire({
+    groups: Array.from({ length: 45 }, () => ({ id: 'same', code: 'U', name: 'x'.repeat(200), di24: -5 })),
+  });
+  assert.equal(many.groups.length, 40);
+  assert.equal(new Set(many.groups.map((g) => g.id)).size, 40, 'id уникальны');
+  assert.ok(many.groups[0].name.length <= 80);
+  assert.equal(many.groups[0].di24, 0, 'отрицательные количества → 0');
+
+  // План: итоги по участкам, резерв и барьеры складываются.
+  const state = {
+    questionnaire: {
+      reservePct: 10,
+      ctrlPair: 'Yes',
+      namurRule: '1bar_2di',
+      namurBarrier: 'ЛПА-142-101',
+      groups: [
+        { id: 'a', code: 'U1', name: 'A', aiTc: 10, diNamur: 10, ethernet: 2 },
+        { id: 'b', code: 'U2', name: 'B', aiTc: 5, do24: 8 },
+      ],
+    },
+  };
+  const plan = core.questionnairePlan(state);
+  assert.equal(plan.groups.length, 2);
+  assert.equal(plan.totals.ai, 11 + 6, '10 → 11 и 5 → 6 (ceil)');
+  assert.equal(plan.totals.namurSensors, 10);
+  assert.equal(plan.totals.namurBarriers, 11);
+  assert.equal(plan.totals.di, 22, '10 NAMUR = 20 каналов + резерв 2');
+  assert.equal(plan.totals.ethernet, 2);
+  assert.equal(plan.totals.p410, 4, 'по паре на участок (D12 = Yes)');
+  const u1Barrier = plan.groups[0].plan.columns.find((c) => c.row === 54);
+  assert.equal(u1Barrier.name, 'ЛПА-142-101', 'выбранный барьер попадает в строку 54');
+
+  // JSON для --from-json: только ненулевые сигналы, заметка — если Ethernet не задан.
+  const json = JSON.parse(
+    core.buildQuestionnaireJson({
+      ...state,
+      sections: { meta: { project_code: { value: 'TZ-1' }, customer: { value: 'ЗАКАЗЧИК' } } },
+    }),
+  );
+  assert.equal(json.meta.project_code, 'TZ-1');
+  assert.equal(json.meta.customer, 'ЗАКАЗЧИК');
+  assert.equal(json.meta.proposal_number, '');
+  assert.equal(json.defaults.namur_barrier, 'ЛПА-142-101');
+  assert.deepEqual(json.digital_protocols_checked, ['Ethernet']);
+  assert.deepEqual(json.groups[0].signals, { ai_tc: 10, di_namur: 10, ethernet: 2 });
+  assert.equal(json.groups[1].signals.do_24, 8);
+  const withNote = JSON.parse(
+    core.buildQuestionnaireJson({
+      questionnaire: { groups: [{ id: 'n', code: 'U1', name: 'A', di24: 3, note: 'Ethernet уточняется' }] },
+    }),
+  );
+  assert.equal(withNote.groups[0].ethernet_note, 'Ethernet уточняется');
+
+  // CSV для --from-csv: шапка как у фикстуры, опасные символы в кавычках.
+  const csv = core.buildQuestionnaireCsv({
+    questionnaire: { groups: [{ id: 'c', code: 'U1', name: 'Участок, «А»', di24: 3, note: 'a"b' }] },
+  });
+  const [header, row] = csv.trim().split(/\r?\n/);
+  assert.equal(header, 'code,name,ai_tc,ai_rtd,ai_4_20,ao,di_24,di_namur,di_220,do_24,do_220,fi,ethernet,note');
+  assert.match(row, /^U1,"Участок, «А»",0,0,0,0,3,/);
+  assert.match(row, /"a""b"$/);
+});
+
+test('core: опросный лист переживает сохранение и загрузку файла проекта', () => {
+  const state = core.normalizeState({
+    questionnaire: {
+      reservePct: 15,
+      ctrlPair: 'No',
+      namurRule: '1bar_1di',
+      namurBarrier: 'ЛПА-142-101',
+      groups: [{ id: 'g1', code: 'U1', name: 'Участок 1', ai420: 4, diNamur: 6 }],
+    },
+  });
+  const text = core.serializeState(state);
+  const raw = JSON.parse(text);
+  assert.equal(raw.questionnaire.reservePct, 15);
+  assert.equal(raw.questionnaire.groups[0].diNamur, 6);
+  const again = core.parseState(text);
+  assert.deepEqual(again.questionnaire, state.questionnaire);
+
+  // Файл без опросного листа не обрастает пустым разделом (байт-в-байт).
+  const plain = core.normalizeState({ project: { ...core.PROJECT_DEFAULTS } });
+  assert.equal(plain.questionnaire, undefined);
+  assert.equal(JSON.parse(core.serializeState(plain)).questionnaire, undefined);
 });
 
 // ---------- 2. UI-тесты (jsdom): калькулятор опросного листа и сводка ----------
@@ -375,6 +576,103 @@ test('UI «Сводка проекта»: пустой номер КП, Ethernet
   assert.ok(app2.downloads[1].name.endsWith('_signals.csv'));
   assert.deepEqual(app2.errors, []);
   app2.w.close();
+});
+
+test('UI «Опросный лист»: участки, итоги/шкафы и выгрузка JSON/CSV для конвейера', { skip: !hasPythonDeps }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-ui-'));
+  try {
+    const app = await openApp();
+    await app.tab('Опросный лист');
+    assert.ok(app.$('[data-testid="quest-tab"]'), 'вкладка «Опросный лист» открыта');
+    await app.click(findAddGroup(app));
+
+    // Количества как в бумажном опросном листе: 28 AI ТП, 24 NAMUR, 96 DO 24В, 2 Ethernet.
+    await app.type(app.field('U1: AI ТП'), '28');
+    await app.type(app.field('U1: NAMUR'), '24');
+    await app.type(app.field('U1: DO 24В'), '96');
+    await app.type(app.field('U1: Ethernet'), '2');
+
+    const totals = app.$('[data-testid="quest-totals"]').textContent;
+    assert.match(totals, /AI 31/, '28 AI ТП + 10 % ceil = 31');
+    assert.match(totals, /DI 54/, '24 NAMUR × 2 DI + 10 % ceil = 54');
+    assert.match(totals, /DO 106/, '96 DO 24В + 10 % ceil = 106');
+    assert.match(totals, /NAMUR: 24 датчиков \/ 27 барьеров/);
+    assert.match(totals, /Ethernet 2/);
+
+    // Сводная BOM-таблица вкладки: строка 54 — барьер, 35 — KDI.8DC24, 37 — KDO.8SR.
+    const bom = app.$('[data-testid="quest-bom"]').textContent;
+    assert.ok(bom.includes('ЛПА-340-100'), 'барьер NAMUR в спецификации вкладки');
+    assert.ok(bom.includes('KDI.8DC24'));
+    assert.ok(bom.includes('KDO.8SR'));
+
+    await app.click(app.$('[data-testid="quest-calc"]'));
+    assert.ok(await waitFor(() => app.$('[data-testid="quest-cabinets"]')), 'шкафы рассчитаны');
+    const cabText = app.$('[data-testid="quest-cabinets"]').textContent;
+    assert.match(cabText, /Шкафов \(G10\): \d+/);
+    assert.match(cabText, /U1 — Участок 1/);
+
+    // Выгрузка входа конвейера: JSON для --from-json и CSV для --from-csv.
+    await app.click(app.$('[data-testid="quest-export-json"]'));
+    await app.click(app.$('[data-testid="quest-export-csv"]'));
+    assert.equal(app.downloads.length, 2);
+    assert.ok(app.downloads[0].name.endsWith('_questionnaire.json'));
+    assert.ok(app.downloads[1].name.endsWith('_questionnaire.csv'));
+    const jsonText = await app.blobs[0].text();
+    const csvText = await app.blobs[1].text();
+    const doc = JSON.parse(jsonText);
+    assert.equal(doc.groups.length, 1);
+    assert.equal(doc.groups[0].signals.ai_tc, 28);
+    assert.equal(doc.groups[0].signals.di_namur, 24);
+    assert.equal(doc.groups[0].signals.do_24, 96);
+    assert.equal(doc.groups[0].signals.ethernet, 2);
+    assert.equal(doc.defaults.reserve_percent, 10);
+    assert.equal(doc.defaults.namur_rule, '1bar_2di');
+    assert.deepEqual(doc.digital_protocols_checked, ['Ethernet']);
+    assert.match(csvText, /code,name,ai_tc/);
+
+    // Вход вкладки — ровно то, что читает CLI: тот же участок даёт те же числа.
+    const questPath = path.join(dir, 'quest.json');
+    fs.writeFileSync(questPath, jsonText, 'utf8');
+    const csvPath = path.join(dir, 'quest.csv');
+    fs.writeFileSync(csvPath, csvText, 'utf8');
+    const projPath = path.join(dir, 'proj.json');
+    runPy('tools/new_job.py', ['--from-json', questPath, '--code', 'TZ-UI-QUEST', '--out', projPath, '--build-all']);
+    const project = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    validateProjectSchema(projPath);
+    assert.ok(project.tkp.G10.value >= 1, `шкафы посчитаны: ${project.tkp.G10.value}`);
+    assert.equal(project.tkp.G12.value, 31, 'AI с резервом');
+    assert.equal(project.tkp.G14.value, 54, 'DI: 24 NAMUR = 48 каналов + резерв');
+    assert.equal(project.tkp.G15.value, 106, 'DO 24В с резервом');
+    const barriers = project.specification.rows.filter((r) => r.article.value === 'ЛПА-340-100').reduce((a, r) => a + r.quantity.value, 0);
+    assert.equal(barriers, 27, '24 NAMUR + 10 % ceil = 27 барьеров');
+
+    // CSV из вкладки читается --from-csv теми же количествами.
+    const csvProj = path.join(dir, 'proj-csv.json');
+    runPy('tools/new_job.py', ['--from-csv', csvPath, '--code', 'TZ-UI-QUEST', '--out', csvProj]);
+    const csvProject = JSON.parse(fs.readFileSync(csvProj, 'utf8'));
+    assert.equal(csvProject.tkp.G14.value, 54);
+
+    assert.deepEqual(app.errors, []);
+    app.w.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Автосохранение вкладки: ввод опросного листа переживает перезагрузку страницы.
+test('UI «Опросный лист»: ввод сохраняется в браузере', async () => {
+  const app = await openApp();
+  await app.tab('Опросный лист');
+  await app.click(findAddGroup(app));
+  await app.type(app.field('U1: AI 4–20'), '7');
+  await app.w.__flushSchemeSave();
+  const saved = app.w.localStorage.getItem(core.STORAGE_KEY);
+  assert.ok(saved, 'проект записан в localStorage');
+  const restored = core.normalizeState(JSON.parse(saved));
+  assert.equal(restored.questionnaire.groups.length, 1);
+  assert.equal(restored.questionnaire.groups[0].ai420, 7);
+  assert.deepEqual(app.errors, []);
+  app.w.close();
 });
 
 // ---------- 3. Интеграционные тесты CLI / Python-конвейера (опросный лист → BOM → DIN → Excel → Word) ----------
@@ -492,6 +790,85 @@ test('CLI-конвейер: --from-csv, --pdf (текстовый слой) и -
     assert.equal(pdfData.digital_interfaces.rows[0].ethernet.value, 2);
     assert.equal(pdfData.project_config.cabinet_lighting, true);
     assert.equal(pdfData.project_config.scada, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI: шаблон опросного листа (--template-out) заполняется и проходит конвейер', { skip: !hasPythonDeps }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-tpl-'));
+  try {
+    const tplJson = path.join(dir, 'tpl.json');
+    const out = runPy('tools/new_job.py', ['--template-out', tplJson, '--template-groups', '3', '--code', 'TZ-TPL-1']);
+    assert.match(out, /шаблон JSON \(--from-json\)/);
+    const doc = JSON.parse(fs.readFileSync(tplJson, 'utf8'));
+    assert.equal(doc.groups.length, 3);
+    assert.equal(doc.meta.project_code, 'TZ-TPL-1');
+    assert.equal(doc.defaults.reserve_percent, 10);
+    assert.equal(doc.defaults.namur_rule, '1bar_2di');
+    // Шаблон — валидный вход: пустой проходит --check без ошибок.
+    assert.match(runPy('tools/new_job.py', ['--from-json', tplJson, '--check']), /NEW-JOB PASS/);
+
+    // Заполнили один участок — поехал полный конвейер.
+    doc.groups[0].signals.di_namur = 24;
+    doc.groups[0].signals.ai_tc = 12;
+    fs.writeFileSync(tplJson, JSON.stringify(doc), 'utf8');
+    const projPath = path.join(dir, 'proj.json');
+    runPy('tools/new_job.py', ['--from-json', tplJson, '--out', projPath, '--build-all']);
+    const project = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    validateProjectSchema(projPath);
+    assert.ok(project.tkp.G10.value >= 1);
+    assert.equal(project.tkp.G12.value, 14, '12 AI ТП + 10 % ceil = 14');
+    assert.equal(project.tkp.G14.value, 54, '24 NAMUR × 2 DI + резерв');
+
+    // CSV-шаблон: те же колонки, что читает --from-csv.
+    const tplCsv = path.join(dir, 'tpl.csv');
+    assert.match(runPy('tools/new_job.py', ['--template-out', tplCsv, '--template-groups', '2']), /шаблон CSV \(--from-csv\)/);
+    const csvText = fs.readFileSync(tplCsv, 'utf8');
+    assert.match(csvText, /^code,name,ai_tc,ai_rtd,ai_4_20,ao,di_24,di_namur,di_220,do_24,do_220,fi,ethernet,note/);
+    assert.equal(csvText.trim().split('\n').length, 3, 'шапка + 2 участка');
+    const csvProj = path.join(dir, 'proj-csv.json');
+    runPy('tools/new_job.py', ['--from-csv', tplCsv, '--out', csvProj]);
+    assert.equal(JSON.parse(fs.readFileSync(csvProj, 'utf8')).cabinets.length, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI: опечатка в ключе сигналов — ошибка в --check и предупреждение в обычном прогоне', { skip: !hasPythonDeps }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-typo-'));
+  try {
+    const typoPath = path.join(dir, 'typo.json');
+    fs.writeFileSync(
+      typoPath,
+      JSON.stringify({
+        meta: { project_code: 'TZ-TYPO' },
+        groups: [{ code: 'U1', name: 'Участок с опечаткой', signals: { di_namyr: 24, ai_4_20: 5 } }],
+      }),
+      'utf8',
+    );
+    let failed = null;
+    try {
+      runPy('tools/new_job.py', ['--from-json', typoPath, '--check']);
+    } catch (e) {
+      failed = String(e.stderr || e.message);
+    }
+    assert.ok(failed, '--check падает на опечатке');
+    assert.match(failed, /di_namyr/);
+    assert.match(failed, /допустимые ключи/);
+
+    // Обычный прогон не падает: предупреждение в stderr, проект собирается.
+    const projPath = path.join(dir, 'proj.json');
+    const res = require('node:child_process').spawnSync(
+      PYTHON,
+      [path.join(ROOT, 'tools/new_job.py'), '--from-json', typoPath, '--out', projPath],
+      { cwd: ROOT, encoding: 'utf8' },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /ВНИМАНИЕ: участок «Участок с опечаткой»: неизвестные ключи сигналов di_namyr/);
+    const project = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    // Опечатка не превращается в сигналы, но корректный ключ ai_4_20 учтён.
+    assert.equal(project.tkp.G12.value, 6, '5 AI 4–20 мА + 10 % ceil = 6');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

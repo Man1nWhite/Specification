@@ -313,88 +313,614 @@
     return n + Math.max(1, extra);
   }
 
-  // Расчёт BOM-строк листа «1» (27..55) и ЦП по сигналам опросного листа
-  // (зеркало tools/build_bom.py:plan_columns_from_signals, включая NAMUR 1+1).
-  function planColumnsFromSignals(sig = {}, opts = {}) {
-    const getN = (k) => Math.max(0, Math.floor(Number(sig[k]) || 0));
-    const reservePct = opts.reservePercent !== undefined ? Number(opts.reservePercent) : 10;
-    const reserveMode = opts.reserveRounding || 'ceil';
-    const namurRule = opts.namurRule || '1bar_2di';
-    const namurBarrier = opts.namurBarrier || 'ЛПА-340-100';
-    const namurFactor = namurRule === '1bar_2di' ? 2 : 1;
-    const ctrlPair = opts.ctrlPair === 'Yes' ? 'Yes' : 'No';
+  // A → 1, Z → 26, AA → 27 (как tools/build_bom.py:_column_index/_column_name).
+  const colIndex = (name) => {
+    let n = 0;
+    for (const ch of String(name || '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n;
+  };
+  const colName = (n) => {
+    let out = '';
+    let k = n;
+    while (k > 0) {
+      const r = (k - 1) % 26;
+      out = String.fromCharCode(65 + r) + out;
+      k = Math.floor((k - 1) / 26);
+    }
+    return out;
+  };
 
-    const aiBase = getN('aiTc') + getN('aiRtd') + getN('ai420');
-    const aoBase = getN('ao');
-    const namurBase = getN('diNamur');
-    const diBase = getN('di24') + namurBase * namurFactor + getN('di220');
-    const doBase = getN('do24') + getN('do220');
-    const fiBase = getN('fi');
+  // ---------- Матрица листа «1» и строки 23–56 из сигналов опросного листа ----------
+  // Зеркало tools/build_bom.py: `plan_columns_from_signals` (столбцы G..AJ) и
+  // `compute_rows` (количества строк 23–56). Формулы повторяют лист «1» один в один:
+  // при изменении tools/build_bom.py правьте и здесь — расхождение ловит
+  // tests/questionnaire.test.js (сверка с Python по одним и тем же сигналам).
+  const SIGNAL_CANON = [
+    'ai_tc',
+    'ai_tc_exi',
+    'ai_rtd',
+    'ai_rtd_exi',
+    'ai_4_20',
+    'ai_4_20_exi',
+    'ai_0_10',
+    'ai_0_10_exi',
+    'ai_hart',
+    'ai_hart_exi',
+    'ao',
+    'ao_exi',
+    'ao_hart',
+    'ao_hart_exi',
+    'di_24',
+    'di_24_exi',
+    'di_namur',
+    'di_220',
+    'do_24',
+    'do_24_exi',
+    'do_220',
+    'fi',
+    'fi_exi',
+    'ethernet',
+    'profibus',
+    'foundation_fieldbus',
+    'modbus_rs232',
+    'modbus_rs485',
+  ];
+  // Поля интерфейса (вкладки) — короткие имена тех же сигналов.
+  const SIGNAL_ALIAS = {
+    aiTc: 'ai_tc',
+    aiRtd: 'ai_rtd',
+    ai420: 'ai_4_20',
+    ai010: 'ai_0_10',
+    di24: 'di_24',
+    diNamur: 'di_namur',
+    di220: 'di_220',
+    do24: 'do_24',
+    do220: 'do_220',
+  };
+  const BOM_ROW_ARTICLES = {
+    23: 'АРКС.конфигуратор.1.640',
+    24: 'АРКС.СРВ.1.w/l.640',
+    25: 'АРКС.СРВ.1.lc/wc.640',
+    26: 'АРКС400.P410',
+    27: 'АРКС400.PS.4/24',
+    28: 'АРКС400.AIO.2.32/0.CLU22',
+    29: 'АРКС400.AIO.2.32/2.CLU22',
+    30: 'АРКС400.AIO.1.16/0.CLU2',
+    31: 'АРКС400.AIO.1.16/2.CLU2',
+    32: 'АРКС400.AIO.1.00/2.CLU2',
+    33: 'АРКС400.DIO.64.CLD',
+    34: 'АРКС400.KDI.8AC220',
+    35: 'АРКС400.KDI.8DC24',
+    36: 'АРКС400.KDO.8R',
+    37: 'АРКС400.KDO.8SR',
+    39: 'MGate 5111',
+    40: 'G0313',
+    45: 'NDR-120-24',
+    46: 'DRDN20-24',
+    47: 'TREI S240HC-0',
+    48: 'tDS-718 CR',
+    49: 'ЛПА-350-110',
+    50: 'БИ-004-Б',
+    51: 'ЛПА-151-111',
+    52: 'ЛПА-310-100',
+    53: 'ЛПА-340-100',
+    54: 'ЛПА-340-100',
+    55: 'ЛПА-142-101',
+    56: '6PK-214',
+  };
+  // Каналы (Service!F) по строкам листа «1»: значения каталога АРКС400
+  // (project/anonymised-project.json). Альтернативные диапазоны — как в
+  // tools/build_bom.py:ALT_SERVICE_RANGES (AO/RTD у AIO).
+  const BOM_ROW_CHANNELS = {
+    26: 2500, // тегов на контроллер
+    28: 32,
+    29: 32,
+    30: 16,
+    31: 16,
+    32: 2,
+    33: 8,
+    34: 8,
+    35: 8,
+    36: 8,
+    37: 8,
+    39: 1,
+    40: 1,
+    47: 16,
+    48: 1,
+    49: 1,
+    50: 1,
+    51: 1,
+    52: 1,
+    53: 1,
+    54: 1,
+    55: 1,
+  };
+  const BOM_ROW_CHANNELS_ALT = { '29:ao': 2, '30:rtd': 8, '31:ao': 2, '31:rtd': 8 };
 
-    const aiN = applyReserve(aiBase, reservePct, reserveMode);
-    const aoN = applyReserve(aoBase, reservePct, reserveMode);
-    const diN = applyReserve(diBase, reservePct, reserveMode);
-    const doN = applyReserve(doBase, reservePct, reserveMode);
-    const fiN = applyReserve(fiBase, reservePct, reserveMode);
-    const namurRes = namurRule === '1di_0bar' ? 0 : applyReserve(namurBase, reservePct, reserveMode);
+  // Сигналы опросного листа → канонические целые (camelCase интерфейса тоже).
+  function normalizeSignals(sig) {
+    const out = Object.create(null);
+    SIGNAL_CANON.forEach((k) => {
+      out[k] = 0;
+    });
+    if (!isPlainObject(sig)) return out;
+    Object.keys(sig).forEach((key) => {
+      const canon = SIGNAL_CANON.includes(key) ? key : SIGNAL_ALIAS[key];
+      if (!canon) return;
+      const v = unwrapValue(sig[key]);
+      const n = Math.max(0, Math.floor(Number(v) || 0));
+      if (n > 0) out[canon] += n;
+    });
+    return out;
+  }
 
-    const p410 = opts.p410 !== undefined ? Math.max(0, Math.floor(Number(opts.p410) || 0)) : ctrlPair === 'Yes' ? 2 : 1;
-    const tagsTotal = aiN + aoN + diN + doN + fiN;
-    const ctrlsNum = tagsTotal > 0 ? p410 : 0;
-    const di24Count = Math.max(0, diN - getN('di220'));
+  // Столбцы G..AJ листа «1» (зеркало plan_columns_from_signals).
+  function signalColumns(sig, opts = {}) {
+    const s = normalizeSignals(sig);
+    const pct = Math.max(0, Number(opts.reservePercent !== undefined ? opts.reservePercent : 10) || 0);
+    const mode = ['ceil', 'round', 'none'].includes(opts.reserveRounding) ? opts.reserveRounding : 'ceil';
+    const rule = ['1bar_2di', '1bar_1di', '1di_0bar'].includes(opts.namurRule) ? opts.namurRule : '1bar_2di';
+    const cols = Object.create(null);
+    const put = (col, base, res) => {
+      if (base > 0 || res > 0) cols[col] = { signals: base, reserve: res };
+    };
+    const namurSensors = s.di_namur;
+    const mult = rule === '1bar_2di' ? 2 : 1;
+    const namurBaseDi = namurSensors * mult;
+    const namurResDi =
+      rule === '1bar_2di'
+        ? (applyReserve(namurSensors, pct, mode) - namurSensors) * mult
+        : applyReserve(namurBaseDi, pct, mode) - namurBaseDi;
+    const namurBarriers = rule === '1di_0bar' ? 0 : applyReserve(namurSensors, pct, mode);
+    const plain = [
+      ['G', s.ai_tc_exi],
+      ['H', s.ai_tc],
+      ['I', s.ai_rtd_exi],
+      ['J', s.ai_rtd],
+      ['L', s.ai_0_10_exi],
+      ['M', s.ai_0_10],
+      ['N', s.ai_4_20_exi],
+      ['O', s.ai_4_20],
+      ['P', s.ai_hart_exi],
+      ['Q', s.ai_hart],
+      ['R', s.ao_hart_exi],
+      ['S', s.ao_hart],
+      ['T', s.ao_exi],
+      ['U', s.ao],
+      ['V', s.di_24_exi],
+      ['W', s.di_24],
+      ['Y', s.di_220],
+      ['Z', s.do_220],
+      ['AA', s.do_24_exi],
+      ['AB', s.do_24],
+      ['AC', s.fi_exi],
+      ['AD', s.fi],
+    ];
+    plain.forEach(([col, base]) => {
+      put(col, base, applyReserve(base, pct, mode) - base);
+    });
+    put('X', namurBaseDi, namurResDi);
+    const digital = {
+      ethernet: s.ethernet,
+      profibus: s.profibus,
+      foundation_fieldbus: s.foundation_fieldbus,
+      modbus_rs232: s.modbus_rs232,
+      modbus_rs485: s.modbus_rs485,
+    };
+    [
+      ['AF', 'ethernet'],
+      ['AG', 'profibus'],
+      ['AH', 'foundation_fieldbus'],
+      ['AI', 'modbus_rs232'],
+      ['AJ', 'modbus_rs485'],
+    ].forEach(([col, key]) => {
+      if (digital[key] > 0) put(col, digital[key], 0);
+    });
+    const colTot = (col) => {
+      const c = cols[col];
+      return c ? c.signals + c.reserve : 0;
+    };
+    const sumCols = (letters) => letters.reduce((a, c) => a + colTot(c), 0);
+    const aiTotal = sumCols(['G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'Q']);
+    const aoTotal = sumCols(['R', 'S', 'T', 'U']);
+    const diTotal = sumCols(['V', 'W', 'X', 'Y']);
+    const doTotal = sumCols(['Z', 'AA', 'AB']);
+    const fiTotal = sumCols(['AC', 'AD']);
+    const summary = {
+      ai: aiTotal,
+      ai_base:
+        s.ai_tc + s.ai_tc_exi + s.ai_rtd + s.ai_rtd_exi + s.ai_0_10 + s.ai_0_10_exi + s.ai_4_20 + s.ai_4_20_exi + s.ai_hart + s.ai_hart_exi,
+      ao: aoTotal,
+      ao_base: s.ao + s.ao_exi + s.ao_hart + s.ao_hart_exi,
+      di: diTotal,
+      di_base: s.di_24 + s.di_24_exi + namurBaseDi + s.di_220,
+      do: doTotal,
+      do_base: s.do_24 + s.do_24_exi + s.do_220,
+      fi: fiTotal,
+      fi_base: s.fi + s.fi_exi,
+      namurSensors,
+      namurChannels: namurBaseDi,
+      namurChannelsTotal: colTot('X'),
+      namurBarriers,
+      namurRule: rule,
+      digital,
+      digitalTotal: Object.values(digital).reduce((a, b) => a + b, 0),
+      tagsTotal: aiTotal + aoTotal + diTotal + doTotal + fiTotal,
+    };
+    return { cols, summary, signals: s, namurRule: rule, reservePercent: pct, reserveRounding: mode };
+  }
 
-    const cols = [];
-    if (ctrlsNum > 0) {
-      cols.push({ row: 26, name: 'PS.4/24 (с источником питания)', qty: 2 * ctrlsNum });
-      cols.push({ row: 27, name: 'PS.4/24', qty: Math.max(0, 2 * ctrlsNum - 1) });
-    }
-    if (aiN > 0) {
-      cols.push({ row: 30, name: 'AIO.1.16/0.CLU2', qty: Math.ceil(aiN / 16) });
-    }
-    if (aoN > 0) {
-      cols.push({ row: 32, name: 'AIO.1.00/2.CLU2', qty: Math.ceil(aoN / 16) });
-    }
-    if (di24Count > 0 || doN > 0) {
-      const dioQty = Math.floor(di24Count / 16) + Math.floor(doN / 16);
-      if (dioQty > 0) cols.push({ row: 33, name: 'DIO.64.CLD', qty: dioQty });
-      const remDi = di24Count % 16;
-      const remDo = doN % 16;
-      if (remDi > 0) cols.push({ row: 35, name: 'KDI.8DC24', qty: Math.ceil(remDi / 8) });
-      if (remDo > 0) cols.push({ row: 37, name: 'KDO.8SR', qty: Math.ceil(remDo / 8) });
-    }
-    if (getN('di220') > 0) {
-      cols.push({ row: 34, name: 'KDI.8AC220', qty: Math.ceil(applyReserve(getN('di220'), reservePct, reserveMode) / 8) });
-    }
-    if (getN('do220') > 0) {
-      cols.push({ row: 36, name: 'KDO.8R', qty: Math.ceil(applyReserve(getN('do220'), reservePct, reserveMode) / 8) });
-    }
-    if (fiN > 0) {
-      cols.push({ row: 47, name: 'TREI S240HC-0', qty: 1 });
-    }
-    if (namurRes > 0 && namurRule !== '1di_0bar') {
-      cols.push({ row: 53, name: namurBarrier, qty: namurRes });
-    }
+  // Excel ROUNDUP: вверх, но без «-0» для нулевых и почти нулевых значений.
+  const roundUp = (v) => (Number.isFinite(v) ? Math.ceil(v - 1e-9) + 0 : 0);
+
+  // Количества строк 23–56 листа «1» (зеркало compute_rows).
+  function bomRows(cols, opts = {}) {
+    const totals = Object.create(null);
+    Object.keys(cols || {}).forEach((c) => {
+      totals[c] = (Number(cols[c].signals) || 0) + (Number(cols[c].reserve) || 0);
+    });
+    const colSum = (...ranges) => {
+      let total = 0;
+      ranges.forEach((spec) => {
+        const [lo, hiRaw] = String(spec).split(':');
+        const hi = hiRaw || lo;
+        const loIdx = colIndex(lo);
+        const hiIdx = colIndex(hi);
+        for (let i = loIdx; i <= hiIdx; i++) total += totals[colName(i)] || 0;
+      });
+      return total;
+    };
+    const article = (row) => BOM_ROW_ARTICLES[row];
+    const ch = (row, alt) => {
+      const key = alt ? `${row}:${alt}` : '';
+      const v = alt ? BOM_ROW_CHANNELS_ALT[key] : BOM_ROW_CHANNELS[row];
+      return v === undefined ? 1 : v;
+    };
+    const factor = opts.ctrlPair === 'No' ? 1 : 2;
+    const d14 = 1;
+    const d15 = 1;
+    const d16 = 1;
+    const d17 = 1;
+    const d20 = 0.25;
+    const d21 = Math.max(0, Number(opts.cabinets) || 0);
+    const namurPerSensor = opts.namurRule === '1bar_2di' ? 2 : 1;
+    const out = Object.create(null);
+    const physical = colSum('G:AD');
+    out[23] = 1;
+    out[24] = 1;
+    out[26] = factor * roundUp(physical / ch(26));
+    out[25] = out[26];
+    let psQty = roundUp((d20 * colSum('L:U')) / 4);
+    if (psQty === 0 && colSum('G:K') > 0) psQty = 1;
+    out[27] = psQty;
+    const d31 =
+      d14 > 0 && d15 > 0
+        ? Math.min(
+            Math.max(d14 * roundUp(colSum('L:M') / ch(31, 'rtd')), d14 * roundUp(colSum('K:Q') / ch(31)), 0),
+            d15 * roundUp(colSum('R:U') / ch(31, 'ao')),
+          )
+        : 0;
+    const d29 =
+      d14 > 0 && d15 > 0
+        ? Math.max(
+            Math.min(
+              roundUp((colSum('G:H') + colSum('I:J') * 2) / ch(29)) * d14,
+              roundUp((colSum('R:U') - (d31 * ch(31, 'ao')) / d14) / ch(29, 'ao')) * d15,
+            ),
+            0,
+          )
+        : 0;
+    out[28] = d14 > 0 ? Math.max(0, roundUp((colSum('G:H') + colSum('I:J') * 2 - (d29 * ch(29)) / d14) / ch(28)) * d14) : 0;
+    out[29] = d29;
+    out[30] =
+      d14 > 0
+        ? Math.max(
+            roundUp((colSum('L:M') - (d31 * ch(31, 'rtd')) / d14) / ch(30, 'rtd')),
+            roundUp((colSum('K:Q') - (d31 * ch(31)) / d14) / ch(30)),
+            0,
+          ) * d14
+        : 0;
+    out[31] = d31;
+    out[32] = d15 > 0 ? Math.max(0, roundUp((colSum('R:U') * d15 - (d29 * ch(29, 'ao') + d31 * ch(31, 'ao')) / (d14 || 1)) / ch(32))) : 0;
+    out[34] = d16 * roundUp(colSum('Y') / ch(34));
+    const diDcSum = namurPerSensor === 2 ? colSum('V:X', 'AC:AD') : colSum('V:X', 'X', 'AC:AD');
+    out[35] = d16 * roundUp(diDcSum / ch(35));
+    out[36] = d17 * roundUp(colSum('Z') / ch(36));
+    out[37] = d17 * roundUp(colSum('AA:AB') / ch(37));
+    out[33] = roundUp(
+      Math.max(0, out[34] + out[35] - (4 * out[26]) / factor) / ch(33) + Math.max(0, out[36] + out[37] - (4 * out[26]) / factor) / ch(33),
+    );
+    out[38] = 0;
+    out[39] = colSum('AG') ? roundUp(colSum('AG') / ch(39)) : 0;
+    out[40] = colSum('AH') ? roundUp(colSum('AH') / ch(40)) : 0;
+    out[41] = out[26];
+    out[42] = out[26] * 2 + out[33] * (article(33) === 'АРКС400.DIO.32.CLD' ? 2 : 4);
+    out[43] = out[26] * 3 + out[35] + out[37] + out[36] + out[34];
+    out[44] = roundUp(((out[34] + out[35] + out[36] + out[37]) * 2) / 30) * 30;
+    out[45] = out[26] === 0 && d21 === 0 ? 0 : 2 * (out[26] + (d21 - out[26] / factor));
+    out[46] = out[45] / 2;
+    out[47] = ['P', 'Q', 'R', 'S'].reduce((a, c) => a + roundUp((totals[c] || 0) / ch(47)), 0);
+    out[48] = out[47] ? roundUp(out[47] / ch(48)) : 0;
+    // Барьеры искробезопасности 49–55.
+    const EXI_COLS = {
+      49: ['G'],
+      50: ['I'],
+      51: ['K'],
+      52: ['L', 'N', 'P', 'R', 'T'],
+      53: ['V', 'AA'],
+      54: ['X'],
+      55: ['AC'],
+    };
+    Object.keys(EXI_COLS).forEach((row) => {
+      const r = Number(row);
+      const sigSum = colSum(...EXI_COLS[r].map((c) => c));
+      // Правило 1di_0bar: датчик идёт прямо в DI, искрозащитный барьер не ставится.
+      if (!sigSum || (r === 54 && opts.namurRule === '1di_0bar')) {
+        out[r] = 0;
+        return;
+      }
+      const channels = ch(r);
+      const denom = r === 54 ? Math.max(1, namurPerSensor * channels) : Math.max(1, channels);
+      out[r] = roundUp(sigSum / denom);
+    });
+    out[56] = 1;
+    return out;
+  }
+
+  // Барьер NAMUR пишется в строку 54 (как C54 у tools/new_job.py), поэтому
+  // выбранный артикул подставляется именно в неё.
+  function bomRowArticle(row, opts = {}) {
+    if (row === 54 && opts.namurBarrier) return String(opts.namurBarrier);
+    return BOM_ROW_ARTICLES[row];
+  }
+
+  // Расчёт строк листа «1» (23–56) и ЦП по сигналам опросного листа.
+  function planColumnsFromSignals(sig, opts = {}) {
+    const { cols, summary } = signalColumns(sig, opts);
+    const rows = bomRows(cols, opts);
+    const shortName = (a) => String(a || '').replace(/^АРКС400\./, '');
+    const all = Object.keys(rows)
+      .map((r) => {
+        const row = Number(r);
+        const art = bomRowArticle(row, opts);
+        return { row, article: art, name: shortName(art), qty: rows[r] };
+      })
+      .filter((c) => c.qty > 0)
+      .sort((a, b) => a.row - b.row);
     return {
-      p410: ctrlsNum,
-      ctrlPair,
-      columns: cols.filter((c) => IO_ROW_MAP.has(c.row)),
-      allColumns: cols,
+      ctrlPair: opts.ctrlPair === 'No' ? 'No' : 'Yes',
+      p410: rows[26] || 0,
+      rows,
+      cols,
+      allColumns: all,
+      columns: all.filter((c) => IO_ROW_MAP.has(c.row)),
       totals: {
-        ai: aiN,
-        ao: aoN,
-        di: diN,
-        do: doN,
-        fi: fiN,
-        namurSensors: namurBase,
-        namurBarriers: namurRes,
-        tagsTotal,
+        ai: summary.ai,
+        ao: summary.ao,
+        di: summary.di,
+        do: summary.do,
+        fi: summary.fi,
+        namurSensors: summary.namurSensors,
+        namurChannels: summary.namurChannels,
+        namurBarriers: summary.namurBarriers,
+        digital: summary.digital,
+        digitalTotal: summary.digitalTotal,
+        tagsTotal: summary.tagsTotal,
       },
     };
   }
-
   // Пустой ввод (нет io в состоянии): значения по умолчанию без строк —
   // форму показывает интерфейс, состояние заполняется первой правкой.
   const createEmptyIo = () => normalizeIo();
+
+  // ---------- Опросный лист (вкладка «Опросный лист») ----------
+  // Строки участков как в бумажной форме: количества по типам сигналов. Это вход
+  // tools/new_job.py --from-json/--from-csv; проект, спецификацию и ТКП считает
+  // Python-конвейер, а вкладка показывает те же количества и выгружает вход.
+  const QUESTIONNAIRE_SIGNALS = ['aiTc', 'aiRtd', 'ai420', 'ao', 'di24', 'diNamur', 'di220', 'do24', 'do220', 'fi', 'ethernet'];
+  const QUESTIONNAIRE_GROUP_MAX = 40;
+  const QUESTIONNAIRE_DEFAULTS = {
+    reservePct: 10,
+    reserveRounding: 'ceil',
+    ctrlPair: 'Yes',
+    namurRule: '1bar_2di',
+    namurBarrier: 'ЛПА-340-100',
+    groups: [],
+  };
+  // Поля вкладки → канонические ключи tools/new_job.py.
+  const QUESTIONNAIRE_KEYS = {
+    aiTc: 'ai_tc',
+    aiRtd: 'ai_rtd',
+    ai420: 'ai_4_20',
+    ao: 'ao',
+    di24: 'di_24',
+    diNamur: 'di_namur',
+    di220: 'di_220',
+    do24: 'do_24',
+    do220: 'do_220',
+    fi: 'fi',
+    ethernet: 'ethernet',
+  };
+
+  const clipped = (value, max) =>
+    String(value == null ? '' : value)
+      .trim()
+      .slice(0, max);
+
+  function normalizeQuestionnaireGroup(src, idx) {
+    const s = isPlainObject(src) ? src : {};
+    const group = {
+      id: clipped(unwrapValue(s.id), 64) || `q${idx + 1}`,
+      code: clipped(unwrapValue(s.code), 24) || `U${idx + 1}`,
+      name: clipped(unwrapValue(s.name), 80) || `Участок ${idx + 1}`,
+      note: clipped(unwrapValue(s.note), 200),
+    };
+    QUESTIONNAIRE_SIGNALS.forEach((k) => {
+      group[k] = toCount(unwrapValue(s[k]), 0);
+    });
+    return group;
+  }
+
+  // Ввод опросного листа из файла/состояния: числа зажаты, строки обрезаны,
+  // лишние участки отброшены — вкладка не должна зависнуть на чужом файле.
+  function normalizeQuestionnaire(src) {
+    const s = isPlainObject(src) ? src : {};
+    const reservePct = Number(unwrapValue(s.reservePct));
+    const ctrlPair = unwrapValue(s.ctrlPair) === 'No' ? 'No' : 'Yes';
+    const rounding = unwrapValue(s.reserveRounding);
+    const rule = unwrapValue(s.namurRule);
+    const barrier = unwrapValue(s.namurBarrier);
+    const seen = new Set();
+    const groups = (Array.isArray(s.groups) ? s.groups : [])
+      .slice(0, QUESTIONNAIRE_GROUP_MAX)
+      .map((g, i) => normalizeQuestionnaireGroup(g, i))
+      .map((g) => {
+        if (seen.has(g.id)) g.id = `${g.id}-${seen.size + 1}`;
+        seen.add(g.id);
+        return g;
+      });
+    return {
+      reservePct: Number.isFinite(reservePct) ? Math.min(90, Math.max(0, Math.floor(reservePct))) : QUESTIONNAIRE_DEFAULTS.reservePct,
+      reserveRounding: ['ceil', 'round', 'none'].includes(rounding) ? rounding : QUESTIONNAIRE_DEFAULTS.reserveRounding,
+      ctrlPair,
+      namurRule: ['1bar_2di', '1bar_1di', '1di_0bar'].includes(rule) ? rule : QUESTIONNAIRE_DEFAULTS.namurRule,
+      namurBarrier: IO_BARRIER_OPTIONS.includes(barrier) ? barrier : QUESTIONNAIRE_DEFAULTS.namurBarrier,
+      groups,
+    };
+  }
+
+  const newQuestionnaireGroup = (state) => {
+    const list = state && state.questionnaire && Array.isArray(state.questionnaire.groups) ? state.questionnaire.groups : [];
+    const n = list.length + 1;
+    const group = { ...QUESTIONNAIRE_DEFAULTS, id: uid(), code: `U${n}`, name: `Участок ${n}`, note: '' };
+    delete group.groups;
+    QUESTIONNAIRE_SIGNALS.forEach((k) => {
+      group[k] = 0;
+    });
+    return group;
+  };
+
+  // План по участкам: строки 23–56 листа «1» и итоги с резервом (без раскладки).
+  function questionnairePlan(state) {
+    const q = normalizeQuestionnaire(state && state.questionnaire);
+    const opts = {
+      reservePercent: q.reservePct,
+      reserveRounding: q.reserveRounding,
+      namurRule: q.namurRule,
+      namurBarrier: q.namurBarrier,
+      ctrlPair: q.ctrlPair,
+    };
+    const groups = q.groups.map((g) => ({
+      id: g.id,
+      code: g.code,
+      name: g.name,
+      note: g.note,
+      signals: g,
+      plan: planColumnsFromSignals(g, opts),
+    }));
+    const totals = {
+      ai: 0,
+      ao: 0,
+      di: 0,
+      do: 0,
+      fi: 0,
+      namurSensors: 0,
+      namurBarriers: 0,
+      ethernet: 0,
+      p410: 0,
+      tags: 0,
+    };
+    groups.forEach(({ plan, signals }) => {
+      totals.ai += plan.totals.ai;
+      totals.ao += plan.totals.ao;
+      totals.di += plan.totals.di;
+      totals.do += plan.totals.do;
+      totals.fi += plan.totals.fi;
+      totals.namurSensors += plan.totals.namurSensors;
+      totals.namurBarriers += plan.totals.namurBarriers;
+      totals.ethernet += signals.ethernet;
+      totals.p410 += plan.p410;
+      totals.tags += plan.totals.tagsTotal;
+    });
+    return { questionnaire: q, groups, totals };
+  }
+
+  // Ячейка CSV опросного листа: разделитель — запятая (формат new_job.py --from-csv).
+  const csvCommaCell = (value) => {
+    const text = String(value == null ? '' : value);
+    return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+
+  // Вход для tools/new_job.py --from-json: тот же формат, что и фикстуры.
+  function buildQuestionnaireJson(state) {
+    const plan = questionnairePlan(state);
+    const meta = (state && state.sections && state.sections.meta) || {};
+    const text = (key) => {
+      const raw = meta[key] === undefined ? null : unwrapAny(meta[key]);
+      return raw === null || raw === undefined ? '' : String(raw);
+    };
+    const protocols = [];
+    if (plan.totals.ethernet > 0) protocols.push('Ethernet');
+    const doc = {
+      meta: {
+        project_code: text('project_code'),
+        proposal_number: text('proposal_number'),
+        customer: text('customer'),
+        object: text('object'),
+        date: text('date'),
+      },
+      defaults: {
+        reserve_percent: plan.questionnaire.reservePct,
+        reserve_rounding: plan.questionnaire.reserveRounding,
+        controller_redundancy: plan.questionnaire.ctrlPair,
+        namur_rule: plan.questionnaire.namurRule,
+        namur_barrier: plan.questionnaire.namurBarrier,
+      },
+      digital_protocols_checked: protocols,
+      groups: plan.questionnaire.groups.map((g) => {
+        const signals = Object.create(null);
+        QUESTIONNAIRE_SIGNALS.forEach((k) => {
+          if (k === 'ethernet') return;
+          if (g[k] > 0) signals[QUESTIONNAIRE_KEYS[k]] = g[k];
+        });
+        if (g.ethernet > 0) signals.ethernet = g.ethernet;
+        const out = { code: g.code, name: g.name, signals };
+        if (g.ethernet === 0 && g.note) out.ethernet_note = g.note;
+        return out;
+      }),
+    };
+    return JSON.stringify(doc, null, 2);
+  }
+
+  // Вход для tools/new_job.py --from-csv (тот же набор колонок, что в шапке).
+  function buildQuestionnaireCsv(state) {
+    const plan = questionnairePlan(state);
+    const header = [
+      'code',
+      'name',
+      'ai_tc',
+      'ai_rtd',
+      'ai_4_20',
+      'ao',
+      'di_24',
+      'di_namur',
+      'di_220',
+      'do_24',
+      'do_220',
+      'fi',
+      'ethernet',
+      'note',
+    ];
+    const lines = [header.join(',')];
+    plan.questionnaire.groups.forEach((g) => {
+      lines.push(
+        [g.code, g.name, g.aiTc, g.aiRtd, g.ai420, g.ao, g.di24, g.diNamur, g.di220, g.do24, g.do220, g.fi, g.ethernet, g.note]
+          .map(csvCommaCell)
+          .join(','),
+      );
+    });
+    return lines.join('\r\n') + '\r\n';
+  }
 
   // Демонстрационный расчёт первого запуска: один шкаф на две пары P410,
   // relays уходят контроллерам и DIO, барьеры — одиночками.
@@ -585,6 +1111,11 @@
       } else {
         out.io = io;
       }
+    }
+    // Опросный лист пишется зажатым (normalizeQuestionnaire) и только если он
+    // есть в состоянии: файл чужого проекта без вкладки восстанавливается байт-в-байт.
+    if (state.questionnaire !== undefined && state.questionnaire !== null) {
+      out.questionnaire = normalizeQuestionnaire(state.questionnaire);
     }
     LIST_KEYS.forEach((k) => {
       out[k] = prov ? list(k).map((it, i) => wrapFields(it, `${k}.${i}`, prov)) : list(k);
@@ -855,6 +1386,8 @@
     // Раскладка IO: отсутствие ключа — не значения по умолчанию, а «ввода
     // не было» (пустую форму показывает интерфейс); файлы с io нормализуются.
     if (src.io !== undefined) state.io = normalizeIo(src.io);
+    // Опросный лист: отсутствие ключа — не пустая форма, а «ввода не было».
+    if (src.questionnaire !== undefined) state.questionnaire = normalizeQuestionnaire(src.questionnaire);
     const seen = new Set([KVM_PANEL_ID]);
     const cabCounts = merged ? deriveCabinetCounts(raw) : {};
     LIST_KEYS.forEach((k) => {
@@ -2341,6 +2874,13 @@
     buildConsolidatedSpec,
     buildProjectSummaryCsv,
     buildSignalsCsv,
+    normalizeQuestionnaire,
+    newQuestionnaireGroup,
+    questionnairePlan,
+    buildQuestionnaireJson,
+    buildQuestionnaireCsv,
+    QUESTIONNAIRE_DEFAULTS,
+    QUESTIONNAIRE_SIGNALS,
     unwrapValue,
     unwrapAny,
     isProvenance,

@@ -364,6 +364,13 @@
             "object",
             "null"
           ]
+        },
+        "questionnaire": {
+          "description": "Ввод вкладки «Опросный лист» (участки и количества сигналов). Пишется интерфейсом; это же содержимое выгружается в формате tools/new_job.py --from-json.",
+          "type": [
+            "object",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
