@@ -20,8 +20,12 @@ This repository bundles three tools that share one project file:
 - **IO placement oracle** (`io-vba/tools/plan-spec.py`) — independent Python oracle of the rail
   packing algorithm; raw customer inputs live only in your local checkout (see `io-vba/README.md`).
 - **New ТЗ → Excel/Word** (`tools/new_job.py` → `tools/build_bom.py` → `node scripts/place-project.js`
-  → `tools/export_spec_excel.py` / `tools/build_tkp_full.py`) — turns a customer PDF into project
-  skeleton, specification rows and per-cabinet module placement.
+  → `tools/export_spec_excel.py` / `tools/build_tkp_full.py`) — turns a customer PDF **or an
+  опросный лист** (structured JSON/CSV, or a PDF with a text layer) into project skeleton,
+  specification rows and per-cabinet module placement. Questionnaires get the NAMUR 1 sensor →
+  2 DI + 1 Exi barrier rule, a +10 % ceil signal reserve, automatic cabinet splitting (D21),
+  Excel sheets «Сводная спецификация» / «Сигналы и шкафы» and explicit Ethernet/fieldbus rows
+  in both Excel and Word.
 
 Development: `npm ci && npm run lint && npm run format:check && npm test`; `npm run test:coverage`
 enforces the 95 % lines / 90 % branches coverage gate. CI runs all of the above plus Python
@@ -65,12 +69,78 @@ python3 tools/build_tkp_full.py --project project/new-project.json --out tkp.doc
 38 строк / 257 шт. спецификации, 2 шкафа / 16 реек / 72 позиции — эта цепочка проверяется тестом
 `tests/new-job.test.js`.
 
+#### Опросный лист → тот же путь
+
+Если вход — не ТЗ, а **опросный лист** (в том числе скан), сигналы задаются по участкам. Форматы:
+`--from-json` (по участкам, с типами сигналов), `--from-csv` (та же матрица строкой на участок) или
+`--pdf` с текстовым слоем — `parse_questionnaire_pdf()` сам разбирает количества и флаги.
+`--format {auto,tz,questionnaire}` переключает разбор вручную; `auto` определяет по содержимому.
+
+Пустую форму для скана печатает сам инструмент — писать JSON руками не нужно:
+
+```bash
+python3 tools/new_job.py --template-out project/quest.json --template-groups 10 --code TZ-…   # или .csv
+# заполнить количества сигналов по участкам и запустить:
+python3 tools/new_job.py --from-json project/quest.json --out project/quest-full.json --build-all
+```
+
+Опечатки в ключах сигналов не теряются молча: неизвестный ключ (например `di_namyr`) — ошибка в
+`--check` со списком допустимых ключей и предупреждение в обычном прогоне.
+Та же форма доступна в браузере: вкладка **Опросный лист** (см. «Запуск»).
+
+```bash
+python3 tools/new_job.py --from-json tests/fixtures/questionnaire-sample.json \
+    --code TZ-QUEST-001 --out project/quest.json --build-all   # BOM → раскладка → Excel → Word
+python3 tools/new_job.py --from-csv  лист.csv        --reserve 10 --reserve-mode ceil \
+    --namur-rule 1bar_2di --namur-barrier ЛПА-142-101 \
+    --controller-redundancy Yes --out project/quest.json --build-all
+python3 tools/new_job.py --pdf опросный-лист.pdf --format questionnaire --out project/quest.json
+```
+
+Правила расчёта (значения по умолчанию, все меняются флагами или блоком `defaults` во входе):
+
+| Правило | Что делает |
+| --- | --- |
+| Резерв `--reserve` / `--reserve-mode ceil` | к каждому количеству сигналов прибавляется 10 %, округление **всегда вверх**, минимум `+1` при `N > 0` |
+| `--namur-rule 1bar_2di` | 1 NAMUR-датчик = **2 входа DI** (`KDI.8DC24`: сигнал + контроль линии) **и** 1 искробезопасный барьер (`--namur-barrier`, по умолчанию `ЛПА-340-100`, альтернатива `ЛПА-142-101`); обычный сухой контакт 24 В считается отдельно |
+| `--controller-redundancy Yes` | 2 × `АРКС400.P410` на пару (решение D12), `No` — один контроллер |
+| `D21` | шкафы участка автоматически разбиваются по рейкам листа «1» (1 800 мм × 8 реек, 20 % резерва) — один участок может занять несколько шкафов |
+| Ethernet / fieldbus | пишутся в проект (`digital_interfaces.rows`) и явно попадают в Excel и Word даже когда протокол ещё не согласован |
+
+Excel (`tools/export_spec_excel.py`) для опросных листов всегда получает два первых листа:
+**«Сводная спецификация»** (номер КП пустой — «(заполнить вручную)», цены H/J не выдумываются)
+и **«Сигналы и шкафы»** (по участкам: типы сигналов, NAMUR 1+1, число шкафов и интерфейсы
+Ethernet/Fieldbus/Modbus); флаг `--with-summary` включает эту пару и для ТЗ. Word ТКП
+(`tools/build_tkp_full.py`) добавляет разделы «Параметры проектирования и опросного листа» и
+«Цифровые интерфейсы (Ethernet и полевые шины)»; при пустом номере КП в шаблоне остаётся
+плейсхолдер `№ __/1 от __.__.2026`, а вместо «0 классов» выводится сводная таблица сигналов
+по участкам.
+
+Синтетические (без данных заказчика) фикстуры — `tests/fixtures/questionnaire-sample.{json,csv,pdf}`,
+регрессия — `tests/questionnaire.test.js`: правила резерва и NAMUR, авто-разбиение шкафов,
+оба листа Excel, таблицы Word, вкладки «Опросный лист», «Раскладка IO» и «Сводка проекта»,
+а также сверка калькулятора браузера с `tools/build_bom.py` строка в строку (23–56).
+В фикстуре 8 участков (в том числе участок только с Ethernet) — они раскладываются в 7 шкафов.
+
 ## Запуск
 
 1. Откройте `index.html` в современном браузере.
 2. Настройте проект на вкладках **Проект**, **Операторная**, **Серверная**, **Шкафы автоматики**,
-   **Раскладка IO** и **Сводка проекта**.
+   **Опросный лист**, **Раскладка IO** и **Сводка проекта**.
 3. Используйте кнопки экспорта над предпросмотром схемы: **SVG**, **PNG**, **JPG**, **Draw.io**.
+
+На вкладке **Опросный лист** вводятся участки и количества сигналов как в бумажной форме
+(AI ТП/ТСП/4–20, AO, DI 24 В, NAMUR, DI 220 В, DO 24 В, DO 220 В, FI, Ethernet) вместе с
+резервом, правилом NAMUR и артикулом барьера. Вкладка сразу показывает количества с резервом,
+строки листа «1» (23–56) и по кнопке **Рассчитать шкафы** — раскладку DIN-реек по участкам
+(эти строки совпадают с `tools/build_bom.py`, сверка — в тестах). Ввод переживает перезагрузку,
+а кнопки **⬇ JSON** и **⬇ CSV** выгружают ровно тот вход, который читают
+`tools/new_job.py --from-json` и `--from-csv` — дальше проект, спецификация, Excel и Word.
+
+На вкладке **Сводка проекта** видны шкафы и сигналы по участкам (включая NAMUR и FI), таблица
+цифровых интерфейсов Ethernet/полевых шин и сводная спецификация проекта; здесь же правятся
+номер и дата КП, заказчик и объект (пустой номер КП означает плейсхолдер `№ __/1 от __.__.2026`
+в Word) и выгружаются два CSV — сводная спецификация и сигналы с Ethernet.
 
 На вкладке **Шкафы автоматики** для каждого шкафа выбирается **связь сверху**: «Витая пара», «Оптика»
 или «Без связи». «Без связи» нужна, когда шкаф не подключается к сети, а связывается только
@@ -84,9 +154,15 @@ python3 tools/build_tkp_full.py --project project/new-project.json --out tkp.doc
 
 Вкладка **Раскладка IO** заменяет Excel-конфигуратор АРКС400: ввод соответствует листу «1»
 (длина рейки, реек в шкафу, резерв, резерв P410, число P410 и количество по строкам 27–55),
-справочник ширин берётся из раздела `catalog` открытого файла проекта либо из встроенного запаса.
+справочник ширин берётся из раздела `catalog` открытого файла проекта либо из встроенной таблицы,
+сверенной с листом `Service` публичного конфигуратора (IO-Distribution, `Example.xlsm`).
+Ширины знают сервисные блоки (`AIO.2.*`, `DIO.32.CLD`, `KDI.8AC220`/`8DC220`/`8AC24`, `KDO.8R`,
+искробезопасные `ЛПА-*` и `БИ-004-Б`), а строки реле и барьеров (в том числе 53 и 54) допускают
+**один и тот же артикул дважды** — это два разных ряда клемм, а не дубль.
 Кнопка **Рассчитать раскладку** запускает движок `src/placement.js` — тот же алгоритм, что у
-бывшего макроса: результат «Готово! Шкафов задействовано: N», статистика и чертёж реек
+бывшего макроса. Сверка с книгой-примером конфигуратора (`tests/fixtures/reference-example.json`):
+встроенные ширины дают те же 3 шкафа / 12 реек / 205 позиций, что сохранённый в книге `D21`.
+Результат «Готово! Шкафов задействовано: N», статистика и чертёж реек
 (занято/ёмкость по каждой рейке). Ошибки показываются с номером из таблицы «Ошибки» бывшего
 конфигуратора (коды 10–90) и пояснением. Правка любого поля гасит результат — расчёт всегда
 явный, каким был запуск `Alt+F8`. Данные ввода переживают сохранение проекта и автосохранение

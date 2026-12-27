@@ -193,6 +193,7 @@
     ['op', 'Операторная'],
     ['srv', 'Серверная'],
     ['auto', 'Шкафы автоматики'],
+    ['quest', 'Опросный лист'],
     ['io', 'Раскладка IO'],
     ['summary', 'Сводка проекта'],
   ];
@@ -288,6 +289,23 @@
     // Живёт здесь, а не в ioTab — тот вызывается как обычная функция, хуки
     // в нём нарушали бы порядок. Снимок входа ловит устаревший результат.
     const [ioRes, setIoRes] = useState(null);
+    // Результат расчёта шкафов по опросному листу (вкладка «Опросный лист»).
+    const [questRes, setQuestRes] = useState(null);
+    const [ioSig, setIoSig] = useState({
+      aiTc: 0,
+      aiRtd: 0,
+      ai420: 0,
+      ao: 0,
+      di24: 0,
+      diNamur: 0,
+      di220: 0,
+      do24: 0,
+      do220: 0,
+      fi: 0,
+      reservePct: 10,
+      ctrlPair: 'Yes',
+      namurBarrier: 'ЛПА-340-100',
+    });
     const fileInput = useRef(null);
     const { project, opItems, racks, netCabs, autoCabs } = state;
 
@@ -698,9 +716,8 @@
       </div>`;
 
     // ---------- Вкладка «Раскладка IO» ----------
-    // Ввод листа «1» и расчёт DIN-раскладки движком src/placement.js —
-    // тот же алгоритм, что у конфигуратора VBA (его замена). «Рассчитать» —
-    // явное действие, как Alt+F8: правка полей гасит результат.
+    // Ввод листа «1», калькулятор по сигналам опросного листа (резерв +10% ceil,
+    // NAMUR 1+1) и расчёт DIN-раскладки движком src/placement.js.
     const ioTab = () => {
       const io = state.io || C.createEmptyIo();
       const rowsByRow = new Map(io.rows.map((r) => [r.row, r]));
@@ -725,33 +742,102 @@
           'io:row:' + row + ':' + field,
         );
       };
-      const calcIo = () => {
+      const calcIoWith = (targetIo) => {
         const fail = (code, message) => setIoRes({ ok: false, code, message });
         try {
-          if (!(Number(io.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
-          const params = { B18: io.railLen, D18: io.railsPerCab, D19: io.reserve, D12: io.ctrlPair };
+          if (!(Number(targetIo.railLen) > 0)) return fail(10, 'длина рейки B18 должна быть больше 0');
+          const params = { B18: targetIo.railLen, D18: targetIo.railsPerCab, D19: targetIo.reserve, D12: targetIo.ctrlPair };
           const bom = Object.create(null);
-          bom['АРКС400.P410'] = io.p410;
-          const seen = new Set();
-          for (const r of io.rows) {
+          bom['АРКС400.P410'] = targetIo.p410;
+          const seenNonBarrier = new Set();
+          for (const r of targetIo.rows) {
             if (!(Number(r.qty) > 0)) continue;
-            if (seen.has(r.name)) {
+            const isBarrierRow = C.IO_BARRIER_SET.has(r.row);
+            if (!isBarrierRow && seenNonBarrier.has(r.name)) {
               return fail(null, `наименование «${r.name}» занимает больше одной строки — оставьте его в одной строке`);
             }
-            seen.add(r.name);
+            if (!isBarrierRow) seenNonBarrier.add(r.name);
             params['C' + r.row] = r.name;
-            bom[r.name] = Number(r.qty);
+            if (isBarrierRow) params['D' + r.row] = Number(r.qty);
+            bom[r.name] = (bom[r.name] || 0) + Number(r.qty);
           }
           const cat = P.catalogMap(state.sections && state.sections.catalog);
           const out = P.placeControllerPair({ params }, bom, cat);
-          setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(io) });
+          setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(targetIo) });
         } catch (e) {
           fail(typeof e.code === 'number' ? e.code : null, e.message);
         }
       };
+      const calcIo = () => calcIoWith(io);
+      const fillFromSignals = () => {
+        const plan = C.planColumnsFromSignals(ioSig, {
+          reservePercent: Number(ioSig.reservePct),
+          reserveRounding: 'ceil',
+          namurRule: '1bar_2di',
+          namurBarrier: ioSig.namurBarrier,
+          ctrlPair: ioSig.ctrlPair,
+        });
+        const nextIo = {
+          ...io,
+          ctrlPair: plan.ctrlPair,
+          p410: plan.p410,
+          rows: plan.columns.map((c) => ({ row: c.row, name: c.name, qty: c.qty })),
+        };
+        setState((s) => ({ ...s, io: nextIo }));
+        calcIoWith(nextIo);
+      };
+      const setSigField = (k) => (e) => setIoSig((prev) => ({ ...prev, [k]: e.target.value === '' ? 0 : Number(e.target.value) }));
+      const sigPreview = C.planColumnsFromSignals(ioSig, {
+        reservePercent: Number(ioSig.reservePct),
+        reserveRounding: 'ceil',
+        namurRule: '1bar_2di',
+        namurBarrier: ioSig.namurBarrier,
+        ctrlPair: ioSig.ctrlPair,
+      });
       const stale = ioRes && ioRes.ok && ioRes.snapshot !== JSON.stringify(io);
       const param = (label, control) => html`<${Lbl} label=${label}>${control}<//>`;
       return html`<div data-testid="io-tab">
+        <div data-testid="io-signal-calc" className="mb-4 p-3 bg-blue-50 rounded border border-blue-200 space-y-2">
+          <div className="text-sm font-semibold text-blue-900">
+            Калькулятор по сигналам опросного листа (резерв +${ioSig.reservePct}% ceil, NAMUR: 2 DI + 1 барьер)
+          </div>
+          <div className="grid grid-cols-3 md:grid-cols-6 gap-2 text-xs">
+            ${param('AI ТП', html`<${Num} aria-label="Опросный лист: AI ТП" value=${ioSig.aiTc} onChange=${setSigField('aiTc')} />`)}
+            ${param('AI 4–20 мА', html`<${Num} aria-label="Опросный лист: AI 4-20" value=${ioSig.ai420} onChange=${setSigField('ai420')} />`)}
+            ${param('AO', html`<${Num} aria-label="Опросный лист: AO" value=${ioSig.ao} onChange=${setSigField('ao')} />`)}
+            ${param('DI 24В сух.', html`<${Num} aria-label="Опросный лист: DI 24В" value=${ioSig.di24} onChange=${setSigField('di24')} />`)}
+            ${param('NAMUR (Exi)', html`<${Num} aria-label="Опросный лист: NAMUR" value=${ioSig.diNamur} onChange=${setSigField('diNamur')} />`)}
+            ${param('DO 24В', html`<${Num} aria-label="Опросный лист: DO 24В" value=${ioSig.do24} onChange=${setSigField('do24')} />`)}
+            ${param('DO 220В', html`<${Num} aria-label="Опросный лист: DO 220В" value=${ioSig.do220} onChange=${setSigField('do220')} />`)}
+            ${param('FI (част.)', html`<${Num} aria-label="Опросный лист: FI" value=${ioSig.fi} onChange=${setSigField('fi')} />`)}
+            ${param(
+              'Резерв, %',
+              html`<input type="number" min="0" max="90" step="1" aria-label="Резерв сигналов, %" value=${ioSig.reservePct}
+                onChange=${setSigField('reservePct')} className="border border-gray-300 rounded px-2 py-1 text-sm w-16" />`,
+            )}
+            ${param(
+              'Резерв ЦП (D12)',
+              html`<${Sel} aria-label="Калькулятор: Резерв D12" value=${ioSig.ctrlPair}
+                onChange=${(e) => setIoSig((p) => ({ ...p, ctrlPair: e.target.value }))}>
+                <option value="Yes">Yes (2× P410)</option><option value="No">No (1× P410)</option><//>`,
+            )}
+            ${param(
+              'Барьер NAMUR',
+              html`<${Sel} aria-label="Барьер NAMUR" value=${ioSig.namurBarrier}
+                onChange=${(e) => setIoSig((p) => ({ ...p, namurBarrier: e.target.value }))}>
+                <option value="ЛПА-340-100">ЛПА-340-100</option><option value="ЛПА-142-101">ЛПА-142-101</option><//>`,
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button data-testid="io-fill-from-signals" onClick=${fillFromSignals}
+              className="px-3 py-1.5 text-xs text-white rounded bg-indigo-600 hover:bg-indigo-700">
+              Заполнить BOM по сигналам и рассчитать
+            </button>
+            <span className="text-xs text-blue-900">
+              С резервом: AI ${sigPreview.totals.ai} · AO ${sigPreview.totals.ao} · DI ${sigPreview.totals.di} · DO ${sigPreview.totals.do} · FI ${sigPreview.totals.fi} · Барьеров NAMUR: ${sigPreview.totals.namurBarriers} · P410: ${sigPreview.p410}
+            </span>
+          </div>
+        </div>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-3 bg-gray-50 rounded border border-gray-200">
           ${param(
             'Длина рейки, мм',
@@ -782,26 +868,32 @@
             <option value="No">No</option><option value="Yes">Yes</option><//>`,
           )}
         </div>
+        <datalist id="io-barrier-options">
+          ${C.IO_BARRIER_OPTIONS.map((opt) => html`<option key=${opt} value=${opt} />`)}
+        </datalist>
         <div className="overflow-x-auto mt-4">
-          <div className="min-w-[620px]">
+          <div className="min-w-[680px]">
             <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-gray-500 mb-1 px-1">
               <div className="col-span-2">Строка</div><div className="col-span-6">Наименование (столбец C)</div>
-              <div className="col-span-2">Количество</div><div className="col-span-2"></div>
+              <div className="col-span-2">Количество</div><div className="col-span-2">Назначение</div>
             </div>
             ${C.IO_ROWS.map(({ row, name: dflt }) => {
               const r = rowsByRow.get(row);
               const qty = r ? r.qty : 0;
               const active = !!r && Number(qty) > 0;
+              const isBarrier = C.IO_BARRIER_SET.has(row);
               return html`
               <div key=${row} className=${'grid grid-cols-12 gap-2 items-center mb-1' + (active ? '' : ' opacity-60')}>
                 <div className="col-span-2 text-sm font-mono">${row}</div>
-                <div className="col-span-6"><${Inp} aria-label=${'Строка ' + row + ': наименование'}
-                  value=${r ? r.name : dflt} onChange=${(e) => setIoRow(row, 'name', e.target.value)} /></div>
+                <div className="col-span-6">
+                  <${Inp} list=${isBarrier ? 'io-barrier-options' : undefined} aria-label=${'Строка ' + row + ': наименование'}
+                  value=${r ? r.name : dflt} onChange=${(e) => setIoRow(row, 'name', e.target.value)} />
+                </div>
                 <div className="col-span-2"><input type="number" min="0" max=${C.COUNT_MAX} step="1"
                   aria-label=${'Строка ' + row + ': количество'} value=${qty}
                   onChange=${(e) => setIoRow(row, 'qty', e.target.value === '' ? '' : C.toCount(e.target.value))}
                   className="border border-gray-300 rounded px-2 py-1 text-sm w-full" /></div>
-                <div className="col-span-2 text-xs text-gray-400">${active ? 'учитывается' : ''}</div>
+                <div className="col-span-2 text-xs text-gray-500">${C.IO_ROW_LABELS[row] || (active ? 'учитывается' : '')}</div>
               </div>`;
             })}
           </div>
@@ -848,13 +940,256 @@
       </div>`;
     };
 
+    // ---------- Вкладка «Опросный лист» ----------
+    // Строки участков как в бумажном опросном листе. Количества сигналов дают
+    // строки листа «1» (23–56) и DIN-раскладку по каждому участку; выгрузка —
+    // вход для tools/new_job.py --from-json / --from-csv, где считается проект,
+    // спецификация, Excel и Word. Итоги вкладки совпадают с Python-конвейером
+    // (тест сверяет строки с tools/build_bom.py).
+    const questionnaireTab = () => {
+      const q = state.questionnaire ? C.normalizeQuestionnaire(state.questionnaire) : null;
+      const plan = C.questionnairePlan({ ...state, questionnaire: q || { groups: [] } });
+      const setQuest = (patch, key) => {
+        setQuestRes(null);
+        setState(
+          (s) => ({
+            ...s,
+            questionnaire: { ...C.normalizeQuestionnaire(s.questionnaire), ...patch },
+          }),
+          key,
+        );
+      };
+      const setGroup = (id, field, value) =>
+        setState(
+          (s) => {
+            const cur = C.normalizeQuestionnaire(s.questionnaire);
+            return {
+              ...s,
+              questionnaire: {
+                ...cur,
+                groups: cur.groups.map((g) => (g.id === id ? { ...g, [field]: value } : g)),
+              },
+            };
+          },
+          'quest:' + id + ':' + field,
+        );
+      const addGroup = () =>
+        setState((s) => {
+          const cur = C.normalizeQuestionnaire(s.questionnaire);
+          return { ...s, questionnaire: { ...cur, groups: [...cur.groups, C.newQuestionnaireGroup({ questionnaire: cur })] } };
+        });
+      const delGroup = (id) =>
+        setState((s) => {
+          const cur = C.normalizeQuestionnaire(s.questionnaire);
+          return { ...s, questionnaire: { ...cur, groups: cur.groups.filter((g) => g.id !== id) } };
+        });
+      // Раскладка по участкам: строки листа «1» каждого участка → движок
+      // src/placement.js. Шкафы складываются в G10 так же, как их считает
+      // scripts/place-project.js после tools/build_bom.py.
+      const calcCabinets = () => {
+        const cur = C.normalizeQuestionnaire(state.questionnaire);
+        if (!cur.groups.length) return setQuestRes({ ok: false, message: 'добавьте хотя бы один участок' });
+        const cat = P.catalogMap(state.sections && state.sections.catalog);
+        const results = [];
+        let cabinets = 0;
+        let rails = 0;
+        let items = 0;
+        let failed = null;
+        for (const g of cur.groups) {
+          const planOne = C.planColumnsFromSignals(g, {
+            reservePercent: cur.reservePct,
+            reserveRounding: cur.reserveRounding,
+            namurRule: cur.namurRule,
+            namurBarrier: cur.namurBarrier,
+            ctrlPair: cur.ctrlPair,
+          });
+          const params = {
+            B18: (state.io && state.io.railLen) || C.IO_DEFAULTS.railLen,
+            D18: (state.io && state.io.railsPerCab) || C.IO_DEFAULTS.railsPerCab,
+            D19: (state.io && state.io.reserve) !== undefined ? state.io.reserve : C.IO_DEFAULTS.reserve,
+            D12: cur.ctrlPair,
+          };
+          const bom = Object.create(null);
+          if (planOne.p410 > 0) bom['АРКС400.P410'] = planOne.p410;
+          planOne.allColumns.forEach((c) => {
+            if (c.qty > 0) bom[c.article] = (bom[c.article] || 0) + c.qty;
+            if (C.IO_BARRIER_SET.has(c.row)) params['D' + c.row] = c.qty;
+            params['C' + c.row] = c.article;
+          });
+          try {
+            const out = P.placeControllerPair({ params }, bom, cat);
+            cabinets += out.used_cabinets;
+            rails += out.rail_count;
+            items += out.total_items;
+            results.push({ code: g.code, name: g.name, cabinets: out.used_cabinets, rails: out.rail_count, items: out.total_items });
+          } catch (e) {
+            failed = { code: g.code, message: e.message };
+            results.push({ code: g.code, name: g.name, cabinets: '—', rails: '—', items: '—', error: true });
+          }
+        }
+        setQuestRes({ ok: true, results, cabinets, rails, items, failed });
+      };
+      const exportJson = () =>
+        download(
+          new Blob([C.buildQuestionnaireJson(state)], { type: 'application/json;charset=utf-8' }),
+          C.projectFileName(state) + '_questionnaire.json',
+        );
+      const exportCsv = () =>
+        download(
+          new Blob(['\uFEFF' + C.buildQuestionnaireCsv(state)], { type: 'text/csv;charset=utf-8' }),
+          C.projectFileName(state) + '_questionnaire.csv',
+        );
+      const numField = (g, key, label) =>
+        html`<${Num} aria-label=${`${g.code || 'участок'}: ${label}`} value=${g[key]}
+          onChange=${(e) => setGroup(g.id, key, e.target.value === '' ? 0 : C.toCount(e.target.value))} />`;
+      const cols = [
+        ['aiTc', 'AI ТП'],
+        ['aiRtd', 'AI ТСП'],
+        ['ai420', 'AI 4–20'],
+        ['ao', 'AO'],
+        ['di24', 'DI 24В'],
+        ['diNamur', 'NAMUR'],
+        ['di220', 'DI 220В'],
+        ['do24', 'DO 24В'],
+        ['do220', 'DO 220В'],
+        ['fi', 'FI'],
+        ['ethernet', 'Ethernet'],
+      ];
+      return html`<div data-testid="quest-tab" className="space-y-4">
+        <div className="text-sm text-gray-600">
+          Количества сигналов по участкам — как в бумажном опросном листе. Итоги и шкафы считаются здесь же
+          (резерв +${plan.questionnaire.reservePct}% ${plan.questionnaire.reserveRounding}, NAMUR:
+          ${plan.questionnaire.namurRule === '1bar_2di' ? '2 DI + 1 барьер' : plan.questionnaire.namurRule === '1bar_1di' ? '1 DI + 1 барьер' : '1 DI без барьера'}),
+          а проект, спецификацию, Excel и Word — конвейером
+          <span className="font-mono text-xs"> tools/new_job.py --from-json </span>
+          по выгруженному файлу.
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-gray-50 rounded border border-gray-200">
+          <${Lbl} label="Резерв сигналов, %">
+            <input type="number" min="0" max="90" step="1" aria-label="Опросный лист: резерв, %"
+              value=${plan.questionnaire.reservePct}
+              onChange=${(e) => setQuest({ reservePct: e.target.value === '' ? 0 : Number(e.target.value) }, 'quest:reserve')}
+              className="border border-gray-300 rounded px-2 py-1 text-sm w-20" />
+          <//>
+          <${Lbl} label="Резерв ЦП (D12)">
+            <${Sel} aria-label="Опросный лист: D12" value=${plan.questionnaire.ctrlPair}
+              onChange=${(e) => setQuest({ ctrlPair: e.target.value }, 'quest:d12')}>
+              <option value="Yes">Yes (2× P410)</option><option value="No">No (1× P410)</option><//>
+          <//>
+          <${Lbl} label="Правило NAMUR">
+            <${Sel} aria-label="Опросный лист: правило NAMUR" value=${plan.questionnaire.namurRule}
+              onChange=${(e) => setQuest({ namurRule: e.target.value }, 'quest:namur')}>
+              <option value="1bar_2di">1bar_2di (2 DI + барьер)</option>
+              <option value="1bar_1di">1bar_1di (1 DI + барьер)</option>
+              <option value="1di_0bar">1di_0bar (без барьера)</option><//>
+          <//>
+          <${Lbl} label="Барьер NAMUR">
+            <${Sel} aria-label="Опросный лист: барьер NAMUR" value=${plan.questionnaire.namurBarrier}
+              onChange=${(e) => setQuest({ namurBarrier: e.target.value }, 'quest:barrier')}>
+              <option value="ЛПА-340-100">ЛПА-340-100</option>
+              <option value="ЛПА-142-101">ЛПА-142-101</option>
+              <option value="ЛПА-350-110">ЛПА-350-110</option><//>
+          <//>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="min-w-[1080px]">
+            <div className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1 text-xs font-semibold text-gray-500 mb-1 px-1">
+              <div>Код</div><div className="col-span-2">Участок</div>
+              ${cols.map(([k, l]) => html`<div key=${k}>${l}</div>`)}
+              <div />
+            </div>
+            ${plan.questionnaire.groups.map(
+              (g) => html`
+              <div key=${g.id} className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1 items-center mb-1">
+                <div><${Inp} aria-label=${`${g.code}: код`} value=${g.code} onChange=${(e) => setGroup(g.id, 'code', e.target.value)} /></div>
+                <div className="col-span-2"><${Inp} aria-label=${`${g.code}: название`} value=${g.name} onChange=${(e) => setGroup(g.id, 'name', e.target.value)} /></div>
+                ${cols.map(([key, label]) => html`<div key=${key}>${numField(g, key, label)}</div>`)}
+                <${DelBtn} label=${`${g.code}: удалить участок`} onClick=${() => delGroup(g.id)} />
+              </div>`,
+            )}
+            <${AddBtn} onClick=${addGroup}>Добавить участок<//>
+          </div>
+        </div>
+        <div className="p-3 bg-gray-50 rounded border border-gray-200 text-sm" data-testid="quest-totals">
+          С резервом: AI ${plan.totals.ai} · AO ${plan.totals.ao} · DI ${plan.totals.di} · DO ${plan.totals.do} ·
+          FI ${plan.totals.fi} · NAMUR: ${plan.totals.namurSensors} датчиков / ${plan.totals.namurBarriers} барьеров ·
+          Ethernet ${plan.totals.ethernet} · P410 ${plan.totals.p410} · тегов ${plan.totals.tags}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="text-sm w-full text-left" data-testid="quest-bom">
+            <thead className="text-xs text-gray-500">
+              <tr><th className="py-1 pr-3">Строка</th><th className="py-1 pr-3">Артикул</th><th className="py-1 pr-3">Кол-во</th></tr>
+            </thead>
+            <tbody>
+              ${(() => {
+                const sum = new Map();
+                plan.groups.forEach(({ plan: p }) =>
+                  p.allColumns.forEach((c) => {
+                    if (!(c.qty > 0)) return;
+                    const cur = sum.get(c.row) || { row: c.row, article: c.article, name: c.name, qty: 0 };
+                    cur.qty += c.qty;
+                    sum.set(c.row, cur);
+                  }),
+                );
+                return [...sum.values()]
+                  .sort((a, b) => a.row - b.row)
+                  .map(
+                    (c) => html`<tr key=${c.row} className="border-b border-gray-100">
+                      <td className="py-1 pr-3 font-mono">${c.row}</td>
+                      <td className="py-1 pr-3">${c.article}</td>
+                      <td className="py-1 pr-3 font-mono">${c.qty}</td>
+                    </tr>`,
+                  );
+              })()}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button data-testid="quest-calc" onClick=${calcCabinets}
+            className="px-3 py-1.5 text-sm text-white rounded bg-blue-600 hover:bg-blue-700">Рассчитать шкафы</button>
+          <button data-testid="quest-export-json" onClick=${exportJson} className=${BTN_FILE}>⬇ JSON (для --from-json)</button>
+          <button data-testid="quest-export-csv" onClick=${exportCsv} className=${BTN_FILE}>⬇ CSV (для --from-csv)</button>
+        </div>
+        ${
+          questRes &&
+          (questRes.ok
+            ? html`<div data-testid="quest-cabinets" className="p-3 rounded border border-emerald-300 bg-emerald-50 text-sm text-emerald-900 space-y-2">
+                <div className="font-medium">
+                  Шкафов (G10): ${questRes.cabinets} · Реек: ${questRes.rails} · Позиций: ${questRes.items}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="text-xs w-full text-left">
+                    <thead className="text-emerald-800">
+                      <tr><th className="py-1 pr-3">Участок</th><th className="py-1 pr-3">Шкафов</th><th className="py-1 pr-3">Реек</th><th className="py-1 pr-3">Позиций</th></tr>
+                    </thead>
+                    <tbody>
+                      ${questRes.results.map(
+                        (r) => html`<tr key=${r.code} className="border-t border-emerald-200">
+                          <td className="py-1 pr-3">${r.code} — ${r.name}</td>
+                          <td className="py-1 pr-3 font-mono">${r.cabinets}</td>
+                          <td className="py-1 pr-3 font-mono">${r.rails}</td>
+                          <td className="py-1 pr-3 font-mono">${r.items}</td>
+                        </tr>`,
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                ${questRes.failed && html`<div className="text-amber-800">Участок ${questRes.failed.code}: ${questRes.failed.message}</div>`}
+              </div>`
+            : html`<div data-testid="quest-error" role="alert" className="p-3 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+                ${questRes.message}
+              </div>`)
+        }
+      </div>`;
+    };
+
     const summaryTab = () => {
       const sec = state.sections;
       if (!sec)
         return html`<div data-testid="merged-summary"
         className="text-sm text-gray-600">Загрузите общий файл проекта (v2), чтобы увидеть сводку ТЗ,
         сигналов, шкафов, раскладки и работ ТКП.</div>`;
-      const v = (obj, key) => (obj && obj[key] !== undefined ? C.unwrapValue(obj[key]) : null);
+      const v = (obj, key) => (obj && obj[key] !== undefined ? C.unwrapAny(obj[key]) : null);
       // Отсутствующее значение показываем тире, а не литерал «null».
       const show = (x) => (x === null || x === undefined || x === '' ? '—' : String(x));
       const meta = sec.meta || {};
@@ -863,8 +1198,51 @@
       const sig = sec.signals_answer_key || {};
       const cab = sec.cabinets || [];
       const plc = sec.placement || {};
+      const dig = sec.digital_interfaces && Array.isArray(sec.digital_interfaces.rows) ? sec.digital_interfaces.rows : [];
+      const specRows = C.buildConsolidatedSpec(sec);
+      const hasExtraSignals =
+        dig.length > 0 ||
+        cab.some((c) => {
+          const st = c && c.signal_totals;
+          return st && (st.fi !== undefined || st.namur !== undefined || st.ethernet !== undefined);
+        });
+      const setMetaField = (field, val) =>
+        setState((s) => {
+          const prevSec = s.sections || {};
+          const prevMeta = prevSec.meta || {};
+          const prevVal = prevMeta[field];
+          const nextField =
+            prevVal && typeof prevVal === 'object' && 'status' in prevVal && 'source' in prevVal ? { ...prevVal, value: val } : val;
+          return { ...s, sections: { ...prevSec, meta: { ...prevMeta, [field]: nextField } } };
+        }, 'meta:' + field);
+      const setEthDefault = (val) =>
+        setState((s) => {
+          const prevSec = s.sections || {};
+          const prevDig = prevSec.digital_interfaces || {
+            protocols: ['Ethernet'],
+            notes: '',
+            rows: cab.map((c) => ({
+              kp: v(c, 'kp'),
+              name: c.kp_name || v(c, 'kp'),
+              ethernet: {
+                value: 0,
+                status: 'ask_customer',
+                source: { document: String(v(meta, 'project_code') || 'UI'), page: null, locator: 'UI: Ethernet', section: null },
+              },
+            })),
+          };
+          return { ...s, sections: { ...prevSec, digital_interfaces: { ...prevDig, notes: val } } };
+        }, 'digital:notes');
+      const exportSummaryCsv = () =>
+        download(
+          new Blob([C.buildProjectSummaryCsv(state)], { type: 'text/csv;charset=utf-8' }),
+          C.projectFileName(state) + '_summary.csv',
+        );
+      const exportSignalsCsv = () =>
+        download(new Blob([C.buildSignalsCsv(state)], { type: 'text/csv;charset=utf-8' }), C.projectFileName(state) + '_signals.csv');
       const rows = [
         ['Номер ТЗ', v(meta, 'project_code')],
+        ['Номер КП (заполнить вручную)', v(meta, 'proposal_number') || '№ __/1 от __.__.2026'],
         ['Заказчик / объект', `${show(v(meta, 'customer'))} / ${show(v(meta, 'object'))}`],
         ['Разделов в файле', sum.sections],
         ['Полей с происхождением', sum.provenance],
@@ -888,10 +1266,31 @@
           v(st, 'do'),
           v(st, 'ai'),
           v(st, 'ao'),
+          ...(hasExtraSignals ? [v(st, 'fi') || 0, v(st, 'namur') || 0, v(st, 'ethernet') || 0] : []),
         ];
       });
-      return html`<div data-testid="merged-summary" className="space-y-2">
-        <div className="text-sm font-medium text-gray-700">Сводка общего файла проекта</div>
+      return html`<div data-testid="merged-summary" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-medium text-gray-700">Сводка общего файла проекта</div>
+          <div className="flex flex-wrap gap-2">
+            <button data-testid="export-summary-csv" onClick=${exportSummaryCsv} className=${BTN_FILE}>⬇ CSV (сводная спецификация)</button>
+            <button data-testid="export-signals-csv" onClick=${exportSignalsCsv} className=${BTN_FILE}>⬇ CSV (сигналы и Ethernet)</button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2 p-3 bg-gray-50 rounded border border-gray-200 text-xs">
+          <${Lbl} label="Номер КП (пусто = № __/1 от __.__.2026)">
+            <${Inp} aria-label="Номер КП" placeholder="№ __/1 от __.__.2026" value=${v(meta, 'proposal_number') || ''} onChange=${(e) => setMetaField('proposal_number', e.target.value)} />
+          <//>
+          <${Lbl} label="Дата КП">
+            <${Inp} aria-label="Дата КП" placeholder="__.__.2026" value=${v(meta, 'date') || ''} onChange=${(e) => setMetaField('date', e.target.value)} />
+          <//>
+          <${Lbl} label="Заказчик">
+            <${Inp} aria-label="Заказчик" value=${v(meta, 'customer') || ''} onChange=${(e) => setMetaField('customer', e.target.value)} />
+          <//>
+          <${Lbl} label="Объект">
+            <${Inp} aria-label="Объект" value=${v(meta, 'object') || ''} onChange=${(e) => setMetaField('object', e.target.value)} />
+          <//>
+        </div>
         <table className="text-sm w-full text-left">
           <tbody>
             ${rows.map(
@@ -902,27 +1301,100 @@
             )}
           </tbody>
         </table>
-        <div className="text-sm font-medium text-gray-700 pt-2">
-          Структура шкафов (${cabRows.length})
+        <div>
+          <div className="text-sm font-medium text-gray-700 pt-2">
+            Структура шкафов (${cabRows.length})
+          </div>
+          <div className="overflow-x-auto">
+            <table data-testid="merged-cabinets" className="text-xs w-full text-left">
+              <thead className="border-b border-gray-200">
+                <tr>
+                  ${(hasExtraSignals ? ['Шкаф', 'КП', '№', 'ЦП', 'Рейки', 'DI', 'DO', 'AI', 'AO', 'FI', 'NAMUR', 'Ethernet'] : ['Шкаф', 'КП', '№', 'ЦП', 'Рейки', 'DI', 'DO', 'AI', 'AO']).map((h) => html`<th key=${h} className="py-1 pr-2">${h}</th>`)}
+                </tr>
+              </thead>
+              <tbody>
+                ${cabRows.map(
+                  (r) => html`<tr key=${String(r[0])} className="border-b border-gray-100">
+                  ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${show(cell)}</td>`)}
+                </tr>`,
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-        <table data-testid="merged-cabinets" className="text-xs w-full text-left">
-          <thead className="border-b border-gray-200">
-            <tr>
-              ${['Шкаф', 'КП', '№', 'ЦП', 'Рейки', 'DI', 'DO', 'AI', 'AO'].map((h) => html`<th key=${h} className="py-1 pr-2">${h}</th>`)}
-            </tr>
-          </thead>
-          <tbody>
-            ${cabRows.map(
-              (r) => html`<tr key=${String(r[0])} className="border-b border-gray-100">
-              ${r.map((cell, i) => html`<td key=${i} className="py-1 pr-2 font-mono">${show(cell)}</td>`)}
-            </tr>`,
-            )}
-          </tbody>
-        </table>
+        ${
+          dig.length > 0 &&
+          html`<div data-testid="merged-digital">
+            <div className="text-sm font-medium text-gray-700 pt-2">Цифровые интерфейсы (Ethernet и полевые шины)</div>
+            <div className="overflow-x-auto">
+              <table className="text-xs w-full text-left">
+                <thead className="border-b border-gray-200">
+                  <tr>
+                    ${['КП', 'Участок', 'Ethernet', 'Profibus DP', 'FF', 'Modbus 232', 'Modbus 485', 'Примечание'].map((h) => html`<th key=${h} className="py-1 pr-2">${h}</th>`)}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${dig.map(
+                    (d, i) => html`<tr key=${i} className="border-b border-gray-100">
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'kp'))}</td>
+                      <td className="py-1 pr-2">${show(d.name)}</td>
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'ethernet'))}</td>
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'profibus'))}</td>
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'foundation_fieldbus'))}</td>
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'modbus_rs232'))}</td>
+                      <td className="py-1 pr-2 font-mono">${show(v(d, 'modbus_rs485'))}</td>
+                      <td className="py-1 pr-2">${show(d.note)}</td>
+                    </tr>`,
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-2">
+              <${Lbl} label="Примечание по Ethernet и цифровым интерфейсам">
+                <${Inp} aria-label="Примечание по Ethernet" value=${(sec.digital_interfaces && sec.digital_interfaces.notes) || ''} onChange=${(e) => setEthDefault(e.target.value)} />
+              <//>
+            </div>
+          </div>`
+        }
+        ${
+          specRows.length > 0 &&
+          html`<div data-testid="merged-spec">
+            <div className="text-sm font-medium text-gray-700 pt-2">Сводная спецификация оборудования (${specRows.length} поз.; цены — ручной ввод)</div>
+            <div className="overflow-x-auto max-h-64 overflow-y-auto border border-gray-200 rounded">
+              <table className="text-xs w-full text-left">
+                <thead className="border-b border-gray-200 bg-gray-50">
+                  <tr>
+                    ${['№', 'Артикул', 'Наименование', 'Ед.', 'Кол-во', 'Цена без НДС, руб.'].map((h) => html`<th key=${h} className="py-1 px-2">${h}</th>`)}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${specRows.map(
+                    (it, i) => html`<tr key=${it.article + ':' + i} className="border-b border-gray-100">
+                      <td className="py-1 px-2 font-mono">${i + 1}</td>
+                      <td className="py-1 px-2 font-mono">${it.article}</td>
+                      <td className="py-1 px-2">${it.description}</td>
+                      <td className="py-1 px-2">${it.unit}</td>
+                      <td className="py-1 px-2 font-mono">${it.qty}</td>
+                      <td className="py-1 px-2 text-gray-400">вручную</td>
+                    </tr>`,
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>`
+        }
       </div>`;
     };
 
-    const TAB_VIEWS = { project: projectTab, op: opTab, srv: srvTab, auto: autoTab, io: ioTab, summary: summaryTab };
+    const TAB_VIEWS = {
+      project: projectTab,
+      op: opTab,
+      srv: srvTab,
+      auto: autoTab,
+      quest: questionnaireTab,
+      io: ioTab,
+      summary: summaryTab,
+    };
 
     return html`
       <div className="p-4 bg-gray-100 min-h-screen font-sans">

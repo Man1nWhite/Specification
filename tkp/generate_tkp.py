@@ -649,8 +649,12 @@ def read_project(project_source: str | Path | dict) -> TKPData:
             items.append(SpecItem(description=desc, article=article, unit=unit, qty=qty))
         sections.append(SpecSection(title=f"{kp} — спецификация", items=items))
     meta = raw.get("meta", {})
+    if "proposal_number" in meta:
+        proposal_num = str(_pv(meta.get("proposal_number")) or "")
+    else:
+        proposal_num = str(_pv(meta.get("project_code", "")) or "")
     metadata = TKPMetadata(
-        number=str(_pv(meta.get("project_code", "")) or ""),
+        number=proposal_num,
         customer=str(_pv(meta.get("customer", "")) or ""),
         object_name=str(_pv(meta.get("object", "")) or ""),
         subject="Технико-коммерческое предложение",
@@ -1223,20 +1227,23 @@ def generate_tkp(
             "готовый документ: укажите другой путь через --output."
         )
     number = format_number(data.metadata.number)
-    missing = [
-        name
-        for name, value in (
-            ("Num", number),
-            ("Customer", data.metadata.customer),
-            ("Object", data.metadata.object_name),
-        )
-        if not set_bookmark_text(doc.element, name, value)
-    ]
+    missing = []
+    # Пустые номер/заказчик/объект не затирают плейсхолдеры шаблона
+    # («№ __/1 от __.__.2026» остаётся редактируемым для ручного заполнения).
+    for name, value in (
+        ("Num", number),
+        ("Customer", data.metadata.customer),
+        ("Object", data.metadata.object_name),
+    ):
+        if value and not set_bookmark_text(doc.element, name, value):
+            missing.append(name)
     if data.metadata.subject:
         set_bookmark_text(doc.element, "Subject", data.metadata.subject)
-    found = False
-    for header in headers:
-        found = set_bookmark_text(header, "HeaderNum", number) or found
+    found = any(_has_bookmark(header, "HeaderNum") for header in headers)
+    if number:
+        found = False
+        for header in headers:
+            found = set_bookmark_text(header, "HeaderNum", number) or found
     if not found:
         missing.append("HeaderNum")
     if missing:

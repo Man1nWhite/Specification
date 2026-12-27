@@ -1,0 +1,134 @@
+{
+  "meta": {
+    "project_code": "TZ-QUEST-001",
+    "customer": "АНОНИМНЫЙ-ЗАКАЗЧИК",
+    "object": "Тестовый производственный объект",
+    "date": ""
+  },
+  "defaults": {
+    "reserve_percent": 10,
+    "reserve_rounding": "ceil",
+    "controller_redundancy": "Yes",
+    "namur_rule": "1bar_2di",
+    "namur_barrier": "ЛПА-340-100",
+    "cabinet_lighting": true,
+    "cabinet_ip": "IP54",
+    "climate": "запылённость, до +55 °C",
+    "automation_type": "Передача и модернизация",
+    "scada": false
+  },
+  "digital_protocols_checked": ["Ethernet"],
+  "groups": [
+    {
+      "code": "U1",
+      "name": "Участок подготовки",
+      "signals": {
+        "ai_tc": 12,
+        "ai_rtd": 2,
+        "ai_4_20": 10,
+        "ao": 8,
+        "di_24": 20,
+        "di_namur": 24,
+        "do_24": 32,
+        "do_220": 12,
+        "ethernet": 2,
+        "ethernet_note": "Ethernet 2 шт (протокол уточняется)"
+      }
+    },
+    {
+      "code": "U2",
+      "name": "Участок нанесения",
+      "signals": {
+        "ai_tc": 10,
+        "ai_rtd": 2,
+        "ai_4_20": 12,
+        "ao": 10,
+        "di_24": 24,
+        "di_namur": 32,
+        "do_24": 40,
+        "do_220": 16,
+        "ethernet": 1,
+        "ethernet_note": "Ethernet 1 шт (уточняется)"
+      }
+    },
+    {
+      "code": "U3",
+      "name": "Участок сушки",
+      "signals": {
+        "ai_tc": 8,
+        "ai_4_20": 6,
+        "ao": 6,
+        "di_24": 14,
+        "di_namur": 24,
+        "do_24": 24,
+        "do_220": 8,
+        "fi": 1,
+        "ethernet": 0,
+        "ethernet_note": "Ethernet требуется (количество уточняется Заказчиком)"
+      }
+    },
+    {
+      "code": "U4",
+      "name": "Участок упаковки (только Ethernet)",
+      "signals": {
+        "ethernet": 2,
+        "ethernet_note": "Только Ethernet (количество и протокол уточняются)"
+      }
+    },
+    {
+      "code": "U5",
+      "name": "Участок транспортировки",
+      "signals": {
+        "ai_tc": 6,
+        "ai_4_20": 8,
+        "ao": 6,
+        "di_24": 22,
+        "di_namur": 16,
+        "do_24": 32,
+        "do_220": 12
+      }
+    },
+    {
+      "code": "U6",
+      "name": "Участок дозирования",
+      "signals": {
+        "ai_tc": 4,
+        "ai_rtd": 2,
+        "ai_4_20": 10,
+        "ao": 10,
+        "di_24": 18,
+        "di_namur": 24,
+        "do_24": 36,
+        "do_220": 16,
+        "ethernet": 1,
+        "ethernet_note": "Ethernet 1 шт (уточняется)"
+      }
+    },
+    {
+      "code": "U7",
+      "name": "Участок вентиляции",
+      "signals": {
+        "ai_tc": 4,
+        "ai_4_20": 8,
+        "ao": 12,
+        "di_24": 26,
+        "di_namur": 16,
+        "do_24": 40,
+        "do_220": 20
+      }
+    },
+    {
+      "code": "U8",
+      "name": "Участок общеинженерных систем",
+      "signals": {
+        "ai_tc": 4,
+        "ai_4_20": 6,
+        "ao": 6,
+        "di_24": 26,
+        "di_namur": 16,
+        "do_24": 36,
+        "do_220": 12
+      }
+    }
+  ]
+}

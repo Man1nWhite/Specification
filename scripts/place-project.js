@@ -140,9 +140,19 @@ function applyCabinets(project, section) {
       cab.rail_count = railsPer[String(n)] || 0;
       if (!existing) {
         const totals = {};
+        const tplTotals = template.signal_totals || {};
+        for (const key of Object.keys(tplTotals)) {
+          const wrap = tplTotals[key];
+          totals[key] =
+            wrap && typeof wrap === 'object' && 'value' in wrap
+              ? { ...wrap, value: 0 }
+              : { value: 0, status: 'derived', source: cab.source };
+        }
         for (const key of CHANNELS) {
-          const wrap = template.signal_totals[key];
-          totals[key] = { ...wrap, value: 0 };
+          if (!totals[key]) {
+            const wrap = tplTotals[key];
+            totals[key] = wrap && typeof wrap === 'object' ? { ...wrap, value: 0 } : { value: 0 };
+          }
         }
         cab.signal_totals = totals;
       }
@@ -163,18 +173,46 @@ function applyWorkInputs(project, section) {
   if (project.tkp && project.tkp.G10) {
     // Совпало с уже записанным значением — происхождение не переписываем:
     // повторный прогон на finished job должен быть no-op.
-    if (Number(pv(project.tkp.G10)) === used) return;
-    project.tkp.G10 = {
-      ...project.tkp.G10,
-      value: used,
-      status: 'derived',
-      source: {
-        document: 'scripts/place-project.js',
-        page: null,
-        locator: 'сумма сохранённых D21 по всем парам',
-        section: null,
-      },
-    };
+    if (Number(pv(project.tkp.G10)) !== used) {
+      project.tkp.G10 = {
+        ...project.tkp.G10,
+        value: used,
+        status: 'derived',
+        source: {
+          document: 'scripts/place-project.js',
+          page: null,
+          locator: 'сумма сохранённых D21 по всем парам',
+          section: null,
+        },
+      };
+    }
+  }
+  if (
+    project.tkp &&
+    project.tkp.G16 &&
+    Number(pv(project.tkp.G16)) === 0 &&
+    project.digital_interfaces &&
+    Array.isArray(project.digital_interfaces.rows)
+  ) {
+    let digitalTotal = 0;
+    for (const r of project.digital_interfaces.rows) {
+      for (const key of ['ethernet', 'profibus', 'foundation_fieldbus', 'modbus_rs232', 'modbus_rs485']) {
+        digitalTotal += Number(pv(r[key])) || 0;
+      }
+    }
+    if (digitalTotal > 0) {
+      project.tkp.G16 = {
+        ...project.tkp.G16,
+        value: digitalTotal,
+        status: 'derived',
+        source: {
+          document: 'scripts/place-project.js',
+          page: null,
+          locator: 'сумма цифровых интерфейсов (AF:AJ)',
+          section: null,
+        },
+      };
+    }
   }
   const own = project.io_inputs && project.io_inputs.controller_pairs;
   if (!own) return;
