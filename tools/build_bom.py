@@ -1101,6 +1101,9 @@ def _check() -> None:
     no_rtd = {k: v for k, v in table.items() if k not in (17, 18, 19)}
     rows = compute_rows(base, kp1["cols"], no_rtd)
     assert rows[31] >= 0 and rows[30] >= 0
+    # 5c'. D15 = 2 удваивает резерв по группе R:U (строки 32 и 52 совпадают с JS).
+    d15_rows = compute_rows({**base, "D15": 2, "D21": 3}, {"R": {"signals": 20, "reserve": 0}}, table)
+    assert d15_rows[32] == 20 and d15_rows[52] == 20 and d15_rows[45] == 8, d15_rows
     # 5e. Барьер 49: нет артикула в Service!E151:F162 → ошибка, не запасной канал.
     try:
         compute_rows({**base, "C49": "АРКС400.НЕТ.ТАКОГО"}, {"G": {"signals": 1, "reserve": 0}}, table)

@@ -582,11 +582,14 @@
       return v === undefined ? 1 : v;
     };
     const factor = opts.ctrlPair === 'No' ? 1 : 2;
-    const d14 = 1;
-    const d15 = 1;
-    const d16 = 1;
-    const d17 = 1;
-    const d20 = 0.25;
+    // Параметры листа «1» D14–D17 (резерв по группам) и D20 (доля сигналов в PS).
+    // По умолчанию — значения книги (1, 1, 1, 1, 0,25), как у build_bom.py.
+    const num = (v, dflt) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? dflt : Number(v));
+    const d14 = num(opts.d14, 1);
+    const d15 = num(opts.d15, 1);
+    const d16 = num(opts.d16, 1);
+    const d17 = num(opts.d17, 1);
+    const d20 = num(opts.d20, 0.25);
     const d21 = Math.max(0, Number(opts.cabinets) || 0);
     const namurPerSensor = opts.namurRule === '1bar_2di' ? 2 : 1;
     const out = Object.create(null);
@@ -2878,6 +2881,7 @@
     IO_DEFAULTS,
     applyReserve,
     planColumnsFromSignals,
+    bomRows,
     createDefaultIo,
     createEmptyIo,
     normalizeIo,
