@@ -1147,7 +1147,10 @@
       const kp = unwrapValue(cab && cab.kp);
       const st = cab && cab.signal_totals;
       if (!kp || !isPlainObject(st)) return;
-      const get = (k) => unwrapValue(st[k] && st[k].value !== undefined ? st[k] : st[k] || 0);
+      // Частичная обёртка {value: N} без status/source — тоже значение, а не
+      // мусор: unwrapValue распознаёт только полный provenance и вернул бы
+      // объект, из которого toCount сделал бы ноль.
+      const get = (k) => unwrapAny(st[k] && st[k].value !== undefined ? st[k] : st[k] || 0);
       if (!totals[kp]) {
         totals[kp] = { diN: toCount(get('di'), 0), doN: toCount(get('do'), 0), aiN: toCount(get('ai'), 0), aoN: toCount(get('ao'), 0) };
       }
@@ -1237,7 +1240,13 @@
     const sec = state.sections || {};
     const cab = Array.isArray(sec.cabinets) ? sec.cabinets : [];
     const dig = sec.digital_interfaces && Array.isArray(sec.digital_interfaces.rows) ? sec.digital_interfaces.rows : [];
-    const digByKp = new Map(dig.map((d) => [String(unwrapAny(d.kp) || ''), d]));
+    // Первая строка интерфейсов на код КП — как в каталоге: повтор не должен
+    // перетирать имя участка и Ethernet, уже показанные в таблице.
+    const digByKp = new Map();
+    dig.forEach((d) => {
+      const kp = String(unwrapAny(d.kp) || '');
+      if (!digByKp.has(kp)) digByKp.set(kp, d);
+    });
     const v = (obj, key) => (obj && obj[key] !== undefined ? unwrapAny(obj[key]) : '');
     const out = [];
     out.push(
