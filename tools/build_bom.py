@@ -248,7 +248,10 @@ def roundup(value: float) -> float:
     0,28*100/4 = 7,000000000000001 даёт 7 (как в книге), а не 8. Зеркало —
     `roundUp` в src/core.js.
     """
-    return float(Decimal(f"{float(value):.15g}").quantize(Decimal(1), rounding=ROUND_UP)) + 0.0
+    return (
+        float(Decimal(f"{float(value):.15g}").quantize(Decimal(1), rounding=ROUND_UP))
+        + 0.0
+    )
 
 
 def lookup_namur_barrier(table: dict[int, tuple[str, int | None]], article: str) -> int:
@@ -640,7 +643,10 @@ def compute_rows(
     d31 = (
         min(
             max(
-                d14 * iferror_zero(lambda: roundup(col_sum("L:M") / vlookup(31, alt="rtd"))),
+                d14
+                * iferror_zero(
+                    lambda: roundup(col_sum("L:M") / vlookup(31, alt="rtd"))
+                ),
                 d14 * roundup(col_sum("K:Q") / vlookup(31)),
                 0,
             ),
@@ -1094,19 +1100,35 @@ def _check() -> None:
     # 5b. D27 без минимума «+1»: нет L:U → 0, даже при сигналах в G:K.
     kp1 = io["controller_pairs"]["KP-1"]
     base = {**DEFAULT_PARAMS, **kp1["params"]}
-    assert compute_rows({**base, "D20": 0.25}, {"G": {"signals": 3, "reserve": 0}}, table)[27] == 0
+    assert (
+        compute_rows({**base, "D20": 0.25}, {"G": {"signals": 3, "reserve": 0}}, table)[
+            27
+        ]
+        == 0
+    )
     # 5c. D27 с D20 = 0,28 и 100 сигналами в L:U → 7 (Excel), не 8.
-    assert compute_rows({**base, "D20": 0.28}, {"L": {"signals": 100, "reserve": 0}}, table)[27] == 7
+    assert (
+        compute_rows(
+            {**base, "D20": 0.28}, {"L": {"signals": 100, "reserve": 0}}, table
+        )[27]
+        == 7
+    )
     # 5d. IFERROR в D30/D31: артикул не в диапазоне rtd → 0, без исключения.
     no_rtd = {k: v for k, v in table.items() if k not in (17, 18, 19)}
     rows = compute_rows(base, kp1["cols"], no_rtd)
     assert rows[31] >= 0 and rows[30] >= 0
     # 5c'. D15 = 2 удваивает резерв по группе R:U (строки 32 и 52 совпадают с JS).
-    d15_rows = compute_rows({**base, "D15": 2, "D21": 3}, {"R": {"signals": 20, "reserve": 0}}, table)
+    d15_rows = compute_rows(
+        {**base, "D15": 2, "D21": 3}, {"R": {"signals": 20, "reserve": 0}}, table
+    )
     assert d15_rows[32] == 20 and d15_rows[52] == 20 and d15_rows[45] == 8, d15_rows
     # 5e. Барьер 49: нет артикула в Service!E151:F162 → ошибка, не запасной канал.
     try:
-        compute_rows({**base, "C49": "АРКС400.НЕТ.ТАКОГО"}, {"G": {"signals": 1, "reserve": 0}}, table)
+        compute_rows(
+            {**base, "C49": "АРКС400.НЕТ.ТАКОГО"},
+            {"G": {"signals": 1, "reserve": 0}},
+            table,
+        )
     except KeyError:
         pass
     else:
