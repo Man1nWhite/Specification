@@ -242,8 +242,39 @@ def _column_name(n: int) -> str:
 
 
 def roundup(value: float) -> float:
-    """Excel ROUNDUP(x, 0): вверх, от нуля."""
-    return float(Decimal(str(float(value))).quantize(Decimal(1), rounding=ROUND_UP))
+    """Excel ROUNDUP(x, 0): до целого от нуля.
+
+    Excel сначала округляет double до 15 значащих цифр, и только потом ROUNDUP:
+    0,28*100/4 = 7,000000000000001 даёт 7 (как в книге), а не 8. Зеркало —
+    `roundUp` в src/core.js.
+    """
+    return float(Decimal(f"{float(value):.15g}").quantize(Decimal(1), rounding=ROUND_UP)) + 0.0
+
+
+def lookup_namur_barrier(table: dict[int, tuple[str, int | None]], article: str) -> int:
+    """Канальность барьера NAMUR (строка 54), которую выбирает пользователь.
+
+    Сначала диапазон Service!E210:F220 (как в книге), затем весь Service: альтернативный
+    барьер ЛПА-142-101 лежит в строке 221, вне диапазона шаблона. Книга в этом случае
+    дала бы #N/A — порт сознательно принимает такой выбор. Нет нигде → ошибка.
+    """
+    try:
+        return lookup(table, article, *SERVICE_RANGES[54])
+    except KeyError:
+        target = article.rstrip("`")
+        for row in sorted(table):
+            hit = table[row]
+            if hit and hit[0].rstrip("`") == target and hit[1] is not None:
+                return int(hit[1])
+        raise KeyError(f"NAMUR-барьер {article} нет в Service") from None
+
+
+def iferror_zero(fn):
+    """Excel IFERROR(…, 0) для ошибки поиска VLOOKUP (нет артикула в диапазоне)."""
+    try:
+        return fn()
+    except KeyError:
+        return 0
 
 
 def service_table(project: dict) -> dict[int, tuple[str, int | None]]:
@@ -272,25 +303,6 @@ def lookup(
         if hit and hit[0] == article:
             return hit[1]
     raise KeyError(f"VLOOKUP: {article} нет в Service!E{lo}:F{hi}")
-
-
-def lookup_any(
-    table: dict[int, tuple[str, int | None]],
-    article: str,
-    lo: int,
-    hi: int,
-    fallback: int = 1,
-) -> int:
-    """Сначала ищет в диапазоне Service!E{lo}:F{hi}, затем по всему Service, иначе fallback."""
-    try:
-        return lookup(table, article, lo, hi)
-    except KeyError:
-        target = article.rstrip("`")
-        for row in sorted(table):
-            hit = table[row]
-            if hit and hit[0].rstrip("`") == target and hit[1] is not None:
-                return int(hit[1])
-        return fallback
 
 
 def apply_reserve(count: int, reserve_ratio: float = 0.10, mode: str = "ceil") -> int:
@@ -560,8 +572,9 @@ def plan_columns_from_signals(
 def _count(value: object) -> int:
     """Число из ячейки листа «1»; формула (например, AE8 = SUM(G8:AD8)) — 0.
 
-    Столбец итога AE в книгах хранит формулу, а не число: он не входит ни в
-    одну формулу количества строк 23–56 (там G:AD и отдельные столбцы).
+    Столбец итога AE в книгах хранит формулу (AE8 = SUM(G8:AD8), AE9 = SUM(G9:AD9)),
+    поэтому AE10 — сумма G10:AD10. Формула D26 в книге читает SUM(AE10); здесь то же
+    значение берётся как SUM(G:AD) (col_sum), а AE в расчёте не читается.
     """
     if isinstance(value, bool):
         return 0
@@ -623,14 +636,11 @@ def compute_rows(
     out[24] = 1
     out[26] = factor * roundup(col_sum("G:AD") / vlookup(26))
     out[25] = out[26]
-    ps_qty = roundup(d20 * col_sum("L:U") / 4)
-    if ps_qty == 0 and col_sum("G:K") > 0:
-        ps_qty = 1
-    out[27] = ps_qty
+    out[27] = roundup(d20 * col_sum("L:U") / 4)
     d31 = (
         min(
             max(
-                d14 * roundup(col_sum("L:M") / vlookup(31, alt="rtd")),
+                d14 * iferror_zero(lambda: roundup(col_sum("L:M") / vlookup(31, alt="rtd"))),
                 d14 * roundup(col_sum("K:Q") / vlookup(31)),
                 0,
             ),
@@ -646,8 +656,8 @@ def compute_rows(
                 roundup(
                     (col_sum("R:U") - d31 * vlookup(31, alt="ao") / d14)
                     / vlookup(29, alt="ao")
-                )
-                * d15,
+                    * d15
+                ),
             ),
             0,
         )
@@ -669,9 +679,11 @@ def compute_rows(
     out[29] = d29
     out[30] = (
         max(
-            roundup(
-                (col_sum("L:M") - d31 * vlookup(31, alt="rtd") / d14)
-                / vlookup(30, alt="rtd")
+            iferror_zero(
+                lambda: roundup(
+                    (col_sum("L:M") - d31 * vlookup(31, alt="rtd") / d14)
+                    / vlookup(30, alt="rtd")
+                )
             ),
             roundup((col_sum("K:Q") - d31 * vlookup(31) / d14) / vlookup(30)),
             0,
@@ -732,15 +744,17 @@ def compute_rows(
     # В finished job все Exi/NAMUR равны 0 — результат совпадает с кэшем 0/0/0/0/0/0/0.
     # В новых проектах барьеры рассчитываются по строке 10 соответствующих столбцов Exi/NAMUR.
     for row, exi_cols in EXI_COLUMNS.items():
-        sig_sum = col_sum(*exi_cols)
-        if not sig_sum:
-            out[row] = 0
-            continue
         if row == 54 and not namur_barriers_enabled:
             # Правило 1di_0bar: датчик идёт прямо в DI, искрозащитный барьер не ставится.
             out[row] = 0
             continue
-        ch = lookup_any(table, article(row), *SERVICE_RANGES[row], fallback=1)
+        # Excel: ROUNDUP($G$10/VLOOKUP(C49,…)) вычисляется всегда, поэтому нет
+        # артикула в Service → ошибка (KeyError), а не запасной канал.
+        ch = lookup_namur_barrier(table, article(row)) if row == 54 else vlookup(row)
+        sig_sum = col_sum(*exi_cols)
+        if not sig_sum:
+            out[row] = 0
+            continue
         denom = max(1.0, namur_di_per_sensor * ch) if row == 54 else max(1.0, float(ch))
         out[row] = roundup(sig_sum / denom)
     out[56] = 1
@@ -1073,6 +1087,28 @@ def _check() -> None:
     assert len(want_rows) == project["specification"]["total_rows"] == 206
     assert total_qty == 4408
     assert len({article for _, article in want_rows}) == 20
+    # 5. Правила Excel, которые расходились с портом (регрессия).
+    # 5a. ROUNDUP с округлением до 15 значащих цифр: 0,28*100/4 = 7,000000000000001 → 7.
+    assert roundup(0.28 * 100 / 4) == 7 and roundup(0.7 * 40 / 4) == 7
+    assert roundup(-2.5) == -3 and roundup(7.0000001) == 8 and roundup(0) == 0
+    # 5b. D27 без минимума «+1»: нет L:U → 0, даже при сигналах в G:K.
+    kp1 = io["controller_pairs"]["KP-1"]
+    base = {**DEFAULT_PARAMS, **kp1["params"]}
+    assert compute_rows({**base, "D20": 0.25}, {"G": {"signals": 3, "reserve": 0}}, table)[27] == 0
+    # 5c. D27 с D20 = 0,28 и 100 сигналами в L:U → 7 (Excel), не 8.
+    assert compute_rows({**base, "D20": 0.28}, {"L": {"signals": 100, "reserve": 0}}, table)[27] == 7
+    # 5d. IFERROR в D30/D31: артикул не в диапазоне rtd → 0, без исключения.
+    no_rtd = {k: v for k, v in table.items() if k not in (17, 18, 19)}
+    rows = compute_rows(base, kp1["cols"], no_rtd)
+    assert rows[31] >= 0 and rows[30] >= 0
+    # 5e. Барьер 49: нет артикула в Service!E151:F162 → ошибка, не запасной канал.
+    try:
+        compute_rows({**base, "C49": "АРКС400.НЕТ.ТАКОГО"}, {"G": {"signals": 1, "reserve": 0}}, table)
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("барьер 49 без артикула в Service должен давать ошибку")
+
     print(
         "BOM PASS: 11/11 книг — количества строк 23–56 совпали с кэшем D23:D56; "
         "матрица из Табл. А.2 совпала по O/Q/U/W/AB; "

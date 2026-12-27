@@ -870,8 +870,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return { cols, summary, signals: s, namurRule: rule, reservePercent: pct, reserveRounding: mode };
   }
 
-  // Excel ROUNDUP: вверх, но без «-0» для нулевых и почти нулевых значений.
-  const roundUp = (v) => (Number.isFinite(v) ? Math.ceil(v - 1e-9) + 0 : 0);
+  // Excel ROUNDUP(x, 0): до целого от нуля. Excel сначала округляет до 15 значащих
+  // цифр (0,28*100/4 = 7,000000000000001 → 7). Зеркало roundup() в tools/build_bom.py.
+  const roundUp = (v) => {
+    if (!Number.isFinite(v)) return 0;
+    const n = Math.ceil(Number(Math.abs(v).toPrecision(15)));
+    return (v < 0 ? -n : n) + 0;
+  };
 
   // Количества строк 23–56 листа «1» (зеркало compute_rows).
   function bomRows(cols, opts = {}) {
@@ -910,9 +915,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     out[24] = 1;
     out[26] = factor * roundUp(physical / ch(26));
     out[25] = out[26];
-    let psQty = roundUp((d20 * colSum('L:U')) / 4);
-    if (psQty === 0 && colSum('G:K') > 0) psQty = 1;
-    out[27] = psQty;
+    out[27] = roundUp((d20 * colSum('L:U')) / 4);
     const d31 =
       d14 > 0 && d15 > 0
         ? Math.min(
@@ -925,7 +928,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         ? Math.max(
             Math.min(
               roundUp((colSum('G:H') + colSum('I:J') * 2) / ch(29)) * d14,
-              roundUp((colSum('R:U') - (d31 * ch(31, 'ao')) / d14) / ch(29, 'ao')) * d15,
+              roundUp(((colSum('R:U') - (d31 * ch(31, 'ao')) / d14) / ch(29, 'ao')) * d15),
             ),
             0,
           )
