@@ -26,7 +26,7 @@ SVG, PNG, JPG и Draw.io:
 
 | Путь | Что внутри |
 | --- | --- |
-| `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (движок раскладки DIN-реек — вкладка «Раскладка IO», входит в страницу), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер) |
+| `src/`, `index.html`, `scripts/`, `tests/` | Генератор структурных схем: `src/core.js` (модель, трассировка, SVG/Draw.io), `src/app.js` (React 18 + htm), `src/placement.js` (движок раскладки DIN-реек — вкладка «Раскладка IO», входит в страницу), `scripts/build.js` (сборка `index.html`), `scripts/serve.js` (локальный сервер), `scripts/outline.js` (карта репозитория для чтения по частям) |
 | `scripts/place-project.js` | Раскладка по рейкам для файла проекта: `src/placement.js` на `io_inputs` + спецификации → раздел `placement` и шкафы; `--check` сверяет результат с сохранённым выводом макроса item-by-item (1 539 позиций / 25 шкафов / 200 реек) |
 | `schema/`, `project/` | Схема и фикстуры общего файла проекта (`project.schema.json`, `anonymised-project.json`) |
 
@@ -154,8 +154,17 @@ npm run build:css # пересобрать src/styles.css после измен�
 npm run build:all # полная пересборка: Tailwind CSS + index.html одной командой
 npm run vendor    # обновить vendor/ после смены версий react / react-dom / htm
 npm run benchmark # замер модели и SVG плотного проекта (scripts/benchmark-routing.js)
+npm run outline   # карта репозитория для чтения по частям (scripts/outline.js)
 npm start         # локальный сервер: http://localhost:8000/ (HOST/PORT — переменные окружения)
 ```
+
+Репозиторий большой, а кода в нём меньше 6 %: 7,1 МБ — это данные проекта в `project/`,
+плюс сгенерированный `index.html` и копии библиотек в `vendor/`. Читать их целиком не нужно
+и вредно — `npm run outline` печатает карту объявлений с номерами строк (`--file <путь>` —
+один файл с заголовками тестов, `--find <имя>` — где объявлен символ, `--stats` — сколько
+стоит чтение каждого файла). Дальше нужный участок читается через `read_file offset/limit`.
+Это же правило держит `.gitattributes`: сгенерированное и данные помечены
+`linguist-generated -diff`, поэтому диффы не раздуваются до мегабайт.
 
 Покрытие — порог CI: `npm run test:coverage` падает, если покрытие опускается ниже 95 % строк
 или 90 % ветвей (в отчёте видно, какие файлы тянут вниз). Перед коммитом

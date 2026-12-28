@@ -23,3 +23,15 @@
 # Хуки git — шелл-скрипты: CRLF ломает sh («bad interpreter») в Git Bash.
 .githooks/* text eol=lf
 **/.githooks/* text eol=lf
+
+# Сгенерированное, скопированное и данные: git не показывает их построчно,
+# а GitHub не считает их языком репозитория. Дифф на 5 МБ данных заказчика
+# вытесняет из контекста то, что действительно правят. Правило AGENTS.md
+# «Бюджет контекста агента»: новый сгенерированный или тяжёлый файл получает
+# здесь свою строку и запись NOTES в scripts/outline.js.
+index.html            linguist-generated -diff
+src/styles.css        linguist-generated -diff
+package-lock.json     linguist-generated -diff
+vendor/**             linguist-vendored linguist-generated -diff
+project/*.json        linguist-generated -diff
+tests/fixtures/*.json linguist-generated -diff

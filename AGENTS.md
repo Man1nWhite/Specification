@@ -19,8 +19,8 @@
 | `src/placement.js` | Движок раскладки DIN-реек IO (бывший конфигуратор VBA, `Module1.bas`): считает шкафы/рейки/позиции, ошибки несут `.code` (таблица «Ошибки» — `IO_ERRORS` в этом файле). Входит в страницу — вкладка «Раскладка IO»; ширины сверены с листом `Service` публичного IO-Distribution (`tests/placement-widths.test.js`, фикстура `tests/fixtures/reference-example.json`). |
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
-| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-widths.test.js` — встроенные ширины/каналы против `Service!H` публичной книги-примера и каталога finished job, демо-пример даёт сохранённые 3 шкафа / 12 реек / 205 позиций; `core-exports.test.js` — экспортные функции `src/core.js`: сводная спецификация и CSV сводки/сигналов, нормализация `io` и опросного листа, `matchCabinetKp`, `makeResolvers` без шкафов, загрузка `core.js` без CommonJS; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
-| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check --io <матрица.json>` сверяет с сохранённым выводом макроса item-by-item). |
+| `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-widths.test.js` — встроенные ширины/каналы против `Service!H` публичной книги-примера и каталога finished job, демо-пример даёт сохранённые 3 шкафа / 12 реек / 205 позиций; `core-exports.test.js` — экспортные функции `src/core.js`: сводная спецификация и CSV сводки/сигналов, нормализация `io` и опросного листа, `matchCabinetKp`, `makeResolvers` без шкафов, загрузка `core.js` без CommonJS; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени); `outline.test.js` — карта репозитория `scripts/outline.js`: вывод в бюджете stdout, номера строк объявлений против файла, план чтения частями. |
+| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `outline.js` (карта репозитория для агента — см. «Бюджет контекста агента»), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check --io <матрица.json>` сверяет с сохранённым выводом макроса item-by-item). |
 | `schema/`, `project/` | Схема и фикстуры общего файла проекта (`project.schema.json`, `anonymised-project.json`). |
 
 ## Команды
@@ -36,13 +36,51 @@ npm run build:css   # после добавления/удаления Tailwind-
 npm run build:all   # полная пересборка: Tailwind CSS + index.html одной командой
 npm run vendor      # после смены версий react/react-dom/htm в package.json
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
+npm run outline     # карта объявлений src/ и scripts/ с номерами строк (scripts/outline.js)
+                    # --file <путь> — один файл, --find <имя> — где объявлено, --stats — цена чтения
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
                     # ALLOW_EMBED=1 снимает только X-Frame-Options/frame-ancestors — для предпросмотра в iframe
 ```
 
+## Бюджет контекста агента
+
+Окно контекста конечно, и инструменты чтения ограничены: `bash` отдаёт не больше 20 000 символов,
+`read_file` — не больше 256 КБ и 10 000 строк за вызов. Репозиторий весит 8,3 МБ, а кода в нём
+меньше 6 %: 7,1 МБ — данные проекта в `project/`, остальное — собранная страница и копии библиотек.
+Поэтому карта репозитория — часть рабочего процесса, а не удобство:
+
+| Что | Размер | Как читать |
+| --- | --- | --- |
+| `src/*.js`, `scripts/*.js`, `tests/*.js` | 571 КБ, ≈162 000 токенов | по одному файлу, целиком: `src/core.js` — 2 933 строки, это один вызов `read_file` |
+| `project/*.json` | 7,1 МБ, ≈2 000 000 токенов | никогда целиком: выборка `node -e`/`jq` по нужным ключам |
+| `index.html`, `src/styles.css`, `vendor/`, `package-lock.json` | 534 КБ | не читать: сгенерированы или скопированы, правят их источники |
+
+- `npm run outline` — карта объявлений с номерами строк: `f` функция, `c` константа, `K` класс,
+  `§` раздел, файлы `tests/` — одной строкой с числом тестов. Вывод укладывается в 18 000 байт.
+- `node scripts/outline.js --file <путь>` — один файл: объявления, заголовки всех тестов
+  (включая вложенные в циклы) и, если файл больше лимита, план чтения частями (`offset=… limit=…`).
+- `node scripts/outline.js --find <имя>` — где объявлен символ, раздел или тест (`файл:строка`).
+  Это дешевле, чем открывать файл на поиск.
+- `node scripts/outline.js --stats` — размер, строки, ≈токены и цена чтения каждого файла:
+  ориентир, влезает ли файл в один `read_file`.
+- Дальше — точечное чтение: `read_file offset=<строка> limit=<строк>` по номеру из карты.
+  Файл не перечитывают, чтобы «вспомнить»: правку вносят сразу.
+
+Правила, которые держат этот бюджет:
+
+- Сгенерированный, скопированный или тяжёлый файл получает строку в `.gitattributes`
+  (`linguist-generated -diff`) и запись в `NOTES` в `scripts/outline.js`. Иначе он попадёт
+  в диффы и в карту, и следующий агент потратит на него контекст; `tests/repo.test.js`
+  сверяет пометки.
+- Данные заказчика и выгрузки в репозиторий не попадают — им место в `.gitignore`
+  (правило «Никаких данных заказчика»). Новая фикстура — маленький синтетический пример.
+- `DEFAULT_BUDGET` в `scripts/outline.js` не поднимайте выше 18 000 байт: `bash` обрежет вывод
+  на 20 000 символах, и агент получит молча усечённую карту.
+
 ## Правила
 
-- **`index.html` — артефакт сборки.** Правьте `src/*`, затем `npm run build`. `tests/repo.test.js` сравнивает
+- **`index.html` — артефакт сборки.** Правьте `src/*`, затем `npm run build`. Файл не читают
+  целиком (391 КБ): он собран из `src/`, а свежесть держит `tests/repo.test.js`. `tests/repo.test.js` сравнивает
   закоммиченный `index.html` с результатом сборки: если файл устарел, тесты падают.
 - **Размеры блоков считаются от содержимого.** Высота — `blockHeight()` по числу строк
   `blockLines()`, ширина АРМ — `ARM_W` (3/4 `BW`), узкий блок центрируется в своей колонке.

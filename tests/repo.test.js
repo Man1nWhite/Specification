@@ -116,3 +116,27 @@ test('встроенные стили не закрывают <style> раньш
   assert.equal(doc.styleSheets[0].cssRules.length, 1, 'CSS разобран как одно правило');
   dom.window.close();
 });
+
+test('сгенерированное и данные помечены в .gitattributes (диффы не вытесняют контекст)', () => {
+  // Для .gitattributes поведение — это и есть его текст: строка `-diff` решает,
+  // покажет ли git пятимегабайтный дифф данных вместо правки. Отдельная проверка
+  // нужна потому, что молчаливая потеря пометки видна только в диффах и в карте
+  // репозитория (scripts/outline.js), а не в тестах поведения.
+  const attrs = read('.gitattributes');
+  const rules = [
+    ['index.html', 'index.html'],
+    ['src/styles.css', 'src/styles.css'],
+    ['package-lock.json', 'package-lock.json'],
+    ['vendor/**', 'vendor/react.production.min.js'],
+    ['project/*.json', 'project/anonymised-project.json'],
+    ['tests/fixtures/*.json', 'tests/fixtures/backup-routes.json'],
+  ];
+  for (const [pattern, sample] of rules) {
+    const line = attrs.split('\n').find((text) => text.startsWith(`${pattern} `));
+    assert.ok(line, `${pattern} описан в .gitattributes`);
+    assert.match(line, /linguist-generated/, `${pattern} помечен сгенерированным`);
+    assert.match(line, /-diff/, `${pattern} не показывается в diff`);
+    assert.ok(fs.existsSync(path.join(ROOT, sample)), `образец ${sample} существует`);
+  }
+  assert.doesNotMatch(attrs, /^src\/core\.js /m, 'исходники не прячутся из диффов');
+});
