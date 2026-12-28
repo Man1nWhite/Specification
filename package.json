@@ -21,7 +21,9 @@
     "build:css": "tailwindcss -c tailwind.config.js -i src/tailwind.css -o src/styles.css --minify",
     "vendor": "node scripts/vendor.js",
     "benchmark": "node scripts/benchmark-routing.js",
-    "start": "node scripts/serve.js"
+    "start": "node scripts/serve.js",
+    "context": "node scripts/context.js",
+    "context:check": "node scripts/context.js check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

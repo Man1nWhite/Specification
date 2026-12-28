@@ -10,6 +10,7 @@
   const html = htm.bind(React.createElement);
   const C = window.SchemeCore;
   const P = window.placement; // движок раскладки IO (src/placement.js)
+  const CV = window.cabinetView; // рендер внутреннего вида шкафа (src/cabinet-view.js)
 
   // ---------- Состояние проекта ----------
   // Нечитаемое сохранение не теряется при автосохранении демо-проекта:
@@ -289,6 +290,7 @@
     // Живёт здесь, а не в ioTab — тот вызывается как обычная функция, хуки
     // в нём нарушали бы порядок. Снимок входа ловит устаревший результат.
     const [ioRes, setIoRes] = useState(null);
+    const [ioCab, setIoCab] = useState(1);
     // Результат расчёта шкафов по опросному листу (вкладка «Опросный лист»).
     const [questRes, setQuestRes] = useState(null);
     const [ioSig, setIoSig] = useState({
@@ -925,6 +927,48 @@
             </div>
             <div className="overflow-x-auto bg-white border border-gray-200 rounded p-2"
               data-testid="io-layout" dangerouslySetInnerHTML=${{ __html: ioLayoutSvg(ioRes.out) }} />
+            ${
+              CV &&
+              ioRes.out.used_cabinets > 0 &&
+              (() => {
+                const cabList = CV.renderCabinetList(ioRes.out);
+                const activeCab = cabList.some((c) => c.cabinet === ioCab) ? ioCab : cabList[0].cabinet;
+                const cabSvg = CV.renderCabinetSvg(ioRes.out, { cabinet: activeCab });
+                const downloadCabSvg = () => {
+                  const blob = new Blob([cabSvg], { type: 'image/svg+xml;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `cabinet-${activeCab}.svg`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                };
+                return html`
+                  <div className="mt-3 space-y-2" data-testid="io-cabinet-view">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-emerald-900">Компоновка шкафа:</span>
+                      ${cabList.map(
+                        (c) => html`
+                        <button key=${c.cabinet} type="button" onClick=${() => setIoCab(c.cabinet)}
+                          className=${
+                            'px-2.5 py-1 text-xs rounded border ' +
+                            (c.cabinet === activeCab
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white text-emerald-900 border-emerald-300 hover:bg-emerald-100')
+                          }>
+                          ШК ${c.cabinet} (${c.itemCount})
+                        </button>`,
+                      )}
+                      <button type="button" onClick=${downloadCabSvg}
+                        className="ml-auto px-2.5 py-1 text-xs rounded border border-emerald-400 bg-white text-emerald-900 hover:bg-emerald-100">
+                        ⬇ SVG шкафа
+                      </button>
+                    </div>
+                    <div className="overflow-x-auto bg-white border border-gray-200 rounded p-2"
+                      dangerouslySetInnerHTML=${{ __html: cabSvg }} />
+                  </div>`;
+              })()
+            }
           </div>`
         }
         ${
