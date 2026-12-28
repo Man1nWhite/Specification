@@ -313,7 +313,7 @@
     return n + Math.max(1, extra);
   }
 
-  // A → 1, Z → 26, AA → 27 (как tools/build_bom.py:_column_index/_column_name).
+  // A → 1, Z → 26, AA → 27 (нумерация столбцов листа «1»).
   const colIndex = (name) => {
     let n = 0;
     for (const ch of String(name || '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
@@ -331,10 +331,8 @@
   };
 
   // ---------- Матрица листа «1» и строки 23–56 из сигналов опросного листа ----------
-  // Зеркало tools/build_bom.py: `plan_columns_from_signals` (столбцы G..AJ) и
-  // `compute_rows` (количества строк 23–56). Формулы повторяют лист «1» один в один:
-  // при изменении tools/build_bom.py правьте и здесь — расхождение ловит
-  // tests/questionnaire.test.js (сверка с Python по одним и тем же сигналам).
+  // Матрица столбцов G..AJ и количества строк 23–56 из сигналов опросного листа.
+  // Формулы повторяют лист «1» один в один.
   const SIGNAL_CANON = [
     'ai_tc',
     'ai_tc_exi',
@@ -409,8 +407,8 @@
     56: '6PK-214',
   };
   // Каналы (Service!F) по строкам листа «1»: значения каталога АРКС400
-  // (project/anonymised-project.json). Альтернативные диапазоны — как в
-  // tools/build_bom.py:ALT_SERVICE_RANGES (AO/RTD у AIO).
+  // (project/anonymised-project.json). Альтернативные диапазоны — по
+  // каталогу АРКС400 (AO/RTD у AIO).
   const BOM_ROW_CHANNELS = {
     26: 2500, // тегов на контроллер
     28: 32,
@@ -551,7 +549,7 @@
   }
 
   // Excel ROUNDUP(x, 0): до целого от нуля. Excel сначала округляет до 15 значащих
-  // цифр (0,28*100/4 = 7,000000000000001 → 7). Зеркало roundup() в tools/build_bom.py.
+  // цифр (0,28*100/4 = 7,000000000000001 → 7) — как ROUNDUP в Excel.
   const roundUp = (v) => {
     if (!Number.isFinite(v)) return 0;
     const n = Math.ceil(Number(Math.abs(v).toPrecision(15)));
@@ -673,7 +671,7 @@
     return out;
   }
 
-  // Барьер NAMUR пишется в строку 54 (как C54 у tools/new_job.py), поэтому
+  // Барьер NAMUR пишется в строку 54 листа «1», поэтому
   // выбранный артикул подставляется именно в неё.
   function bomRowArticle(row, opts = {}) {
     if (row === 54 && opts.namurBarrier) return String(opts.namurBarrier);
@@ -720,9 +718,8 @@
   const createEmptyIo = () => normalizeIo();
 
   // ---------- Опросный лист (вкладка «Опросный лист») ----------
-  // Строки участков как в бумажной форме: количества по типам сигналов. Это вход
-  // tools/new_job.py --from-json/--from-csv; проект, спецификацию и ТКП считает
-  // Python-конвейер, а вкладка показывает те же количества и выгружает вход.
+  // Строки участков как в бумажной форме: количества по типам сигналов.
+  // Вкладка показывает те же количества и выгружает вход в JSON/CSV.
   const QUESTIONNAIRE_SIGNALS = ['aiTc', 'aiRtd', 'ai420', 'ao', 'di24', 'diNamur', 'di220', 'do24', 'do220', 'fi', 'ethernet'];
   const QUESTIONNAIRE_GROUP_MAX = 40;
   const QUESTIONNAIRE_DEFAULTS = {
@@ -733,7 +730,7 @@
     namurBarrier: 'ЛПА-340-100',
     groups: [],
   };
-  // Поля вкладки → канонические ключи tools/new_job.py.
+  // Поля вкладки → канонические ключи опросного листа.
   const QUESTIONNAIRE_KEYS = {
     aiTc: 'ai_tc',
     aiRtd: 'ai_rtd',
@@ -857,7 +854,7 @@
     return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
 
-  // Вход для tools/new_job.py --from-json: тот же формат, что и фикстуры.
+  // Выгрузка входного документа (JSON): тот же формат, что и фикстуры.
   function buildQuestionnaireJson(state) {
     const plan = questionnairePlan(state);
     const meta = (state && state.sections && state.sections.meta) || {};
@@ -898,7 +895,7 @@
     return JSON.stringify(doc, null, 2);
   }
 
-  // Вход для tools/new_job.py --from-csv (тот же набор колонок, что в шапке).
+  // Выгрузка входного документа (CSV): тот же набор колонок, что в шапке.
   function buildQuestionnaireCsv(state) {
     const plan = questionnairePlan(state);
     const header = [

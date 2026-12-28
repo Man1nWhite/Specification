@@ -943,9 +943,7 @@
     // ---------- Вкладка «Опросный лист» ----------
     // Строки участков как в бумажном опросном листе. Количества сигналов дают
     // строки листа «1» (23–56) и DIN-раскладку по каждому участку; выгрузка —
-    // вход для tools/new_job.py --from-json / --from-csv, где считается проект,
-    // спецификация, Excel и Word. Итоги вкладки совпадают с Python-конвейером
-    // (тест сверяет строки с tools/build_bom.py).
+    // вход в JSON/CSV для дальнейшего конвейера проект → спецификация → Excel/Word.
     const questionnaireTab = () => {
       const q = state.questionnaire ? C.normalizeQuestionnaire(state.questionnaire) : null;
       const plan = C.questionnairePlan({ ...state, questionnaire: q || { groups: [] } });
@@ -985,7 +983,7 @@
         });
       // Раскладка по участкам: строки листа «1» каждого участка → движок
       // src/placement.js. Шкафы складываются в G10 так же, как их считает
-      // scripts/place-project.js после tools/build_bom.py.
+      // scripts/place-project.js.
       const calcCabinets = () => {
         const cur = C.normalizeQuestionnaire(state.questionnaire);
         if (!cur.groups.length) return setQuestRes({ ok: false, message: 'добавьте хотя бы один участок' });
@@ -1060,9 +1058,7 @@
           Количества сигналов по участкам — как в бумажном опросном листе. Итоги и шкафы считаются здесь же
           (резерв +${plan.questionnaire.reservePct}% ${plan.questionnaire.reserveRounding}, NAMUR:
           ${plan.questionnaire.namurRule === '1bar_2di' ? '2 DI + 1 барьер' : plan.questionnaire.namurRule === '1bar_1di' ? '1 DI + 1 барьер' : '1 DI без барьера'}),
-          а проект, спецификацию, Excel и Word — конвейером
-          <span className="font-mono text-xs"> tools/new_job.py --from-json </span>
-          по выгруженному файлу.
+          а дальше — проект, спецификация, Excel и Word по выгруженному файлу.
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-gray-50 rounded border border-gray-200">
           <${Lbl} label="Резерв сигналов, %">

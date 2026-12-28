@@ -17,14 +17,6 @@ __pycache__/
 ~$*
 *.tmp
 
-# Сырые документы заказчика finished job: ТЗ, 11 книг, опросный лист.
-# Локальные входы инструментов tools/ — анонимизированные производные лежат
-# в roadmap/data/ и project/. Новые датированные папки проектов
-# (io-vba/Projects/<дата>/, ТЗ новых объектов для tools/new_job.py) —
-# коммитятся: репозиторий приватный.
-/io-vba/Projects/2026-11-23/
-/io-vba/*.xlsx
-
 # Editor and OS noise
 .DS_Store
 Thumbs.db

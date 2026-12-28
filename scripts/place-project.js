@@ -1,19 +1,16 @@
 #!/usr/bin/env node
-// T29: раскладка шкафов по DIN-рейкам из файла проекта (мост «проект → Word/Excel»).
+// T29: раскладка шкафов по DIN-рейкам из файла проекта (мост «проект → placement»).
 //
 // Считает `placement` тем же движком, что вкладка «Раскладка IO»
-// (`src/placement.js`), и записывает раздел в общий файл проекта. Раньше
-// раскладка существовала только как результат макроса в `roadmap/data/*` и как
-// чертёж в браузере: ни Word, ни Excel не могли её получить для нового объекта.
+// (`src/placement.js`), и записывает раздел в общий файл проекта.
 //
 // Вход: раздел `io_inputs` проекта (параметры листа «1» и матрица столбцов,
-// заполняет `tools/new_job.py`) + раздел `specification` (количества строк
-// 23–56, считает `tools/build_bom.py`). Для finished job, где `io_inputs` в
-// проекте нет, матрица берётся из `roadmap/data/io_inputs.json` (тот же вход,
-// на котором проверен движок).
+// заполняет браузерная вкладка «Опросный лист») + раздел `specification`
+// (количества строк 23–56). Если в проекте нет `io_inputs`, матрица берётся
+// из файла, переданного явно через `--io`.
 //
 // Команда:
-//   node scripts/place-project.js --check
+//   node scripts/place-project.js --check --io <матрица.json> [--project …]
 //   node scripts/place-project.js --project project/new-project.json [--out …]
 //
 // --check сверяет результат с `project/placement.json` (1 539 позиций,
@@ -24,7 +21,6 @@ const placement = require('../src/placement.js');
 
 const ROOT = path.join(__dirname, '..');
 const DEFAULT_PROJECT = path.join(ROOT, 'project', 'anonymised-project.json');
-const DEFAULT_IO = path.join(ROOT, 'roadmap', 'data', 'io_inputs.json');
 const CHANNELS = ['di', 'do', 'ai', 'ao'];
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -65,8 +61,7 @@ function buildPlacement(project, ioFile) {
   const keys = Object.keys(pairs);
   if (!keys.length) {
     throw new Error(
-      'в проекте нет раздела io_inputs и не найден файл матрицы листа «1» — ' +
-        'сначала tools/new_job.py (для finished job: --io roadmap/data/io_inputs.json)',
+      'в проекте нет раздела io_inputs и не найден файл матрицы листа «1» — ' + 'передайте матрицу явно через --io <file.json>',
     );
   }
   const catalog = project.catalog || { articles: [] };
@@ -261,7 +256,7 @@ function check(projectFile, ioFile) {
 }
 
 function main(argv) {
-  const args = { check: false, project: DEFAULT_PROJECT, io: DEFAULT_IO, out: null };
+  const args = { check: false, project: DEFAULT_PROJECT, io: null, out: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--check') args.check = true;
     else if (argv[i] === '--project') args.project = path.resolve(argv[++i]);
@@ -270,6 +265,7 @@ function main(argv) {
     else throw new Error(`неизвестный аргумент: ${argv[i]}`);
   }
   if (args.check) {
+    if (!args.io) throw new Error('--check требует файл матрицы листа «1»: --io <file.json>');
     check(args.project, args.io);
     return 0;
   }
@@ -289,8 +285,7 @@ function main(argv) {
   fs.writeFileSync(out, JSON.stringify(project, null, 1) + '\n');
   const shown = path.relative(ROOT, out).startsWith('..') ? out : path.relative(ROOT, out);
   console.log(
-    `written ${shown}: раскладка ${items} позиций / ${cabinets} шкафов / ${rails} реек; ` +
-      'следующий шаг — tools/build_tkp_full.py / tools/export_spec_excel.py',
+    `written ${shown}: раскладка ${items} позиций / ${cabinets} шкафов / ${rails} реек; ` + 'раздел placement записан в файл проекта',
   );
   return 0;
 }
