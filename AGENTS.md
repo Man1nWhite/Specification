@@ -20,7 +20,7 @@
 | `src/styles.css` | **Сгенерирован** Tailwind CSS 3 из классов в `src/shell.html` и `src/app.js`. Руками не править. |
 | `vendor/` | **Копии** React, ReactDOM и htm из `node_modules`. Руками не править. |
 | `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-widths.test.js` — встроенные ширины/каналы против `Service!H` публичной книги-примера и каталога finished job, демо-пример даёт сохранённые 3 шкафа / 12 реек / 205 позиций; `core-exports.test.js` — экспортные функции `src/core.js`: сводная спецификация и CSV сводки/сигналов, нормализация `io` и опросного листа, `matchCabinetKp`, `makeResolvers` без шкафов, загрузка `core.js` без CommonJS; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
-| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check --io <матрица.json>` сверяет с сохранённым выводом макроса item-by-item). |
+| `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check --io <матрица.json>` сверяет с сохранённым выводом макроса item-by-item), `context.js` (карта бюджета контекста: `map`, `slice`, `check`). |
 | `schema/`, `project/` | Схема и фикстуры общего файла проекта (`project.schema.json`, `anonymised-project.json`). |
 
 ## Команды
@@ -38,12 +38,23 @@ npm run vendor      # после смены версий react/react-dom/htm в 
 npm run benchmark   # замер модели и SVG двух профилей: «широкий лист» и «плотный лист» (scripts/benchmark-routing.js; валидность — tests/benchmark.test.js)
 npm start           # сервер на http://localhost:8000/; адрес — HOST (по умолчанию 127.0.0.1), порт — PORT (по умолчанию 8000)
                     # ALLOW_EMBED=1 снимает только X-Frame-Options/frame-ancestors — для предпросмотра в iframe
+npm run context     # карта бюджета контекста: что читать целиком (READ), что срезами (SLICE), что не читать (SKIP)
+npm run context:check # гейт: рукописный src/ читается целиком, набор READ помещается в бюджет 200 000 токенов
 ```
 
 ## Правила
 
 - **`index.html` — артефакт сборки.** Правьте `src/*`, затем `npm run build`. `tests/repo.test.js` сравнивает
   закоммиченный `index.html` с результатом сборки: если файл устарел, тесты падают.
+- **Чтение репозитория ограничено рамками окружения, а не репозитория**: `read_file` отдаёт только начало и конец
+  файла больше 256 КБ и не больше 10 000 строк за вызов, а вывод bash обрезается до 20 000 символов на поток.
+  86 % байт репозитория — фикстуры в `project/`, поэтому «прочитать всё» невозможно. `npm run context` печатает
+  карту: `READ` — читается целиком (42 файла, ~198k токенов, 7.5 % байт), `SLICE` — только окнами
+  (`node scripts/context.js slice <файл> --lines A-B | --key K | --grep R | --head N | --tail N`, потолок
+  16 000 символов с запасом под обрезку bash), `SKIP` — не читать вовсе (`index.html`, `src/styles.css`,
+  `package-lock.json`, `vendor/`): источник доступен напрямую, а чтение тратит контекст впустую.
+  `npm run context:check` — гейт: рукописный `src/` обязан читаться целиком, а набор `READ` — помещаться в
+  бюджет 200 000 токенов. Файл `src/`, перешагнувший 256 КБ, — сигнал разбить его, а не читать срезами.
 - **Размеры блоков считаются от содержимого.** Высота — `blockHeight()` по числу строк
   `blockLines()`, ширина АРМ — `ARM_W` (3/4 `BW`), узкий блок центрируется в своей колонке.
   Подпись и строки обрезаются по ширине (`nameText`, `fit` в `toSvg`): не возвращайте

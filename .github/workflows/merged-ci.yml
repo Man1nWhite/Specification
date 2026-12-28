@@ -36,6 +36,9 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      # Рукописный src/ должен читаться целиком, а набор READ — помещаться
+      # в бюджет контекста (см. AGENTS.md, «Чтение репозитория ограничено»).
+      - run: npm run context:check
 
   coverage:
     name: Coverage signal (95/90 gate)
