@@ -1,5 +1,4 @@
-# Текст репозитория — LF (правило AGENTS.md «переносы строк — LF»;
-# поддеревный io-vba/.gitattributes удалён вместе с VBA-конфигуратором).
+# Текст репозитория — LF (правило AGENTS.md «переносы строк — LF»).
 *.js  text eol=lf
 *.css text eol=lf
 *.html text eol=lf
