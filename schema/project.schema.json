@@ -376,7 +376,7 @@
       "additionalProperties": false
     },
     "io_inputs": {
-      "description": "Параметры и столбцы листа «1» по контроллерным парам: вход расчёта спецификации (строки 23–56) и scripts/place-project.js. У проектов, собранных только из вывода макроса, раздела нет.",
+      "description": "Параметры и столбцы листа «1» по контроллерным парам: вход tools/build_bom.py (строки 23–56) и scripts/place-project.js. У проектов, собранных только из вывода макроса, раздела нет.",
       "type": "object",
       "required": [
         "source",

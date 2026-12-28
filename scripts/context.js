@@ -12,7 +12,7 @@
 //
 // Запуск:
 //   node scripts/context.js map                  — карта репозитория
-//   node scripts/context.js map --budget 240000  — что помещается в бюджет
+//   node scripts/context.js map --budget 700000  — что помещается в бюджет
 //   node scripts/context.js map --json           — машинный разбор
 //   node scripts/context.js slice <файл> --lines 1-200
 //   node scripts/context.js slice <файл> --key rows_data
@@ -31,7 +31,7 @@ const CAP_READ_BYTES = 256 * 1024; // read_file: больше — только �
 const CAP_READ_LINES = 10000; // read_file: больше строк за вызов не отдаёт
 const CAP_BASH_CHARS = 20000; // bash: stdout/stderr обрезается по этому пределу
 const DEFAULT_SLICE_CHARS = 16000; // с запасом под заголовок и служебные строки
-const DEFAULT_BUDGET = 240000; // токенов на набор «читается целиком»
+const DEFAULT_BUDGET = 700000; // токенов на набор «читается целиком»
 
 // Сколько байт приходится на токен. Русские комментарии и строки токенизируются
 // хуже английского кода, поэтому у текста ставка ниже, у минифицированного — выше.
