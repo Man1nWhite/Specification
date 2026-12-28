@@ -1,4 +1,4 @@
-// T3: общий файл проекта в Structural-Scheme, FORMAT_VERSION 2, без потери provenance.
+// Общий файл проекта в Structural-Scheme, FORMAT_VERSION 2, без потери provenance.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

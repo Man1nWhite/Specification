@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// T29: раскладка шкафов по DIN-рейкам из файла проекта (мост «проект → placement»).
+// Раскладка шкафов по DIN-рейкам из файла проекта (мост «проект → placement»).
 //
 // Считает `placement` тем же движком, что вкладка «Раскладка IO»
 // (`src/placement.js`), и записывает раздел в общий файл проекта.
@@ -72,7 +72,7 @@ function buildPlacement(project, ioFile) {
   for (const kp of keys) {
     const bom = bomFor(project, kp);
     if (!Object.keys(bom).length) {
-      throw new Error(`${kp}: в спецификации нет позиций — сначала tools/build_bom.py`);
+      throw new Error(`${kp}: в разделе specification нет позиций для этой пары — заполните спецификацию`);
     }
     let result;
     try {
@@ -158,10 +158,10 @@ function applyCabinets(project, section) {
 }
 
 // Инварианты, которые держит остальной инструмент:
-//   * G10 «Сводной спецификации» = сумма сохранённых D21 (tkp/work_lines.py);
+//   * G10 «Сводной спецификации» = сумма сохранённых D21;
 //   * D21 каждой пары = число шкафов после раскладки (строки 45–46 — блоки
 //     питания, они не размещаются на рейках, поэтому второй прогон
-//     tools/build_bom.py уточняет их количества).
+//     внешний расчёт спецификации уточняет их количества).
 function applyWorkInputs(project, section) {
   let used = 0;
   for (const pair of Object.values(section.controller_pairs)) used += pair.saved_D21;

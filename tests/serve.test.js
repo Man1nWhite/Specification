@@ -170,7 +170,8 @@ test('ALLOW_EMBED=1 снимает запрет встраивания и тол
   assert.match(embed['Content-Security-Policy'], /frame-ancestors \*/);
   // Остальная политика не ослаблена: скрипты только свои, сеть запрещена.
   assert.match(embed['Content-Security-Policy'], /connect-src 'none'/);
-  assert.match(embed['Content-Security-Policy'], /script-src 'self' 'unsafe-inline'/);
+  assert.match(embed['Content-Security-Policy'], /script-src 'self'/);
+  assert.doesNotMatch(embed['Content-Security-Policy'], /unsafe-inline/, 'инлайн разрешён только по хешам');
   assert.equal(embed['X-Content-Type-Options'], 'nosniff');
 });
 
@@ -194,4 +195,34 @@ test('сервер с embed отдаёт страницу без X-Frame-Options
   // Скрытые файлы по-прежнему не отдаются.
   const secret = await fetch(`http://127.0.0.1:${server.address().port}/.git/config`);
   assert.equal(secret.status, 403);
+});
+
+test('CSP разрешает инлайн-скрипты и стили только по хешам их содержимого', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const { createServer: make } = require('../scripts/serve.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-csp-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const hash = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+  const page = (script, css) => `<!doctype html><style>\n${css}\n</style><script>\n${script}\n</script><script src="src/app.js"></script>`;
+  fs.writeFileSync(path.join(dir, 'index.html'), page('window.a=1', '.a{}'));
+
+  const server = make(dir, { embed: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const csp = () => (async () => (await fetch(url)).headers.get('content-security-policy'))();
+
+  let policy = await csp();
+  assert.ok(policy.includes(`script-src 'self' ${hash('\nwindow.a=1\n')}`), 'хеш инлайн-скрипта в политике');
+  assert.ok(policy.includes(`style-src 'self' ${hash('\n.a{}\n')}`), 'хеш инлайн-стиля в политике');
+  assert.doesNotMatch(policy, /unsafe-inline/);
+
+  // Пересборка страницы меняет хеши без перезапуска сервера.
+  fs.writeFileSync(path.join(dir, 'index.html'), page('window.a=2', '.a{}'));
+  policy = await csp();
+  assert.ok(policy.includes(hash('\nwindow.a=2\n')), 'после пересборки политика обновлена');
+  assert.ok(!policy.includes(hash('\nwindow.a=1\n')), 'старый хеш больше не разрешён');
 });

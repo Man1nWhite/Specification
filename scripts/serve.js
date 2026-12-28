@@ -4,6 +4,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = {
@@ -13,19 +14,29 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
 };
-// Страница автономна (тесты запрещают внешние ресурсы), поэтому политика
-// разрешает только своё: скрипты и стили инлайном (один файл сборки),
-// картинки data:/blob: для экспорта PNG. connect-src 'none' — запросов нет.
-// frame-ancestors/X-Frame-Options закрывают встраивание, base-uri/form-action —
-// подмену базы и отправку форм. Заголовки ставятся на все ответы, включая 4xx.
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': [
+const NO_HASHES = { script: [], style: [] };
+
+// Страница автономна (тесты запрещают внешние ресурсы), поэтому политика разрешает
+// только своё. Скрипты и стили встроены в index.html, и разрешены они по SHA-256 их
+// содержимого, а не через 'unsafe-inline': любой чужой инлайн-скрипт не запустится.
+// Хеши считаются заново при каждом ответе, поэтому пересборка index.html не требует
+// перезапуска сервера. connect-src 'none' — запросов нет; frame-ancestors/X-Frame-Options
+// закрывают встраивание, base-uri/form-action — подмену базы и отправку форм.
+const sha256 = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+
+// Хеши инлайн-блоков собранной страницы. Скрипты с src не попадают в регулярку:
+// сборка выводит инлайн-блоки только как голое <script> и <style>.
+function inlineHashes(html) {
+  const collect = (re) => [...html.matchAll(re)].map((m) => sha256(m[1]));
+  return { script: collect(/<script>([\s\S]*?)<\/script>/g), style: collect(/<style>([\s\S]*?)<\/style>/g) };
+}
+
+function policyFor(hashes) {
+  const list = (items) => items.map((h) => ` ${h}`).join('');
+  return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
+    `script-src 'self'${list(hashes.script)}`,
+    `style-src 'self'${list(hashes.style)}`,
     "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'none'",
@@ -33,23 +44,37 @@ const SECURITY_HEADERS = {
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
-  ].join('; '),
-};
+  ].join('; ');
+}
 
 // Предпросмотр в хостингах/IDE открывает страницу во встроенном фрейме, а
 // X-Frame-Options: DENY и frame-ancestors 'none' его блокируют и оставляют
 // пустое окно. ALLOW_EMBED=1 осознанно снимает только эти две директивы;
 // остальная политика и список отдаваемых файлов не меняются.
-const headersFor = (embed) => {
-  if (!embed) return SECURITY_HEADERS;
-  const relaxed = { ...SECURITY_HEADERS };
-  delete relaxed['X-Frame-Options'];
-  relaxed['Content-Security-Policy'] = SECURITY_HEADERS['Content-Security-Policy']
+function headersFor(embed, hashes = NO_HASHES) {
+  const csp = policyFor(hashes)
     .split('; ')
-    .map((d) => (d.startsWith('frame-ancestors') ? 'frame-ancestors *' : d))
+    .map((d) => (embed && d.startsWith('frame-ancestors') ? 'frame-ancestors *' : d))
     .join('; ');
-  return relaxed;
-};
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': csp,
+  };
+  if (!embed) headers['X-Frame-Options'] = 'DENY';
+  return headers;
+}
+
+// Политика для конкретного корня: хеши берутся из текущего index.html корня.
+function headersForRoot(root, embed) {
+  let hashes = NO_HASHES;
+  try {
+    hashes = inlineHashes(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
+  } catch (_) {
+    // Без index.html хешей нет: политика остаётся строгой ('self' без инлайна).
+  }
+  return headersFor(embed, hashes);
+}
 
 // По умолчанию отдаём только файлы, которые нужны самой странице: индекс,
 // src/ и vendor/. Остальное (project/, tests/, схема и остальной репозиторий) —
@@ -83,8 +108,8 @@ function resolveFile(reqUrl, root = ROOT) {
 
 function createServer(root = ROOT, options = {}) {
   const embed = options.embed === undefined ? process.env.ALLOW_EMBED === '1' : options.embed;
-  const headers = headersFor(embed);
   return http.createServer((req, res) => {
+    const headers = headersForRoot(root, embed);
     // Сервер только читает файлы: остальным методам — явный 405 со списком
     // разрешённых. HEAD получает заголовки без тела, как требует HTTP.
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -154,4 +179,4 @@ if (require.main === module) {
   createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
 }
 
-module.exports = { createServer, resolveFile, headersFor };
+module.exports = { createServer, resolveFile, headersFor, headersForRoot, inlineHashes };

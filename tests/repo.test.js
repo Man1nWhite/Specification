@@ -28,13 +28,13 @@ test('index.html собран из исходников и ничего не т�
   assert.ok(html.length > 100000, 'в сборку попали библиотеки');
 });
 
-test('сборка разбирается как HTML: каркас, стили и шесть встроенных скриптов', () => {
+test('сборка разбирается как HTML: каркас, стили и семь встроенных скриптов', () => {
   const { JSDOM } = require('jsdom');
   const doc = new JSDOM(read(OUT)).window.document;
   assert.equal(doc.querySelectorAll('link').length, 0, 'внешних <link> нет');
   assert.equal(doc.querySelectorAll('script[src]').length, 0, 'внешних <script src> нет');
   assert.equal(doc.querySelectorAll('style').length, 1, 'стили в одном блоке');
-  assert.equal(doc.querySelectorAll('script').length, 6, 'react, react-dom, htm, core, placement, app');
+  assert.equal(doc.querySelectorAll('script').length, 7, 'react, react-dom, htm, core, placement, cabinet-view, app');
   assert.ok(doc.querySelector('#root'), 'есть точка монтирования приложения');
 });
 
@@ -79,7 +79,7 @@ test('все встроенные скрипты index.html — валидный
   const { JSDOM } = require('jsdom');
   const doc = new JSDOM(read(OUT)).window.document;
   const scripts = [...doc.querySelectorAll('script')];
-  assert.equal(scripts.length, 6, 'react, react-dom, htm, core, placement, app');
+  assert.equal(scripts.length, 7, 'react, react-dom, htm, core, placement, cabinet-view, app');
   scripts.forEach((s, i) => {
     assert.ok(s.textContent.trim(), `скрипт ${i + 1} непустой`);
     assert.doesNotThrow(() => new vm.Script(s.textContent), `скрипт ${i + 1} компилируется без ошибок`);

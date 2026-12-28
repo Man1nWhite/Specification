@@ -10,19 +10,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-  # Единственный Python-манифест репозитория — tkp/requirements*.txt; корня нет,
-  # поэтому pip-обновления указывают на /tkp (иначе Dependabot молча не находит
-  # манифест и не открывает ни одного PR).
-  - package-ecosystem: pip
-    directory: /tkp
-    schedule:
-      interval: weekly
-  # tools/ (pypdf, ruff): раньше версии были закреплены инлайном в
-  # merged-ci.yml и Dependabot их не видел — обновления молча не шли.
-  - package-ecosystem: pip
-    directory: /tools
-    schedule:
-      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:
