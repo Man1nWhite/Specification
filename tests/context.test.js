@@ -113,7 +113,7 @@ test('карта печатается таблицей и разбирается
   assert.match(text, /READ/);
   assert.match(text, /SLICE/);
   assert.match(text, /SKIP/);
-  assert.match(text, /Бюджет 200k токенов/);
+  assert.match(text, /Бюджет 240k токенов/);
   const parsed = JSON.parse(ctx.renderMap(m, { json: true }));
   assert.equal(parsed.summary.files, m.length);
   assert.equal(parsed.files.length, m.length);
