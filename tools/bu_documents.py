@@ -5,7 +5,8 @@
 Выход в --out:
   * bu-spec.xlsx   — лист «Спецификация» (все позиции), «Шкафы» (36 БУ),
                      «Раскладка» (слоты на рейках одного БУ), «Кабели» (длины по партиям);
-  * bu-scheme.png  — блок-схема одного БУ (единое исполнение по ТЗ);
+  * bu-scheme.svg  — блок-схема одного БУ, из спецификации (основная);
+  * bu-scheme.png  — та же схема растром для Word;
   * bu-spec.docx   — схема, раскладка по шкафу и спецификация.
 
 Важно: зоны рейки и порядок слотов — предложение исполнителя, а не данные ТЗ.
@@ -21,6 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bu_placement import draw, layout
+from bu_scheme import write_png as scheme_png
+from bu_scheme import write_svg as scheme_svg
 
 BATCHES = [("K1", 16), ("K2", 10), ("K3", 10)]
 CABLE_POS = {29, 30, 31, 32, 33, 34}
@@ -170,88 +173,6 @@ def write_xlsx(rows: list[dict], placement_recs: list[dict], path: Path) -> None
     wb.save(path)
 
 
-def draw_scheme(path: Path) -> None:
-    from PIL import Image, ImageDraw, ImageFont
-
-    W, H = 1600, 1000
-    img = Image.new("RGB", (W, H), "white")
-    d = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("DejaVuSans.ttf", 18)
-        small = ImageFont.truetype("DejaVuSans.ttf", 15)
-        title = ImageFont.truetype("DejaVuSans-Bold.ttf", 24)
-    except OSError:
-        font = small = title = ImageFont.load_default()
-
-    d.rectangle([40, 40, W - 40, H - 40], outline="black", width=3)
-    d.text(
-        (60, 52),
-        "БУ СКИОКК — блок-схема одного шкафа (единое исполнение). Предложение, не чертёж.",
-        fill="black",
-        font=title,
-    )
-
-    def box(x, y, w, h, text, fill="#eef4ff"):
-        d.rectangle([x, y, x + w, y + h], outline="black", width=2, fill=fill)
-        lines = text.split("\n")
-        for i, line in enumerate(lines):
-            d.text(
-                (x + 10, y + 8 + i * 22), line, fill="black", font=small if i else font
-            )
-
-    def link(x1, y1, x2, y2, label=""):
-        d.line([x1, y1, x2, y2], fill="black", width=2)
-        if label:
-            d.text(
-                ((x1 + x2) // 2 + 4, (y1 + y2) // 2 - 22),
-                label,
-                fill="#333",
-                font=small,
-            )
-
-    box(60, 110, 230, 90, "Ввод 3~ 380 В\nпо поз. 1", fill="#fff5e0")
-    box(360, 110, 260, 90, "ПЧ PD310-A4022B\nпоз. 1 (1 шт.)")
-    box(360, 260, 260, 90, "Автоматы и контакторы\nпоз. 5–8, 4 (по 1–4)")
-    box(700, 110, 260, 90, "Контроллер PMP20-60R-E\nпоз. 2 (1 шт.)")
-    box(700, 260, 260, 90, "Модули PMP-E4AD\nпоз. 3 (2 шт.)")
-    box(1040, 110, 260, 90, "Коммутатор PPS-1G0612\nпоз. 11 (1 шт.)")
-    box(1040, 260, 260, 90, "Реле PG2RV\nпоз. 9 (8 шт.), перемычки 10")
-    box(60, 430, 230, 90, "Источник DRC-40B\nпоз. 14 (1 шт.)", fill="#fff5e0")
-    box(360, 430, 260, 90, "АКБ DTM 12012\nпоз. 27 (2 шт.)", fill="#fff5e0")
-    box(700, 430, 260, 90, "Обогрев / вентиляция\nпоз. 15, 16, 17, 22, 23")
-    box(1040, 430, 260, 90, "Оператор на двери\nпоз. 18–21, 24, 26")
-    box(700, 600, 260, 90, "Датчики\nпоз. 25 (поставщик)\n+ внешний (Покупатель)")
-    box(1040, 600, 260, 90, "Связь с БК\nEthernet / Modbus TCP")
-    box(360, 600, 260, 90, "Зонды T1–T5, O2\n(Покупатель)")
-
-    link(290, 155, 360, 155)
-    link(620, 155, 700, 155, "")
-    link(620, 305, 700, 305, "")
-    link(960, 155, 1040, 155)
-    link(190, 200, 190, 430, "24 В")
-    link(830, 200, 830, 260, "")
-    link(830, 350, 830, 430, "")
-    link(830, 520, 830, 600, "")
-    link(1170, 200, 1170, 260, "")
-    link(1170, 350, 1170, 430, "")
-    link(960, 645, 1040, 645, "")
-    link(620, 645, 700, 645)
-
-    d.text(
-        (60, 740),
-        "Всего БУ: 36 (К1 — 16, К2 — 10, К3 — 10). Блоки и связи — по спецификации; проверяйте по чертежам.",
-        fill="black",
-        font=small,
-    )
-    d.text(
-        (60, 770),
-        "Зоны рейки и порядок слотов — предложение, см. лист «Раскладка» в Excel.",
-        fill="black",
-        font=small,
-    )
-    img.save(path)
-
-
 def write_docx(
     rows: list[dict],
     placement_recs: list[dict],
@@ -343,7 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         raise SystemExit("раскладка не влезает: " + "; ".join(problems))
     write_xlsx(rows, placement_recs, args.out / "bu-spec.xlsx")
-    draw_scheme(args.out / "bu-scheme.png")
+    scheme_svg(rows, args.out / "bu-scheme.svg")
+    scheme_png(rows, args.out / "bu-scheme.png")
     draw(placement_recs, args.out / "bu-placement.png")
     write_docx(
         rows,
