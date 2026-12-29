@@ -55,6 +55,31 @@ jobs:
       - run: npm ci
       - run: npm run test:coverage
 
+  python:
+    name: Excel/Word pipeline (verify_all, 14 gates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            tools/requirements.txt
+            tkp/requirements.txt
+      - run: npm ci
+      - run: pip install -r tools/requirements.txt -r tkp/requirements.txt
+      - name: ruff (tools/)
+        run: ruff check tools
+      # Все шаги конвейера: ТЗ-фикстура → проект → Excel/Word, плюс npm test.
+      # Падение любого шага валит джобу.
+      - run: python3 tools/verify_all.py
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

@@ -1150,6 +1150,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         _check()
         return 0
+    if args.project is None and args.out is None:
+        # Без аргументов скрипт переписал бы закоммиченный project/anonymised-project.json.
+        ap.error("укажите --project (и при необходимости --out); без них файл проекта не трогаем")
     project_path = args.project or PROJECT
     project = json.loads(project_path.read_text(encoding="utf-8"))
     apply(project)
