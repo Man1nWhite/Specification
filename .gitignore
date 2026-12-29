@@ -34,3 +34,7 @@ node_modules/
 
 # Локальный вывод генераторов Excel/Word (CI кладёт его в artifact)
 /build/
+
+# Входящие документы заказчика: только локально, в Git не попадают (кроме README)
+/input/*
+!/input/README.md
