@@ -16,7 +16,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bu_placement import draw, layout
 
 BATCHES = [("K1", 16), ("K2", 10), ("K3", 10)]
 CABLE_POS = {29, 30, 31, 32, 33, 34}
@@ -63,22 +67,7 @@ def check(rows: list[dict]) -> None:
         raise SystemExit("партии не дают 36 БУ")
 
 
-def slots(rows: list[dict]) -> list[tuple[str, int, str, dict, int]]:
-    """(зона, номер слота, позиция/артикул, строка, штук на БУ) для одного БУ."""
-    by_pos = {r["pos"]: r for r in rows}
-    out = []
-    n = 0
-    for zone, positions in ZONES:
-        for pos in positions:
-            r = by_pos.get(pos)
-            if r is None:
-                continue
-            n += 1
-            out.append((zone, n, r["article"], r, round(per_bu(r))))
-    return out
-
-
-def write_xlsx(rows: list[dict], path: Path) -> None:
+def write_xlsx(rows: list[dict], placement_recs: list[dict], path: Path) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
@@ -122,9 +111,39 @@ def write_xlsx(rows: list[dict], path: Path) -> None:
         ws2.append([cid, batch])
 
     ws3 = wb.create_sheet("Раскладка")
-    ws3.append(["Зона", "Слот", "Артикул", "Позиция", "Наименование", "Штук на 1 БУ"])
-    for zone, n, art, r, qty in slots(rows):
-        ws3.append([zone, n, art, r["pos"], r["name"], qty])
+    ws3.append(
+        [
+            "Зона",
+            "Рейка / место",
+            "Поз.",
+            "Артикул",
+            "Наименование",
+            "Шт. на 1 БУ",
+            "x от, мм",
+            "x до, мм",
+            "y от, мм",
+            "y до, мм",
+            "Ширина ед., мм",
+            "Источник размера",
+        ]
+    )
+    for r in placement_recs:
+        ws3.append(
+            [
+                r["zone"],
+                r["rail"],
+                r["pos"],
+                r["article"],
+                r["name"],
+                r["count"],
+                r["x_from"],
+                r["x_to"],
+                r.get("y_from", ""),
+                r.get("y_to", ""),
+                r["width_mm"],
+                r["source"],
+            ]
+        )
 
     ws4 = wb.create_sheet("Кабели")
     ws4.append(["Поз.", "Наименование", "Всего", "Ед.", "К1", "К2", "К3"])
@@ -233,7 +252,13 @@ def draw_scheme(path: Path) -> None:
     img.save(path)
 
 
-def write_docx(rows: list[dict], scheme: Path, path: Path) -> None:
+def write_docx(
+    rows: list[dict],
+    placement_recs: list[dict],
+    scheme: Path,
+    placement: Path,
+    path: Path,
+) -> None:
     from docx import Document
     from docx.shared import Cm
 
@@ -246,16 +271,39 @@ def write_docx(rows: list[dict], scheme: Path, path: Path) -> None:
     doc.add_heading("1. Схема одного БУ", level=2)
     doc.add_picture(str(scheme), width=Cm(16))
 
-    doc.add_heading("2. Раскладка модулей в шкафу (на 1 БУ)", level=2)
-    t = doc.add_table(rows=1, cols=5)
+    doc.add_heading(
+        "2. Раскладка модулей в шкафу 600 × 600 × 250 мм (на 1 БУ)", level=2
+    )
+    doc.add_paragraph(
+        "Рейки TH35, полезная длина 500 мм; поля 50 мм. Ширины модулей: типовые DIN-ширины "
+        "и оценки (см. колонку «Источник размера» в Excel) — уточнить по паспортам производителя."
+    )
+    doc.add_picture(str(placement), width=Cm(16))
+    t = doc.add_table(rows=1, cols=6)
     t.style = "Table Grid"
     for c, txt in zip(
-        t.rows[0].cells, ["Зона", "Слот", "Артикул", "Наименование", "Шт."]
+        t.rows[0].cells,
+        ["Зона", "Поз.", "Артикул", "Наименование", "Шт.", "Положение, мм"],
     ):
         c.text = txt
-    for zone, n, art, r, qty in slots(rows):
+    for r in placement_recs:
+        pos_txt = (
+            f"x {r['x_from']:g}–{r['x_to']:g}"
+            if r["zone"] != "дверца"
+            else f"x {r['x_from']:g}–{r['x_to']:g}, y {r['y_from']:g}–{r['y_to']:g}"
+        )
         cells = t.add_row().cells
-        for c, txt in zip(cells, [zone, str(n), art, r["name"], str(qty)]):
+        for c, txt in zip(
+            cells,
+            [
+                r["zone"],
+                str(r["pos"]),
+                r["article"],
+                r["name"],
+                str(r["count"]),
+                pos_txt,
+            ],
+        ):
             c.text = txt
 
     doc.add_heading("3. Спецификация (все позиции)", level=2)
@@ -291,9 +339,19 @@ def main(argv: list[str] | None = None) -> int:
     rows = load(args.csv)
     check(rows)
     args.out.mkdir(parents=True, exist_ok=True)
-    write_xlsx(rows, args.out / "bu-spec.xlsx")
+    placement_recs, problems = layout(rows)
+    if problems:
+        raise SystemExit("раскладка не влезает: " + "; ".join(problems))
+    write_xlsx(rows, placement_recs, args.out / "bu-spec.xlsx")
     draw_scheme(args.out / "bu-scheme.png")
-    write_docx(rows, args.out / "bu-scheme.png", args.out / "bu-spec.docx")
+    draw(placement_recs, args.out / "bu-placement.png")
+    write_docx(
+        rows,
+        placement_recs,
+        args.out / "bu-scheme.png",
+        args.out / "bu-placement.png",
+        args.out / "bu-spec.docx",
+    )
     print(f"written {args.out}: позиций {len(rows)}, БУ {len(cabinet_ids())}")
     return 0
 
