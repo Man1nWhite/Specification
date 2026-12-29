@@ -11,6 +11,7 @@
   const C = window.SchemeCore;
   const P = window.placement; // движок раскладки IO (src/placement.js)
   const CV = window.cabinetView; // рендер внутреннего вида шкафа (src/cabinet-view.js)
+  const BPV = window.buPlacementView; // раскладка модулей БУ в шкафу (src/bu-placement-view.js)
 
   // ---------- Состояние проекта ----------
   // Нечитаемое сохранение не теряется при автосохранении демо-проекта:
@@ -196,6 +197,7 @@
     ['auto', 'Шкафы автоматики'],
     ['quest', 'Опросный лист'],
     ['io', 'Раскладка IO'],
+    ['bu', 'Шкаф БУ'],
     ['summary', 'Сводка проекта'],
   ];
 
@@ -273,6 +275,8 @@
 
   function SchemeGenerator() {
     const [tab, setTab] = useState('project');
+    // Раскладка БУ из файла placement.json; в браузер не сохраняется.
+    const [buPlacement, setBuPlacement] = useState(null);
     const [boot] = useState(loadInitialState);
     const [hist, dispatchHistory] = useReducer(historyReducer, boot.state, (initial) => ({
       state: initial,
@@ -1426,6 +1430,67 @@
       </div>`;
     };
 
+    const buTab = () => {
+      const onFile = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(String(reader.result));
+            const errors = BPV.validatePlacement(data);
+            if (errors.length) {
+              setBuPlacement({ name: file.name, error: errors.join('; ') });
+              return;
+            }
+            setBuPlacement({ name: file.name, data, svg: BPV.renderPlacementSvg(data) });
+          } catch (err) {
+            setBuPlacement({ name: file.name, error: String((err && err.message) || err) });
+          }
+        };
+        reader.readAsText(file);
+      };
+      const downloadBuSvg = () => {
+        const blob = new Blob([buPlacement.svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'bu-placement.svg';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      return html`<div data-testid="bu-tab" className="space-y-3">
+        <p className="text-sm text-gray-700">
+          Раскладка модулей в шкафу из файла placement.json (его пишет tools/tz_build.py).
+          Файл читается в браузере и нигде не сохраняется.
+        </p>
+        <input type="file" accept=".json,application/json" aria-label="Файл раскладки" data-testid="bu-placement-file" onChange=${onFile} />
+        ${
+          buPlacement &&
+          buPlacement.error &&
+          html`<div role="alert" data-testid="bu-placement-error"
+            className="p-3 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+            Не удалось открыть раскладку ${buPlacement.name}: ${buPlacement.error}
+          </div>`
+        }
+        ${
+          buPlacement &&
+          buPlacement.svg &&
+          html`<div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-gray-600">Файл: ${buPlacement.name}</span>
+              <button type="button" onClick=${downloadBuSvg} data-testid="bu-placement-download"
+                className="ml-auto px-2.5 py-1 text-xs rounded border border-gray-400 bg-white hover:bg-gray-100">
+                ⬇ SVG раскладки
+              </button>
+            </div>
+            <div className="overflow-x-auto bg-white border border-gray-200 rounded p-2" data-testid="bu-placement-svg"
+              dangerouslySetInnerHTML=${{ __html: buPlacement.svg }} />
+          </div>`
+        }
+      </div>`;
+    };
+
     const TAB_VIEWS = {
       project: projectTab,
       op: opTab,
@@ -1433,6 +1498,7 @@
       auto: autoTab,
       quest: questionnaireTab,
       io: ioTab,
+      bu: buTab,
       summary: summaryTab,
     };
 

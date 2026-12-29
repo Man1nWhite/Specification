@@ -16,6 +16,7 @@
     scheme.png     — та же схема растром для Word;
     placement.png  — раскладка в масштабе 1:1 (рейки, плата, дверца);
     placement.csv  — те же координаты в таблице;
+    placement.json — та же раскладка для вкладки «Шкаф БУ» в index.html;
     spec.docx      — схема, раскладка и спецификация;
     manifest.json  — файлы с SHA-256, предупреждения, итоговые числа.
 
@@ -423,6 +424,47 @@ def draw_placement(
         d.text((legend_x, y + 10), f"{pos} — {note}", fill="black", font=f)
         y += 16
     img.save(path)
+
+
+PLACEMENT_JSON_FIELDS = (
+    "zone",
+    "rail_idx",
+    "pos",
+    "article",
+    "name",
+    "count",
+    "x_from",
+    "x_to",
+    "y_from",
+    "y_to",
+    "width_mm",
+    "source",
+)
+
+
+def write_placement_json(
+    job: dict, recs: list[dict], rail_ys: list[float], plate_y: float, path: Path
+) -> None:
+    """Раскладка для просмотра в index.html (вкладка «Шкаф БУ»): формат bu-placement, версия 1."""
+    enc = job["enclosure"]
+    data = {
+        "format": "bu-placement",
+        "version": 1,
+        "title": job["title"],
+        "cabinet": {
+            "w": enc["w"],
+            "h": enc["h"],
+            "d": enc["d"],
+            "margin": enc["margin"],
+        },
+        "rails": [{"name": r["name"], "y": y} for r, y in zip(job["rails"], rail_ys)],
+        "plate_y": plate_y,
+        "items": [{k: r.get(k) for k in PLACEMENT_JSON_FIELDS} for r in recs],
+        "outside": job.get("outside", {}),
+    }
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def write_placement_csv(recs: list[dict], path: Path) -> None:
@@ -878,6 +920,7 @@ def build(
     write_scheme_png(job, rows_list, out / "scheme.png")
     draw_placement(job, recs, rail_ys, plate_y, out / "placement.png")
     write_placement_csv(recs, out / "placement.csv")
+    write_placement_json(job, recs, rail_ys, plate_y, out / "placement.json")
     write_docx(
         job,
         rows_list,

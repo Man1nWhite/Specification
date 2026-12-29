@@ -34,7 +34,7 @@ test('сборка разбирается как HTML: каркас, стили 
   assert.equal(doc.querySelectorAll('link').length, 0, 'внешних <link> нет');
   assert.equal(doc.querySelectorAll('script[src]').length, 0, 'внешних <script src> нет');
   assert.equal(doc.querySelectorAll('style').length, 1, 'стили в одном блоке');
-  assert.equal(doc.querySelectorAll('script').length, 7, 'react, react-dom, htm, core, placement, cabinet-view, app');
+  assert.equal(doc.querySelectorAll('script').length, 8, 'react, react-dom, htm, core, placement, cabinet-view, bu-placement-view, app');
   assert.ok(doc.querySelector('#root'), 'есть точка монтирования приложения');
 });
 
@@ -79,7 +79,7 @@ test('все встроенные скрипты index.html — валидный
   const { JSDOM } = require('jsdom');
   const doc = new JSDOM(read(OUT)).window.document;
   const scripts = [...doc.querySelectorAll('script')];
-  assert.equal(scripts.length, 7, 'react, react-dom, htm, core, placement, cabinet-view, app');
+  assert.equal(scripts.length, 8, 'react, react-dom, htm, core, placement, cabinet-view, bu-placement-view, app');
   scripts.forEach((s, i) => {
     assert.ok(s.textContent.trim(), `скрипт ${i + 1} непустой`);
     assert.doesNotThrow(() => new vm.Script(s.textContent), `скрипт ${i + 1} компилируется без ошибок`);
