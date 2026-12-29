@@ -4688,6 +4688,42 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         errors.push(`items[${i}]: нет координат x`);
       }
     });
+    if (errors.length) return errors;
+    return checkBounds(data);
+  }
+
+  // Всё, что рисуется, должно лежать внутри корпуса любой высоты: иначе чертёж врёт.
+  function checkBounds(data) {
+    const errors = [];
+    const W = num(data.cabinet.w);
+    const H = num(data.cabinet.h);
+    const m = num(data.cabinet.margin);
+    (data.rails || []).forEach((r, i) => {
+      const y = num(r.y);
+      if (!Number.isFinite(y) || y < m || y + RAIL_H > H - m) {
+        errors.push(`rails[${i}] «${r.name}» не помещается по высоте корпуса ${H} мм`);
+      }
+    });
+    let plateChecked = false;
+    (data.items || []).forEach((it, i) => {
+      if (it.zone === 'рейка') {
+        const r = Number(it.rail_idx);
+        if (!Number.isInteger(r) || r < 0 || r >= (data.rails || []).length) {
+          errors.push(`items[${i}]: нет рейки rail_idx=${it.rail_idx}`);
+        }
+        if (num(it.x_to) > W - m) errors.push(`items[${i}] (поз. ${it.pos}) выходит за длину рейки`);
+      } else if (it.zone === 'плата') {
+        if (!plateChecked && (!Number.isFinite(num(data.plate_y)) || num(data.plate_y) + 40 > H - m)) {
+          errors.push(`плата не помещается по высоте корпуса ${H} мм`);
+        }
+        plateChecked = true;
+        if (num(it.x_to) > W - m) errors.push(`items[${i}] (поз. ${it.pos}) выходит за ширину платы`);
+      } else if (it.zone === 'дверца') {
+        if (num(it.x_to) > W - m || num(it.y_to) > H - m) {
+          errors.push(`items[${i}] (поз. ${it.pos}) выходит за дверцу ${W} × ${H} мм`);
+        }
+      }
+    });
     return errors;
   }
 
@@ -4704,7 +4740,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const dx = PAD + W + PANEL_GAP;
     const legendX = dx + W + PANEL_GAP;
     const svgW = legendX + LEGEND_W;
-    const svgH = H + 2 * PAD + 40;
+    // Высота холста — не меньше корпуса и не меньше легенды (на низких корпусах легенда длиннее).
+    const outsideCount = Object.keys(data.outside || {}).length;
+    const legendBottom = PAD + 16 * items.length + 26 * outsideCount + 20;
+    const svgH = Math.max(H + 2 * PAD + 40, legendBottom + 20);
     const out = [];
     const rect = (x, y, w, h, fill, stroke, sw) =>
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;

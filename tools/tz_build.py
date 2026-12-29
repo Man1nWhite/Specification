@@ -189,6 +189,8 @@ def rail_layout(job: dict, rows: dict[int, dict], total: int, warnings: list[str
     n = len(rails)
     pitch = min(RAIL_PITCH_MAX, (enc["h"] - m - RAIL_TOP - RAIL_H) / max(1, n - 1))
     rail_ys = [RAIL_TOP + i * pitch for i in range(n)]
+    if n and rail_ys[-1] + RAIL_H > enc["h"] - m:
+        problems.append(f"{n} рейк не помещаются по высоте {enc['h']} мм")
     for idx, rail in enumerate(rails):
         x = m
         for pos in rail["items"]:
