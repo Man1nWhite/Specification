@@ -10,7 +10,9 @@
   1. Берёт ТЗ (по умолчанию input/TZ.pdf; другой путь — --pdf).
   2. Строит проект tools/new_job.py (--build-all): BOM, раскладка по шкафам
      и рейкам, спецификация, Excel и Word ТКП.
-  3. Складывает всё в build/<code>/ и пишет manifest.json с размерами и SHA-256.
+  3. Проверяет утечку (tools/leak_check.py): контакты и наименования из ТЗ не должны
+     попасть в выход. При утечке конвейер останавливается с кодом 3.
+  4. Складывает всё в build/<code>/ и пишет manifest.json с размерами и SHA-256.
 
 Что НЕ делает:
   * Структурная схема рисуется только в браузере (index.html) — здесь её нет.
@@ -125,6 +127,18 @@ def main(argv: list[str] | None = None) -> int:
     if rc != 0:
         print(f"конвейер остановлен: new_job вернул {rc}", file=sys.stderr)
         return rc
+
+    import leak_check
+
+    leaks = leak_check.check(pdf, out_dir, [args.customer, args.object_name])
+    if leaks:
+        print(
+            "конвейер остановлен: в выходе есть фрагменты из ТЗ (контакты или наименования): "
+            + "; ".join(leaks)
+            + f". Файлы в {out_dir} не передавайте; проверьте ТЗ и перезапустите.",
+            file=sys.stderr,
+        )
+        return 3
 
     outputs = []
     for path in sorted(out_dir.iterdir()):
