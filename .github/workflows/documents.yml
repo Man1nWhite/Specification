@@ -39,7 +39,7 @@ jobs:
         run: python tools/write_positions.py --out build/io-with-positions.xlsx
       - name: ТКП полный (Word)
         run: python tools/build_tkp_full.py --out "build/ТКП_полный.docx"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: documents
           path: build/
