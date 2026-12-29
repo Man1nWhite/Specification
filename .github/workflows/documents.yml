@@ -1,0 +1,47 @@
+name: generate documents
+
+# Ручной запуск: собирает Excel и Word из закоммиченных данных проекта
+# и выкладывает их как artifact (скачивается со страницы запуска workflow).
+# Файлы в репозиторий не коммитятся. Исходные документы заказчика
+# (ТЗ, книги .xlsm) сюда не попадают: эти четыре генератора читают
+# закоммитенные данные проекта.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  documents:
+    name: Excel и Word из проекта
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            tools/requirements.txt
+            tkp/requirements.txt
+      - run: pip install -r tools/requirements.txt -r tkp/requirements.txt
+      - name: Спецификация (Excel)
+        run: python tools/export_spec_excel.py --out build/spec.xlsx
+      - name: Реестр сигналов (Excel)
+        run: python tools/write_signal_register.py --out build/signal-register.xlsx
+      - name: IO и расположение (Excel)
+        run: python tools/write_positions.py --out build/io-with-positions.xlsx
+      - name: ТКП полный (Word)
+        run: python tools/build_tkp_full.py --out "build/ТКП_полный.docx"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documents
+          path: build/
+          retention-days: 14
+          if-no-files-found: error

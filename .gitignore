@@ -31,3 +31,6 @@ Thumbs.db
 
 # Dependencies (npm ci restores them)
 node_modules/
+
+# Локальный вывод генераторов Excel/Word (CI кладёт его в artifact)
+/build/
