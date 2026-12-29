@@ -1,19 +1,26 @@
 # input/ — incoming customer documents (local only)
 
-Drop the customer's files here. This folder is **gitignored** (except this README),
-so the files are never committed or pushed.
+Put the customer's technical specification here as `TZ.pdf`. This folder is **gitignored**
+(except this README), so the files are never committed or pushed.
 
-## What to put here
+## Run the pipeline
 
-| File | Purpose |
-| --- | --- |
-| `TZ.pdf` (or any `*.pdf`) | Customer technical specification (ТЗ). Source for a new project. |
-| `questionnaire.csv` / `questionnaire.json` | Optional: filled questionnaire (опросный лист) with signal counts per section. |
+    python3 tools/pipeline.py --code TZ-2026-001 --customer "Заказчик" --object "Объект"
 
-## Pipeline (what the tools do with these files)
+Options: `--pdf <path>` (another file), `--revision`, `--date YYYY-MM-DD`, `--proposal-number`.
+`--customer` and `--object` are required: the pipeline does not copy names out of the ТЗ.
 
-1. `python3 tools/anonymise_tz.py --pdf input/TZ.pdf --out <anonymised text>`
-   — removes names, phones, e-mail and company names before anything else touches the file.
-2. `python3 tools/new_job.py --pdf input/TZ.pdf --out <project.json> --build-all`
-   — builds a project skeleton from the ТЗ and generates the Excel and Word outputs.
-3. Review the anonymised result. Only anonymised data may be committed or uploaded to GitHub.
+## Result
+
+`build/<code>/` contains:
+
+- `new-project.json` — the project file (BOM, placement, specification).
+- `new-project.xlsx` — specification in the Gen_TKP layout (prices left blank).
+- `ТКП_полный.docx` — full commercial offer (ТКП).
+- `manifest.json` — file list with sizes and SHA-256.
+
+The structural scheme is not produced here; it is drawn in the browser app (`index.html`).
+
+## Before anything leaves this machine
+
+Check the outputs. Only anonymised data may be committed or uploaded to GitHub.

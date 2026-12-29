@@ -40,6 +40,17 @@ STEPS = [
         "T27 спецификация Excel",
         [sys.executable, "tools/export_spec_excel.py", "--check"],
     ),
+    (
+        "ТЗ → конвейер (tz-sample)",
+        [
+            sys.executable, "tools/pipeline.py",
+            "--pdf", "tests/fixtures/tz-sample.pdf",
+            "--code", "CHECK-TZ",
+            "--customer", "Заказчик A",
+            "--object", "Объект 1",
+            "--build-root", "build/check",
+        ],
+    ),
     ("T1–T8 фикстуры", [sys.executable, "roadmap/tools/verify_roadmap.py"]),
     ("T1–T8 приёмка", ["node", "--test", "tests/acceptance.test.js"]),
     ("T1–T29 Structural-Scheme + UI", ["npm", "test"]),
