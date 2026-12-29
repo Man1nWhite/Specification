@@ -1,0 +1,93 @@
+{
+  "format": "bu-placement",
+  "version": 1,
+  "title": "Пример ТЗ (синтетический, для проверки конвейера)",
+  "cabinet": {
+    "w": 400,
+    "h": 400,
+    "d": 200,
+    "margin": 40
+  },
+  "rails": [
+    {
+      "name": "Рейка 1",
+      "y": 120
+    }
+  ],
+  "plate_y": 255,
+  "items": [
+    {
+      "zone": "рейка",
+      "rail_idx": 0,
+      "pos": 3,
+      "article": "ART-003",
+      "name": "Автомат 1P 10 А",
+      "count": 3,
+      "x_from": 40,
+      "x_to": 94.0,
+      "y_from": null,
+      "y_to": null,
+      "width_mm": 18.0,
+      "source": "модуль"
+    },
+    {
+      "zone": "рейка",
+      "rail_idx": 0,
+      "pos": 2,
+      "article": "ART-002",
+      "name": "Контроллер 2",
+      "count": 1,
+      "x_from": 96.0,
+      "x_to": 141.0,
+      "y_from": null,
+      "y_to": null,
+      "width_mm": 45.0,
+      "source": "условно"
+    },
+    {
+      "zone": "рейка",
+      "rail_idx": 0,
+      "pos": 1,
+      "article": "ART-001",
+      "name": "Частотный преобразователь 1",
+      "count": 1,
+      "x_from": 143.0,
+      "x_to": 233.0,
+      "y_from": null,
+      "y_to": null,
+      "width_mm": 90.0,
+      "source": "условно"
+    },
+    {
+      "zone": "дверца",
+      "rail_idx": null,
+      "pos": 5,
+      "article": "ART-005",
+      "name": "Кнопка пуск",
+      "count": 1,
+      "x_from": 40,
+      "x_to": 62.0,
+      "y_from": 40,
+      "y_to": 62.0,
+      "width_mm": 22.0,
+      "source": "Ø22"
+    },
+    {
+      "zone": "дверца",
+      "rail_idx": null,
+      "pos": 6,
+      "article": "ART-006",
+      "name": "Фильтр 90 мм",
+      "count": 1,
+      "x_from": 64.0,
+      "x_to": 154.0,
+      "y_from": 40,
+      "y_to": 130.0,
+      "width_mm": 90.0,
+      "source": "условно"
+    }
+  ],
+  "outside": {
+    "4": "кабель, по длине"
+  }
+}

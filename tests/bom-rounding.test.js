@@ -1,8 +1,7 @@
 'use strict';
 
 // Регрессионные векторы листа «1» (D23:D56): округление ROUNDUP и параметры
-// D14–D17/D20. Ожидаемые значения сверены с tools/build_bom.py (compute_rows),
-// тот же набор зафиксирован в `--check` там же.
+// D14–D17/D20. Ожидаемые значения сверены с исходным расчётом листа «1» (вне репозитория).
 
 const assert = require('node:assert/strict');
 const test = require('node:test');

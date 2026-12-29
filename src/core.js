@@ -581,7 +581,7 @@
     };
     const factor = opts.ctrlPair === 'No' ? 1 : 2;
     // Параметры листа «1» D14–D17 (резерв по группам) и D20 (доля сигналов в PS).
-    // По умолчанию — значения книги (1, 1, 1, 1, 0,25), как у build_bom.py.
+    // По умолчанию — значения книги конфигуратора (1, 1, 1, 1, 0,25).
     const num = (v, dflt) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? dflt : Number(v));
     const d14 = num(opts.d14, 1);
     const d15 = num(opts.d15, 1);
@@ -848,7 +848,7 @@
     return { questionnaire: q, groups, totals };
   }
 
-  // Ячейка CSV опросного листа: разделитель — запятая (формат new_job.py --from-csv).
+  // Ячейка CSV опросного листа: разделитель — запятая.
   const csvCommaCell = (value) => {
     const text = String(value == null ? '' : value);
     return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;

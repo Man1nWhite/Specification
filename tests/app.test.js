@@ -1018,3 +1018,33 @@ test('сводка общего файла проекта показывает �
   assert.deepEqual(app.errors, []);
   app.w.close();
 });
+
+test('вкладка «Шкаф БУ» открывает файл раскладки и показывает чертёж', async () => {
+  const app = await openApp();
+  await app.click(app.button('Шкаф БУ'));
+  assert.ok(app.$('[data-testid="bu-tab"]'), 'вкладка открыта');
+  const input = app.$('[data-testid="bu-placement-file"]');
+  const text = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'bu-placement-example.json'), 'utf8');
+  const file = new app.w.File([text], 'placement.json', { type: 'application/json' });
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new app.w.Event('change', { bubbles: true }));
+  assert.ok(await waitFor(() => app.$('[data-testid="bu-placement-svg"] svg')), 'чертёж появился');
+  const svg = app.$('[data-testid="bu-placement-svg"] svg').textContent;
+  assert.ok(svg.includes('Пояснения'));
+  assert.equal(app.$('[data-testid="bu-placement-error"]'), null);
+  assert.deepEqual(app.errors, []);
+  app.w.close();
+});
+
+test('вкладка «Шкаф БУ» показывает ошибку для чужого файла', async () => {
+  const app = await openApp();
+  await app.click(app.button('Шкаф БУ'));
+  const input = app.$('[data-testid="bu-placement-file"]');
+  const file = new app.w.File(['{"format":"other"}'], 'other.json', { type: 'application/json' });
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new app.w.Event('change', { bubbles: true }));
+  assert.ok(await waitFor(() => app.$('[data-testid="bu-placement-error"]')), 'ошибка показана');
+  assert.ok(app.$('[data-testid="bu-placement-error"]').textContent.includes('bu-placement'));
+  assert.equal(app.$('[data-testid="bu-placement-svg"]'), null);
+  app.w.close();
+});

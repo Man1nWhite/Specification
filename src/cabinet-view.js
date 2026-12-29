@@ -242,10 +242,7 @@
           el(
             'linearGradient',
             { id: 'cab-shell-grad', x1: 0, y1: 0, x2: 0, y2: 1 },
-            [
-              el('stop', { offset: '0%', 'stop-color': '#f5f8fa' }),
-              el('stop', { offset: '100%', 'stop-color': '#e9eef2' }),
-            ].join(''),
+            [el('stop', { offset: '0%', 'stop-color': '#f5f8fa' }), el('stop', { offset: '100%', 'stop-color': '#e9eef2' })].join(''),
           ),
         ].join(''),
       ),
@@ -261,14 +258,9 @@
       o.subtitle ||
       `${rails.length} ${rails.length === 1 ? 'рейка' : rails.length < 5 ? 'рейки' : 'реек'} · ${railLen} мм · резерв ${reservePct}% · ${itemCount} модулей`;
     out.push(
-      txt(
-        { x: shellX + 2, y: 30, 'font-family': 'Arial, sans-serif', 'font-size': 18, 'font-weight': 'bold', fill: '#003466' },
-        title,
-      ),
+      txt({ x: shellX + 2, y: 30, 'font-family': 'Arial, sans-serif', 'font-size': 18, 'font-weight': 'bold', fill: '#003466' }, title),
     );
-    out.push(
-      txt({ x: shellX + 2, y: 50, 'font-family': 'Arial, sans-serif', 'font-size': 12, fill: '#526577' }, subtitle),
-    );
+    out.push(txt({ x: shellX + 2, y: 50, 'font-family': 'Arial, sans-serif', 'font-size': 12, fill: '#526577' }, subtitle));
 
     // Корпус шкафа
     out.push(
@@ -396,12 +388,25 @@
         );
 
         // Фон зоны рейки
-        out.push(el('rect', { x: rx + 4, y: bodyY, width: railColW - 8, height: bodyH, rx: 3, fill: '#f8fafc', stroke: '#d6e0e7', 'stroke-width': 0.8 }));
+        out.push(
+          el('rect', {
+            x: rx + 4,
+            y: bodyY,
+            width: railColW - 8,
+            height: bodyH,
+            rx: 3,
+            fill: '#f8fafc',
+            stroke: '#d6e0e7',
+            'stroke-width': 0.8,
+          }),
+        );
 
         // Вертикальный профиль DIN-рейки по центру
         const barW = 14;
         const barX = rx + (railColW - barW) / 2;
-        out.push(el('rect', { x: barX, y: bodyY + 2, width: barW, height: bodyH - 4, fill: '#c8d3dc', stroke: '#899ca7', 'stroke-width': 0.8 }));
+        out.push(
+          el('rect', { x: barX, y: bodyY + 2, width: barW, height: bodyH - 4, fill: '#c8d3dc', stroke: '#899ca7', 'stroke-width': 0.8 }),
+        );
         out.push(el('rect', { x: barX + 4, y: bodyY + 2, width: barW - 8, height: bodyH - 4, fill: '#e5ecf1' }));
 
         // Зона резерва (исключённая область ниже usableMm)
@@ -451,7 +456,10 @@
           const label = shortName(it.item || it.name);
           const tip = `${it.item || it.name} · ${wMm} мм · поз. ${pos} мм${it.channels ? ` · ${it.channels} кан.` : ''}`;
 
-          const inner = [el('title', {}, esc(tip)), el('rect', { x: modX, y: my, width: modW, height: mh, rx: 3, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 1 })];
+          const inner = [
+            el('title', {}, esc(tip)),
+            el('rect', { x: modX, y: my, width: modW, height: mh, rx: 3, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 1 }),
+          ];
           if (mh >= 13) {
             const lines = wrapLines(label, (modW - 8) / 5.4);
             const fontSize = mh >= 26 ? 9.5 : 8;
@@ -516,7 +524,9 @@
         const text = `${fam.label} (${cnt})`;
         const w = text.length * 6.4 + 26;
         if (lx + w > svgW - 12) break;
-        out.push(el('rect', { x: lx, y: legendY - 10, width: 12, height: 12, rx: 2, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 0.9 }));
+        out.push(
+          el('rect', { x: lx, y: legendY - 10, width: 12, height: 12, rx: 2, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 0.9 }),
+        );
         out.push(txt({ x: lx + 17, y: legendY, 'font-family': 'Arial, sans-serif', 'font-size': 10.5, fill: '#334155' }, text));
         lx += w;
       }
