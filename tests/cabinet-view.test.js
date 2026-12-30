@@ -93,7 +93,23 @@ describe('cabinet-view', () => {
     assert.ok(CV.renderCabinetSvg(null).startsWith('<svg '), 'null placement тоже безопасен');
     const narrow = CV.renderCabinetSvg({ items: [], used_cabinets: 1, rail_length_mm: 1800, free_fraction: 0.2 });
     const narrowText = narrow.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-    assert.ok(narrowText.includes('Пропорциональная схема размещения'));
-    assert.ok(narrowText.includes('Граница размещения: 1440 мм из 1800 мм.'), 'примечание не обрезается');
+    assert.ok(!narrowText.includes('Пропорциональная схема размещения'), 'служебное примечание убрано');
+    assert.ok(!narrowText.includes('Граница размещения'), 'подпись границы резерва убрана');
+    assert.ok(!narrowText.includes('Оборудование шкафа'), 'подпись верхней зоны убрана');
+    assert.ok(!narrowText.includes('Кабельный короб'), 'подпись кабельного короба убрана');
+    assert.ok(!narrowText.includes('резерв 20%'), 'сводная строка рейки убрана');
+    const labels = [...narrow.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' ');
+    assert.ok(!/\d+\s*\/\s*\d+\s*мм/.test(labels), 'счётчики заполнения рейки убраны');
+  });
+
+  it('keeps the reserve zone label while dropping the decorative labels', () => {
+    const kp1 = placementFixture.controller_pairs['KP-1'];
+    const svg = CV.renderCabinetSvg(kp1, { cabinet: 1 });
+    const labels = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
+    assert.ok(labels.includes('Резерв'), 'зона резерва остаётся подписанной');
+    assert.ok(labels.includes('DIN 1'), 'названия реек на месте');
+    assert.ok(!labels.includes('Оборудование шкафа'));
+    assert.ok(!labels.includes('Кабельный короб'));
+    assert.ok(!/\d+\s*\/\s*\d+\s*мм/.test(labels), 'счётчики заполнения рейки убраны');
   });
 });
