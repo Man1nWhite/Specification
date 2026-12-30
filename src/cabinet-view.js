@@ -71,6 +71,147 @@
       .trim();
   }
 
+  // Верхняя зона показывает оборудование, а не пустую надпись «шина / ПЦ».
+  // Позиции на DIN-рейках при этом не удаляются: верхняя зона — сводка
+  // контроллерного оборудования пары, а не вторая раскладка модулей.
+  const SERVICE_GROUPS = [
+    { kind: 'controller', label: 'Контроллеры', reference: 'P410 / A0.1 / A0.2', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
+    { kind: 'router', label: 'Роутеры', reference: 'ASW1 / ASW2', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
+    { kind: 'power', label: 'Блоки питания', reference: 'PS.4/24 / UG / MDR/DRDN', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
+  ];
+
+  function serviceKind(it) {
+    if (!it) return null;
+    const explicit = String(it.kind || it.type || '')
+      .trim()
+      .toLowerCase();
+    if (['controller', 'controllers', 'ctrl', 'пц', 'контроллер', 'контроллеры'].includes(explicit)) return 'controller';
+    if (['router', 'routers', 'switch', 'роутер', 'роутеры', 'коммутатор'].includes(explicit)) return 'router';
+    if (['power', 'supply', 'ps', 'блок питания', 'блоки питания'].includes(explicit)) return 'power';
+    const name = String(it.item || it.name || it.label || '').trim();
+    const row = Number(it.source_row) || 0;
+    if (row === 26 || /\bP410\b|^A0\.\d+/i.test(name) || /process(?:or)? module|контроллер/i.test(name)) return 'controller';
+    if (
+      [38, 39, 40].includes(row) ||
+      /\bASW\d*\b|\bMGate\b|\bG0313\b|\bYN-|\bNPORT\b|\bGM010\b|router|switch|коммутатор|роутер/i.test(name)
+    )
+      return 'router';
+    if ([45, 46].includes(row) || /\bPS\.4\/24\b|\bUG\d+\b|^(?:NDR|DRDN|MDR)-|power supply|блок питан/i.test(name)) return 'power';
+    return null;
+  }
+
+  function controllerCountForCabinet(placement, cabinetNum, opts) {
+    const source =
+      (opts && opts.controllerCabinets) || (placement && (placement.controller_cabinets || placement.controller_count_by_cabinet));
+    if (Array.isArray(source)) {
+      const entry = source.find((x) => x && Number(x.cabinet) === cabinetNum);
+      return entry ? Math.max(0, Number(entry.count ?? entry.quantity) || 0) : 0;
+    }
+    if (source && typeof source === 'object') return Math.max(0, Number(source[cabinetNum]) || 0);
+    // В старых файлах есть только общее controller_count. Без распределения
+    // по шкафам нельзя безопасно приписать контроллеры первому шкафу.
+    return 0;
+  }
+
+  function collectServiceItems(placement, cabinetNum, opts) {
+    const o = opts || {};
+    const grouped = new Map();
+    const explicit = Array.isArray(o.serviceItems)
+      ? o.serviceItems
+      : Array.isArray(placement && placement.service_items)
+        ? placement.service_items
+        : Array.isArray(placement && placement.equipment)
+          ? placement.equipment
+          : [];
+    const explicitKeys = new Set();
+    const explicitIds = new Set();
+    const add = (it, kind, quantity) => {
+      if (!kind) return;
+      const item = String((it && (it.item || it.name || it.label)) || '').trim();
+      if (!item) return;
+      const qty = quantity === undefined ? 1 : Math.floor(Number(quantity));
+      if (!Number.isFinite(qty) || qty <= 0) return;
+      const key = `${kind}\u0000${item}`;
+      if (!grouped.has(key)) grouped.set(key, { kind, item, quantity: 0, source_row: Number(it.source_row) || 0 });
+      grouped.get(key).quantity += qty;
+    };
+    for (const it of explicit) {
+      // Без cabinet устройство нельзя отнести к конкретному шкафу:
+      // лист «1» содержит общее количество, но не распределение по шкафам.
+      const rawCabinet = it && (it.cabinet ?? it.cabinet_no);
+      const cabinet = rawCabinet == null ? null : Number(rawCabinet);
+      if (cabinet !== cabinetNum) continue;
+      const kind = serviceKind(it);
+      add(it, kind, it.quantity ?? it.count ?? 1);
+      if (kind && it.idx !== undefined) explicitIds.add(Number(it.idx));
+      if (kind) explicitKeys.add(`${kind}\u0000${String(it.item || it.name || it.label || '').trim()}`);
+    }
+
+    const items = placement && Array.isArray(placement.items) ? placement.items : [];
+    for (const it of items) {
+      // items — DIN-позиции. Обычные PS.4/24 (строка 27) и модули не должны
+      // дублироваться в верхней зоне; только явные служебные строки допустимы.
+      if (![26, 38, 39, 40, 45, 46].includes(Number(it.source_row))) continue;
+      const kind = serviceKind(it);
+      if (!kind || Number(it.cabinet) !== cabinetNum) continue;
+      if (it.idx !== undefined && explicitIds.has(Number(it.idx))) continue;
+      const key = `${kind}\u0000${String(it.item || it.name || '').trim()}`;
+      if (explicitKeys.has(key)) continue;
+      add(it, kind, 1);
+    }
+
+    if (!Array.from(grouped.values()).some((it) => it.kind === 'controller')) {
+      const count = controllerCountForCabinet(placement, cabinetNum, o);
+      if (count > 0) add({ item: 'P410', source_row: 26 }, 'controller', count);
+    }
+    const order = new Map(SERVICE_GROUPS.map((g, i) => [g.kind, i]));
+    return Array.from(grouped.values()).sort((a, b) => (order.get(a.kind) || 0) - (order.get(b.kind) || 0) || a.item.localeCompare(b.item));
+  }
+
+  function clipText(text, maxChars) {
+    const value = String(text || '');
+    const limit = Math.max(4, Math.floor(maxChars));
+    return value.length <= limit ? value : value.slice(0, Math.max(1, limit - 1)) + '…';
+  }
+
+  function renderServiceZone(out, x, y, w, items) {
+    const groupW = w / SERVICE_GROUPS.length;
+    SERVICE_GROUPS.forEach((group, index) => {
+      const list = items.filter((it) => it.kind === group.kind);
+      const gx = x + index * groupW;
+      const fullLabel = list.length ? list.map((it) => `${it.item} ×${it.quantity}`).join(' · ') : 'не указано в раскладке';
+      const label = list.length ? list.map((it) => `${shortName(it.item)} ×${it.quantity}`).join(' · ') : group.reference;
+      const maxChars = Math.max(8, Math.floor((groupW - 10) / 5.2));
+      out.push(
+        el(
+          'g',
+          { 'data-service-kind': group.kind },
+          [
+            el('title', {}, esc(`${group.label} (${group.reference}): ${fullLabel}`)),
+            el('rect', {
+              x: gx + 1,
+              y,
+              width: Math.max(1, groupW - 2),
+              height: 34,
+              rx: 3,
+              fill: group.fill,
+              stroke: group.stroke,
+              'stroke-width': 0.8,
+            }),
+            txt(
+              { x: gx + 5, y: y + 11, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: group.ink },
+              group.label,
+            ),
+            txt(
+              { x: gx + 5, y: y + 25, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: list.length ? group.ink : '#64748b' },
+              clipText(label, maxChars),
+            ),
+          ].join(''),
+        ),
+      );
+    });
+  }
+
   function wrapLines(text, maxChars) {
     const limit = Math.max(4, Math.floor(maxChars));
     if (text.length <= limit) return [text];
@@ -198,14 +339,13 @@
     const padX = 28;
     const shellX = 20;
     const headerH = 82;
-    const topRailH = 38;
+    const topRailH = 58;
     const railHeaderH = 34;
     const bodyY = headerH + topRailH + railHeaderH + 14;
     const bodyH = 660;
     const footerBarH = 44;
     const legendRows = o.showLegend === false ? 0 : 1;
     const legendH = legendRows ? 48 : 0;
-    const footNoteH = 26;
 
     const frontRails = rails.filter((r) => r.side === 'F');
     const backRails = rails.filter((r) => r.side === 'B');
@@ -220,6 +360,9 @@
 
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
+    const footNote = `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`;
+    const footNoteLines = wrapLines(footNote, Math.max(32, Math.floor((svgW - shellX * 2 - 4) / 6)));
+    const footNoteH = Math.max(26, footNoteLines.length * 12 + 14);
     const shellY = headerH - 8;
     const shellH = topRailH + railHeaderH + 14 + bodyH + footerBarH + 18;
     const svgH = shellY + shellH + legendH + footNoteH + 12;
@@ -289,22 +432,24 @@
       }),
     );
 
-    // Верхняя служебная DIN-рейка
+    // Оборудование верхней зоны: контроллеры, роутеры и блоки питания.
+    // Подписи берутся из placement; reference из чертежей только помогает
+    // идентифицировать категорию и не задаёт количество устройств.
     const topRailY = shellY + 18;
-    out.push(renderDinRailProfile(shellX + padX, topRailY, innerW, 14));
     out.push(
       txt(
         {
-          x: shellX + shellW / 2,
+          x: shellX + 2,
           y: topRailY - 4,
-          'text-anchor': 'middle',
           'font-family': 'Arial, sans-serif',
           'font-size': 9.5,
           fill: '#64748b',
         },
-        'Служебная шина / ПЦ',
+        'Оборудование шкафа',
       ),
     );
+    renderServiceZone(out, shellX + padX, topRailY, innerW, collectServiceItems(placement, cabNum, o));
+    out.push(renderDinRailProfile(shellX + padX, topRailY + 38, innerW, 4));
 
     const familyCounts = new Map();
     let curX = shellX + padX;
@@ -533,13 +678,21 @@
       }
     }
 
-    // Примечание
-    out.push(
-      txt(
-        { x: shellX + 2, y: svgH - 10, 'font-family': 'Arial, sans-serif', 'font-size': 9.5, fill: '#64748b' },
-        `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`,
-      ),
-    );
+    // Примечание переносится, чтобы не обрезалось на узких схемах шкафов.
+    footNoteLines.forEach((line, index) => {
+      out.push(
+        txt(
+          {
+            x: shellX + 2,
+            y: svgH - 10 - (footNoteLines.length - 1 - index) * 12,
+            'font-family': 'Arial, sans-serif',
+            'font-size': 9.5,
+            fill: '#64748b',
+          },
+          line,
+        ),
+      );
+    });
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(title)}">${out.join('')}</svg>`;
   }

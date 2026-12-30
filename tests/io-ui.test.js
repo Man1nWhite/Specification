@@ -168,7 +168,7 @@ test('чертёж IO экранирует разметку в полях отч
   const payload = '<img src=x onerror="window.__ioXss=1">';
   // Движок возвращает числовые шкафы, но чертёж — публичный вывод: проверяем
   // и чужой/повреждённый отчёт, не полагаясь на текущие значения движка.
-  app.w.placement.placeControllerPair = () => ({
+  app.w.placement.placeControllerPairReport = () => ({
     used_cabinets: 1,
     rail_count: 1,
     total_items: 1,

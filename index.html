@@ -4374,7 +4374,103 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return false;
   }
 
-  function placeControllerPair(ioEntry, bomEntry, catalog) {
+  // Внутренний планировщик ещё использует отдельные пустые рейки-зазоры, чтобы
+  // сохранить совместимость с старым расчётом. В внешнем отчёте они
+  // компактизируются: CLU22-рейка остаётся между обычными рейками, а номера
+  // реек и side_index пересчитываются заново.
+  function orderClu22Side(rails) {
+    const clu = rails.filter((r) => r.clu);
+    if (!clu.length) return rails.slice();
+    const standard = rails.filter((r) => !r.clu);
+    if (standard.length < 2) return rails.slice();
+
+    if (standard.length >= clu.length + 1) {
+      // Базовая последовательность S, CLU, S, CLU, …, S даёт каждой
+      // CLU22-рейке обычную рейку слева и справа. Лишние обычные рейки
+      // делим поровну по краям группы, чтобы она оставалась по центру.
+      const extraCount = standard.length - clu.length - 1;
+      const leftCount = Math.ceil(extraCount / 2);
+      const left = standard.slice(0, leftCount);
+      const remaining = standard.slice(leftCount);
+      const base = [remaining[0]];
+      let at = 1;
+      for (const rail of clu) base.push(rail, remaining[at++]);
+      return [...left, ...base, ...remaining.slice(at)];
+    }
+
+    // Если обычных реек недостаточно для раздельной последовательности,
+    // сохраняем хотя бы одну обычную рейку с каждой стороны группы.
+    return [standard[0], ...clu, ...standard.slice(1)];
+  }
+
+  function compactClu22Layout(items, rails, freeFraction = 0) {
+    if (!rails.some((r) => r.clu)) return { items, rails };
+    const occupied = new Set(items.map((it) => Number(it.rail)));
+    const groups = new Map();
+    for (const rail of rails) {
+      const key = JSON.stringify([Number(rail.cabinet), String(rail.side || 'F')]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(rail);
+    }
+
+    // Не выкидываем последнюю обычную рейку: если после удаления зазора
+    // CLU22 не будет иметь двух обычных соседей, оставляем зазор как обычную
+    // пустую рейку. Так небольшие шкафы не получают физически невозможную
+    // последовательность «CLU22 у края».
+    const keepClearance = new Set();
+    for (const group of groups.values()) {
+      const cluCount = group.filter((r) => r.clu).length;
+      if (!cluCount) continue;
+      const regularCount = group.filter((r) => !r.clu && !r.clearance).length;
+      const needed = Math.max(0, cluCount + 1 - regularCount);
+      const candidates = group.filter((r) => r.clearance && !occupied.has(Number(r.rail)));
+      for (const rail of candidates.slice(0, needed)) keepClearance.add(Number(rail.rail));
+    }
+    // Не теряем позиции даже в повреждённом входном отчёте.
+    for (const rail of rails) if (rail.clearance && occupied.has(Number(rail.rail))) keepClearance.add(Number(rail.rail));
+
+    const kept = rails.filter((r) => !r.clearance || keepClearance.has(Number(r.rail)));
+    if (!kept.length) return { items, rails };
+
+    const cabinetIds = Array.from(new Set(kept.map((r) => Number(r.cabinet)))).sort((a, b) => a - b);
+    const ordered = [];
+    for (const cabinet of cabinetIds) {
+      const sides = Array.from(new Set(kept.filter((r) => Number(r.cabinet) === cabinet).map((r) => String(r.side || 'F')))).sort((a, b) =>
+        a === 'F' ? -1 : b === 'F' ? 1 : a === 'B' ? -1 : b === 'B' ? 1 : a.localeCompare(b),
+      );
+      for (const side of sides) {
+        const key = JSON.stringify([cabinet, side]);
+        ordered.push(...orderClu22Side(groups.get(key)?.filter((r) => keepClearance.has(Number(r.rail)) || !r.clearance) || []));
+      }
+    }
+
+    const reserve = Math.min(0.999999, Math.max(0, Number(freeFraction) || 0));
+    const railMap = new Map();
+    const sideCounters = new Map();
+    const outRails = ordered.map((rail, index) => {
+      const sideKey = JSON.stringify([Number(rail.cabinet), String(rail.side || 'F')]);
+      const sideIndex = (sideCounters.get(sideKey) || 0) + 1;
+      sideCounters.set(sideKey, sideIndex);
+      const wasClearance = rail.clearance === true;
+      const nominalCapacity = Math.max(0, (Number(rail.physical_mm) || 0) * (1 - reserve));
+      const out = {
+        ...rail,
+        rail: index + 1,
+        side_index: sideIndex,
+        clearance: false,
+        ...(wasClearance ? { capacity_mm: Math.max(nominalCapacity, Number(rail.used_mm) || 0) } : {}),
+      };
+      railMap.set(Number(rail.rail), out);
+      return out;
+    });
+    const outItems = items.map((it) => {
+      const rail = railMap.get(Number(it.rail));
+      return rail ? { ...it, rail: rail.rail, side: rail.side, side_index: rail.side_index } : it;
+    });
+    return { items: outItems, rails: outRails };
+  }
+
+  function placeControllerPairEngine(ioEntry, bomEntry, catalog) {
     if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
@@ -4624,8 +4720,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // ПроверитьКонфигурацию: полная проверка непротиворечивости (60-79).
     checkInvariants(eng);
 
-    // Сборка отчёта в формате ВыгрузитьРаскладку.
-    const itemsOut = mods.map((m) => ({
+    // Сборка сырого результата в формате ВыгрузитьРаскладку. Он используется
+    // scripts/place-project.js --check и должен оставаться item-by-item
+    // идентичным сохранённому выводу макроса, включая отдельные зазоры CLU22.
+    const rawItems = mods.map((m) => ({
       idx: m.idx,
       item: m.name,
       source_row: m.row,
@@ -4637,9 +4735,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       width_mm: m.len,
       channels: m.ch,
     }));
-    const railsOut = [];
+    const rawRails = [];
     for (let i = 1; i <= eng.railCount; i++) {
-      railsOut.push({
+      rawRails.push({
         rail: i,
         cabinet: eng.rCab[i],
         kind: eng.rKind[i],
@@ -4654,32 +4752,59 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     }
     const perCab = {};
     for (let c = 1; c <= eng.cabCount; c++) perCab[String(c)] = 0;
-    for (const it of itemsOut) perCab[String(it.cabinet)]++;
-    return {
+    for (const it of rawItems) perCab[String(it.cabinet)]++;
+    const controllerCabinets = eng.cabCtrl
+      .slice(1)
+      .map((count, index) => ({ cabinet: index + 1, count }))
+      .filter((entry) => entry.count > 0);
+    const result = {
       used_cabinets: eng.cabCount,
       cabinet_count: eng.cabCount,
       rail_count: eng.railCount,
       controller_count: eng.cabCtrl.slice(1).reduce((a, b) => a + b, 0),
-      total_items: itemsOut.length,
+      total_items: rawItems.length,
       items_per_cabinet: perCab,
       rail_length_mm: gRailLen,
       free_fraction: gFreeFrac,
       saved_D21: eng.cabCount,
       dialog: `Готово!\r\nШкафов задействовано: ${eng.cabCount}`,
-      items: itemsOut,
-      rails: railsOut,
+      items: rawItems,
+      rails: rawRails,
       warnings: eng.warnings,
+    };
+    return { result, controllerCabinets };
+  }
+
+  // Сырой планировщик сохраняет контракт сохранённого вывода макроса.
+  function placeControllerPair(ioEntry, bomEntry, catalog) {
+    return placeControllerPairEngine(ioEntry, bomEntry, catalog).result;
+  }
+
+  // Вкладке нужен компактный внешний список: монтажные зазоры CLU22 не
+  // показываются отдельными рейками, а контроллеры распределены по шкафам.
+  // Проектный конвейер продолжает вызывать placeControllerPair выше.
+  function placeControllerPairReport(ioEntry, bomEntry, catalog) {
+    const { result, controllerCabinets } = placeControllerPairEngine(ioEntry, bomEntry, catalog);
+    const { items, rails } = compactClu22Layout(result.items, result.rails, result.free_fraction);
+    return {
+      ...result,
+      rail_count: rails.length,
+      controller_cabinets: controllerCabinets,
+      items,
+      rails,
     };
   }
 
   const api = {
     placeControllerPair,
+    placeControllerPairReport,
     buildModules,
     catalogMap,
     ioError,
     checkInvariants,
     distributeAnalogChannels,
     placeClearanceChain,
+    compactClu22Layout,
     SERVICE_WIDTH,
     SERVICE_CHANNELS,
     DEF_ROWS,
@@ -4764,6 +4889,147 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       .replace(/^АРКС400\./i, '')
       .replace(/\.CLU\w*|\.CLD|\*/gi, '')
       .trim();
+  }
+
+  // Верхняя зона показывает оборудование, а не пустую надпись «шина / ПЦ».
+  // Позиции на DIN-рейках при этом не удаляются: верхняя зона — сводка
+  // контроллерного оборудования пары, а не вторая раскладка модулей.
+  const SERVICE_GROUPS = [
+    { kind: 'controller', label: 'Контроллеры', reference: 'P410 / A0.1 / A0.2', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
+    { kind: 'router', label: 'Роутеры', reference: 'ASW1 / ASW2', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
+    { kind: 'power', label: 'Блоки питания', reference: 'PS.4/24 / UG / MDR/DRDN', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
+  ];
+
+  function serviceKind(it) {
+    if (!it) return null;
+    const explicit = String(it.kind || it.type || '')
+      .trim()
+      .toLowerCase();
+    if (['controller', 'controllers', 'ctrl', 'пц', 'контроллер', 'контроллеры'].includes(explicit)) return 'controller';
+    if (['router', 'routers', 'switch', 'роутер', 'роутеры', 'коммутатор'].includes(explicit)) return 'router';
+    if (['power', 'supply', 'ps', 'блок питания', 'блоки питания'].includes(explicit)) return 'power';
+    const name = String(it.item || it.name || it.label || '').trim();
+    const row = Number(it.source_row) || 0;
+    if (row === 26 || /\bP410\b|^A0\.\d+/i.test(name) || /process(?:or)? module|контроллер/i.test(name)) return 'controller';
+    if (
+      [38, 39, 40].includes(row) ||
+      /\bASW\d*\b|\bMGate\b|\bG0313\b|\bYN-|\bNPORT\b|\bGM010\b|router|switch|коммутатор|роутер/i.test(name)
+    )
+      return 'router';
+    if ([45, 46].includes(row) || /\bPS\.4\/24\b|\bUG\d+\b|^(?:NDR|DRDN|MDR)-|power supply|блок питан/i.test(name)) return 'power';
+    return null;
+  }
+
+  function controllerCountForCabinet(placement, cabinetNum, opts) {
+    const source =
+      (opts && opts.controllerCabinets) || (placement && (placement.controller_cabinets || placement.controller_count_by_cabinet));
+    if (Array.isArray(source)) {
+      const entry = source.find((x) => x && Number(x.cabinet) === cabinetNum);
+      return entry ? Math.max(0, Number(entry.count ?? entry.quantity) || 0) : 0;
+    }
+    if (source && typeof source === 'object') return Math.max(0, Number(source[cabinetNum]) || 0);
+    // В старых файлах есть только общее controller_count. Без распределения
+    // по шкафам нельзя безопасно приписать контроллеры первому шкафу.
+    return 0;
+  }
+
+  function collectServiceItems(placement, cabinetNum, opts) {
+    const o = opts || {};
+    const grouped = new Map();
+    const explicit = Array.isArray(o.serviceItems)
+      ? o.serviceItems
+      : Array.isArray(placement && placement.service_items)
+        ? placement.service_items
+        : Array.isArray(placement && placement.equipment)
+          ? placement.equipment
+          : [];
+    const explicitKeys = new Set();
+    const explicitIds = new Set();
+    const add = (it, kind, quantity) => {
+      if (!kind) return;
+      const item = String((it && (it.item || it.name || it.label)) || '').trim();
+      if (!item) return;
+      const qty = quantity === undefined ? 1 : Math.floor(Number(quantity));
+      if (!Number.isFinite(qty) || qty <= 0) return;
+      const key = `${kind}\u0000${item}`;
+      if (!grouped.has(key)) grouped.set(key, { kind, item, quantity: 0, source_row: Number(it.source_row) || 0 });
+      grouped.get(key).quantity += qty;
+    };
+    for (const it of explicit) {
+      // Без cabinet устройство нельзя отнести к конкретному шкафу:
+      // лист «1» содержит общее количество, но не распределение по шкафам.
+      const rawCabinet = it && (it.cabinet ?? it.cabinet_no);
+      const cabinet = rawCabinet == null ? null : Number(rawCabinet);
+      if (cabinet !== cabinetNum) continue;
+      const kind = serviceKind(it);
+      add(it, kind, it.quantity ?? it.count ?? 1);
+      if (kind && it.idx !== undefined) explicitIds.add(Number(it.idx));
+      if (kind) explicitKeys.add(`${kind}\u0000${String(it.item || it.name || it.label || '').trim()}`);
+    }
+
+    const items = placement && Array.isArray(placement.items) ? placement.items : [];
+    for (const it of items) {
+      // items — DIN-позиции. Обычные PS.4/24 (строка 27) и модули не должны
+      // дублироваться в верхней зоне; только явные служебные строки допустимы.
+      if (![26, 38, 39, 40, 45, 46].includes(Number(it.source_row))) continue;
+      const kind = serviceKind(it);
+      if (!kind || Number(it.cabinet) !== cabinetNum) continue;
+      if (it.idx !== undefined && explicitIds.has(Number(it.idx))) continue;
+      const key = `${kind}\u0000${String(it.item || it.name || '').trim()}`;
+      if (explicitKeys.has(key)) continue;
+      add(it, kind, 1);
+    }
+
+    if (!Array.from(grouped.values()).some((it) => it.kind === 'controller')) {
+      const count = controllerCountForCabinet(placement, cabinetNum, o);
+      if (count > 0) add({ item: 'P410', source_row: 26 }, 'controller', count);
+    }
+    const order = new Map(SERVICE_GROUPS.map((g, i) => [g.kind, i]));
+    return Array.from(grouped.values()).sort((a, b) => (order.get(a.kind) || 0) - (order.get(b.kind) || 0) || a.item.localeCompare(b.item));
+  }
+
+  function clipText(text, maxChars) {
+    const value = String(text || '');
+    const limit = Math.max(4, Math.floor(maxChars));
+    return value.length <= limit ? value : value.slice(0, Math.max(1, limit - 1)) + '…';
+  }
+
+  function renderServiceZone(out, x, y, w, items) {
+    const groupW = w / SERVICE_GROUPS.length;
+    SERVICE_GROUPS.forEach((group, index) => {
+      const list = items.filter((it) => it.kind === group.kind);
+      const gx = x + index * groupW;
+      const fullLabel = list.length ? list.map((it) => `${it.item} ×${it.quantity}`).join(' · ') : 'не указано в раскладке';
+      const label = list.length ? list.map((it) => `${shortName(it.item)} ×${it.quantity}`).join(' · ') : group.reference;
+      const maxChars = Math.max(8, Math.floor((groupW - 10) / 5.2));
+      out.push(
+        el(
+          'g',
+          { 'data-service-kind': group.kind },
+          [
+            el('title', {}, esc(`${group.label} (${group.reference}): ${fullLabel}`)),
+            el('rect', {
+              x: gx + 1,
+              y,
+              width: Math.max(1, groupW - 2),
+              height: 34,
+              rx: 3,
+              fill: group.fill,
+              stroke: group.stroke,
+              'stroke-width': 0.8,
+            }),
+            txt(
+              { x: gx + 5, y: y + 11, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: group.ink },
+              group.label,
+            ),
+            txt(
+              { x: gx + 5, y: y + 25, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: list.length ? group.ink : '#64748b' },
+              clipText(label, maxChars),
+            ),
+          ].join(''),
+        ),
+      );
+    });
   }
 
   function wrapLines(text, maxChars) {
@@ -4893,14 +5159,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const padX = 28;
     const shellX = 20;
     const headerH = 82;
-    const topRailH = 38;
+    const topRailH = 58;
     const railHeaderH = 34;
     const bodyY = headerH + topRailH + railHeaderH + 14;
     const bodyH = 660;
     const footerBarH = 44;
     const legendRows = o.showLegend === false ? 0 : 1;
     const legendH = legendRows ? 48 : 0;
-    const footNoteH = 26;
 
     const frontRails = rails.filter((r) => r.side === 'F');
     const backRails = rails.filter((r) => r.side === 'B');
@@ -4915,6 +5180,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
+    const footNote = `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`;
+    const footNoteLines = wrapLines(footNote, Math.max(32, Math.floor((svgW - shellX * 2 - 4) / 6)));
+    const footNoteH = Math.max(26, footNoteLines.length * 12 + 14);
     const shellY = headerH - 8;
     const shellH = topRailH + railHeaderH + 14 + bodyH + footerBarH + 18;
     const svgH = shellY + shellH + legendH + footNoteH + 12;
@@ -4984,22 +5252,24 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }),
     );
 
-    // Верхняя служебная DIN-рейка
+    // Оборудование верхней зоны: контроллеры, роутеры и блоки питания.
+    // Подписи берутся из placement; reference из чертежей только помогает
+    // идентифицировать категорию и не задаёт количество устройств.
     const topRailY = shellY + 18;
-    out.push(renderDinRailProfile(shellX + padX, topRailY, innerW, 14));
     out.push(
       txt(
         {
-          x: shellX + shellW / 2,
+          x: shellX + 2,
           y: topRailY - 4,
-          'text-anchor': 'middle',
           'font-family': 'Arial, sans-serif',
           'font-size': 9.5,
           fill: '#64748b',
         },
-        'Служебная шина / ПЦ',
+        'Оборудование шкафа',
       ),
     );
+    renderServiceZone(out, shellX + padX, topRailY, innerW, collectServiceItems(placement, cabNum, o));
+    out.push(renderDinRailProfile(shellX + padX, topRailY + 38, innerW, 4));
 
     const familyCounts = new Map();
     let curX = shellX + padX;
@@ -5228,13 +5498,21 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }
     }
 
-    // Примечание
-    out.push(
-      txt(
-        { x: shellX + 2, y: svgH - 10, 'font-family': 'Arial, sans-serif', 'font-size': 9.5, fill: '#64748b' },
-        `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`,
-      ),
-    );
+    // Примечание переносится, чтобы не обрезалось на узких схемах шкафов.
+    footNoteLines.forEach((line, index) => {
+      out.push(
+        txt(
+          {
+            x: shellX + 2,
+            y: svgH - 10 - (footNoteLines.length - 1 - index) * 12,
+            'font-family': 'Arial, sans-serif',
+            'font-size': 9.5,
+            fill: '#64748b',
+          },
+          line,
+        ),
+      );
+    });
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(title)}">${out.join('')}</svg>`;
   }
@@ -6197,7 +6475,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
             bom[r.name] = (bom[r.name] || 0) + Number(r.qty);
           }
           const cat = P.catalogMap(state.sections && state.sections.catalog);
-          const out = P.placeControllerPair({ params }, bom, cat);
+          const out = P.placeControllerPairReport({ params }, bom, cat);
           setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(targetIo) });
         } catch (e) {
           fail(typeof e.code === 'number' ? e.code : null, e.message);
@@ -6492,7 +6770,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
             params['C' + c.row] = c.article;
           });
           try {
-            const out = P.placeControllerPair({ params }, bom, cat);
+            const out = P.placeControllerPairReport({ params }, bom, cat);
             cabinets += out.used_cabinets;
             rails += out.rail_count;
             items += out.total_items;

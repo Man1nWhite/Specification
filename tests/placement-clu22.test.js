@@ -16,24 +16,70 @@ const cluCat = {
   'KDI.8AC220': { width: 120, channels: 8 },
 };
 
+function assertCompactClu22Layout(result) {
+  assert.ok(
+    result.rails.some((rail) => rail.clu),
+    'CLU22-рейка сохранена',
+  );
+  assert.equal(
+    result.rails.some((rail) => rail.clearance),
+    false,
+    'отдельные рейки-зазоры не выводятся',
+  );
+  assert.equal(result.rail_count, result.rails.length);
+  const groups = new Map();
+  for (const rail of result.rails) {
+    const key = `${rail.cabinet}/${rail.side}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rail);
+  }
+  for (const rails of groups.values()) {
+    const cluIndexes = rails.flatMap((rail, index) => (rail.clu ? [index] : []));
+    const standardCount = rails.length - cluIndexes.length;
+    if (standardCount < cluIndexes.length + 1) continue;
+    for (const index of cluIndexes) {
+      assert.ok(index > 0 && index < rails.length - 1, 'CLU22 не на краю стороны');
+      assert.equal(rails[index - 1].clu, false, 'слева обычная рейка');
+      assert.equal(rails[index + 1].clu, false, 'справа обычная рейка');
+    }
+  }
+}
+
+test('компактизация оставляет необходимый зазор в небольшом шкафу и не теряет позиции', () => {
+  const rails = [
+    { rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1000, capacity_mm: 1000, used_mm: 0, clearance: false, clu: false },
+    { rail: 2, cabinet: 1, side: 'F', side_index: 2, physical_mm: 1000, capacity_mm: 0, used_mm: 0, clearance: false, clu: true },
+    { rail: 3, cabinet: 1, side: 'F', side_index: 3, physical_mm: 1000, capacity_mm: 0, used_mm: 0, clearance: true, clu: false },
+  ];
+  const items = [{ idx: 1, item: 'AIO.2.32/2.CLU22', cabinet: 1, rail: 2, side: 'F', side_index: 2, position_mm: 20, width_mm: 170 }];
+  const result = placement.compactClu22Layout(items, rails, 0.1);
+  assert.equal(result.rails.length, 3, 'последний зазор не удалён при нехватке обычных реек');
+  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.items[0], items[0]);
+  assert.equal(result.rails[2].clearance, false, 'флаг отдельной зазорной рейки убран');
+  assert.equal(result.rails[2].capacity_mm, 900, 'сохранённая рейка получает фактическую ёмкость');
+});
+
 test('requiresClearance: только имя с CLU22 (без учёта регистра)', () => {
   // ТребуетЗазора = имя содержит «CLU22» (vbTextCompare). CLU2 — не CLU22.
   assert.equal(placement.CLEARANCE_TAG, 'CLU22');
   // Прямой вызов через placeControllerPair: CLU22-модуль idx=1.
   const r = placement.placeControllerPair({ params: { C29: 'AIO.2.32/2.CLU22' } }, { 'AIO.2.32/2.CLU22': 1 }, cluCat);
   assert.equal(r.total_items, 1);
-  // CLU22-рейка (rClu) и рейка-зазор (rClear) с rCap = 0 должны появиться.
+  // Сырой макро-контракт сохраняет отдельную рейку-зазор.
   const cluRail = r.rails.find((x) => x.clu);
   const clearRail = r.rails.find((x) => x.clearance);
   assert.ok(cluRail, 'CLU22-рейка помечена clu');
   assert.ok(clearRail, 'рейка-зазор помечена clearance');
   assert.notEqual(cluRail.rail, clearRail.rail, 'зазор — отдельная рейка');
   assert.equal(clearRail.capacity_mm, 0, 'рейка-зазор имеет ёмкость 0');
-  // CLU22-рейка — обычная рейка, где стоит модуль (ёмкость не обнулена);
-  // слот «занял» зазор — отдельная рейка с rCap = 0.
-  // В each шкафу число CLU22-рейк = числу рейк-зазоров (инвариант 79).
   const cab1 = r.rails.filter((x) => x.cabinet === 1);
   assert.equal(cab1.filter((x) => x.clu).length, cab1.filter((x) => x.clearance).length);
+  const report = placement.placeControllerPairReport({ params: { C29: 'AIO.2.32/2.CLU22' } }, { 'AIO.2.32/2.CLU22': 1 }, cluCat);
+  assertCompactClu22Layout(report);
+  const withClu = placement.placeControllerPairReport({ params: { D18: 4, C29: 'AIO.2.32/2.CLU22' } }, { 'AIO.2.32/2.CLU22': 1 }, cluCat);
+  const withoutClu = placement.placeControllerPairReport({ params: { D18: 4, C31: 'AIO.1.16/2.CLU2' } }, { 'AIO.1.16/2.CLU2': 1 }, cluCat);
+  assert.equal(withClu.rail_count, withoutClu.rail_count - 1, 'лишняя рейка-зазор уменьшена');
 });
 
 test('buildModules: capAI/capAO/anDir/barType/ch для аналоговых и DIO-барьеров', () => {
@@ -119,7 +165,6 @@ test('цепочка CLU22 (2.2а): CLU22 + мультиплексор разм�
     r.rails.some((x) => x.clearance),
     'рейка-зазор создана',
   );
-  // Инвариант 79: CLU22-рейк = рейк-зазор в каждом шкафу.
   for (let c = 1; c <= r.used_cabinets; c++) {
     const rails = r.rails.filter((x) => x.cabinet === c);
     assert.equal(rails.filter((x) => x.clu).length, rails.filter((x) => x.clearance).length);
