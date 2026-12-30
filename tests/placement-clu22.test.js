@@ -22,18 +22,30 @@ test('requiresClearance: только имя с CLU22 (без учёта рег�
   // Прямой вызов через placeControllerPair: CLU22-модуль idx=1.
   const r = placement.placeControllerPair({ params: { C29: 'AIO.2.32/2.CLU22' } }, { 'AIO.2.32/2.CLU22': 1 }, cluCat);
   assert.equal(r.total_items, 1);
-  // CLU22-рейка (rClu) и рейка-зазор (rClear) с rCap = 0 должны появиться.
+  // CLU22-рейка помечена `clu`; зазор — это слот-проставка, а не рейка:
+  // в выводе его нет ни как пустой рейки, ни в счёте реек.
   const cluRail = r.rails.find((x) => x.clu);
-  const clearRail = r.rails.find((x) => x.clearance);
   assert.ok(cluRail, 'CLU22-рейка помечена clu');
-  assert.ok(clearRail, 'рейка-зазор помечена clearance');
-  assert.notEqual(cluRail.rail, clearRail.rail, 'зазор — отдельная рейка');
-  assert.equal(clearRail.capacity_mm, 0, 'рейка-зазор имеет ёмкость 0');
-  // CLU22-рейка — обычная рейка, где стоит модуль (ёмкость не обнулена);
-  // слот «занял» зазор — отдельная рейка с rCap = 0.
-  // В each шкафу число CLU22-рейк = числу рейк-зазоров (инвариант 79).
-  const cab1 = r.rails.filter((x) => x.cabinet === 1);
-  assert.equal(cab1.filter((x) => x.clu).length, cab1.filter((x) => x.clearance).length);
+  assert.equal(cluRail.capacity_mm > 0, true, 'на CLU22-рейке стоит модуль, ёмкость не обнулена');
+  assert.equal(
+    r.rails.some((x) => x.clearance === true || x.capacity_mm === 0),
+    false,
+    'рейки-зазора в выводе нет',
+  );
+  assert.equal(r.rail_count, r.rails.length, 'счётчик реек считает только установленные рейки');
+  // D18 = 8 слотов по умолчанию; один слот занят проставкой CLU22 → 7 реек.
+  assert.equal(r.rail_count, 7, 'проставка уменьшает число реек шкафа');
+  // Пропуск в нумерации слотов стороны — это и есть проставка: cabinet-view
+  // рисует по нему зазор, а CLU22-рейку ставит посередине между соседями.
+  const slots = r.rails
+    .filter((x) => x.cabinet === 1 && x.side === cluRail.side)
+    .map((x) => x.side_index)
+    .sort((a, b) => a - b);
+  assert.equal(
+    slots.some((slot, i) => slot !== i + 1),
+    true,
+    'в нумерации слотов стороны есть пропуск (проставка)',
+  );
 });
 
 test('buildModules: capAI/capAO/anDir/barType/ch для аналоговых и DIO-барьеров', () => {
@@ -115,14 +127,20 @@ test('цепочка CLU22 (2.2а): CLU22 + мультиплексор разм�
     r.rails.some((x) => x.clu),
     'CLU22-рейка создана',
   );
-  assert.ok(
-    r.rails.some((x) => x.clearance),
-    'рейка-зазор создана',
+  // Проставка CLU22 — не рейка: в выводе остаются только установленные рейки.
+  assert.equal(
+    r.rails.some((x) => x.clearance === true || x.capacity_mm === 0),
+    false,
+    'рейки-зазора в выводе нет',
   );
-  // Инвариант 79: CLU22-рейк = рейк-зазор в каждом шкафу.
+  // На каждый шкаф с CLU22-рейкой — на один слот меньше реек, чем в D18.
   for (let c = 1; c <= r.used_cabinets; c++) {
     const rails = r.rails.filter((x) => x.cabinet === c);
-    assert.equal(rails.filter((x) => x.clu).length, rails.filter((x) => x.clearance).length);
+    const cluCount = rails.filter((x) => x.clu).length;
+    assert.ok(cluCount >= 1, `в шкафу ${c} есть CLU22-рейка`);
+    const front = rails.filter((x) => x.side === 'F').length;
+    const back = rails.filter((x) => x.side === 'B').length;
+    assert.equal(front + back + cluCount, 8, `в шкафу ${c} 8 слотов: рейки + проставки`);
   }
 });
 
@@ -473,9 +491,10 @@ test('placeClearanceChain: цепочка CLU22 размещается в сущ
     r.rails.some((x) => x.clu),
     'CLU22-рейка создана',
   );
-  assert.ok(
-    r.rails.some((x) => x.clearance),
-    'рейка-зазор создана',
+  assert.equal(
+    r.rails.some((x) => x.clearance === true || x.capacity_mm === 0),
+    false,
+    'рейки-зазора в выводе нет',
   );
 });
 
@@ -609,12 +628,13 @@ test('placeClearanceChain: приоритет 1 — цепочка целико�
   const clu = r.items.find((x) => x.source_row === 29);
   assert.equal(clu.cabinet, 1);
   const cluRails = r.rails.filter((x) => x.clu);
-  const clearRails = r.rails.filter((x) => x.clearance);
   assert.equal(cluRails.length, 1, 'одна CLU22-рейка');
-  assert.equal(clearRails.length, 1, 'одна рейка-зазор');
   assert.equal(cluRails[0].cabinet, 1);
-  assert.equal(clearRails[0].cabinet, 1, 'зазор в том же шкафу');
-  assert.equal(clearRails[0].capacity_mm, 0, 'рейка-зазор имеет ёмкость 0');
+  assert.equal(r.rails.filter((x) => x.clearance === true || x.capacity_mm === 0).length, 0, 'рейки-зазора нет');
+  // Шкаф P410: D18 = 8 слотов, из них один — проставка CLU22.
+  const cab1Rails = r.rails.filter((x) => x.cabinet === 1);
+  assert.equal(cab1Rails.length, 7, 'рейк в шкафу на одну меньше');
+  assert.equal(r.rail_count, 7, 'итог реек учитывает проставку');
 });
 
 // --- Покрытие оставшихся путей планировщика и пределов шкафов. ---

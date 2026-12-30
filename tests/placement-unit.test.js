@@ -45,6 +45,29 @@ test('один PS-модуль размещается на первом шкаф
   assert.equal(r.items[1].position_mm, 45);
 });
 
+test('служебные зоны реек: контроллеры и маршрутизаторы помечены в выводе', () => {
+  // D12 = Yes → 2 контроллера P410 в шкафу; D18 = 4 — четыре рейки на одной
+  // стороне: две зоны контроллера, остальные — зона маршрутизатора.
+  const r = placement.placeControllerPair({ params: { D12: 'Yes', D18: 4 } }, { 'АРКС400.P410': 2 });
+  assert.equal(r.used_cabinets, 1);
+  assert.equal(r.rails.filter((x) => x.ctrl_zone).length, 2, 'две зоны контроллеров');
+  assert.equal(r.rails.filter((x) => x.switch_zone).length, 2, 'остальные рейки — зона маршрутизатора');
+  // Двусторонний шкаф (D18 = 8): один контроллер — одна зона, задняя сторона
+  // без служебных зон (SWITCH_RESERVE_BACK_RAILS = false).
+  const two = placement.placeControllerPair({ params: { D12: 'No', D18: 8 } }, { 'АРКС400.P410': 1 });
+  const front = two.rails.filter((x) => x.side === 'F');
+  const back = two.rails.filter((x) => x.side === 'B');
+  assert.equal(front.filter((x) => x.ctrl_zone).length, 1, 'один контроллер — одна зона');
+  assert.equal(front.filter((x) => x.switch_zone).length, 3, 'остальные передние рейки — коммутатор');
+  assert.equal(
+    back.some((x) => x.ctrl_zone || x.switch_zone),
+    false,
+    'задняя сторона без служебных зон',
+  );
+  // Зона вычтена из ёмкости: рейка со служебной зоной вмещает меньше.
+  assert.ok(front[0].capacity_mm < back[0].capacity_mm, 'зона занимает место на рейке');
+});
+
 test('реле без шкафов P410 не дают cabinet: undefined — ошибка', () => {
   assert.throws(
     () => placement.placeControllerPair({ params: { C34: 'АРКС400.KDI.8DC24' } }, { 'АРКС400.KDI.8DC24': 3 }),

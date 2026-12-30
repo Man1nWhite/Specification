@@ -70,15 +70,21 @@ test('встроенные ширины и каналы не расходятс�
   assert.ok(checked >= 40, `сверено артикулов: ${checked}`);
 });
 
-test('демо-пример: 3 шкафа / 12 реек / 205 позиций — как сохранённый D21', () => {
+test('демо-пример: 3 шкафа / 11 реек + проставка CLU22 / 205 позиций (D21 = 3)', () => {
+  // Книга-пример считает рейку-зазор CLU22 отдельной рейкой (12 реек). Движок
+  // больше не выводит проставку как рейку: слот остаётся на монтажной панели,
+  // а реек в шкафу на одну меньше — поэтому здесь 11 = 12 − 1 (одна CLU22-рейка).
   for (const [label, catalog] of [
     ['встроенные ширины', new Map()],
     ['каталог книги', placement.catalogMap(exampleCatalog)],
   ]) {
     const got = scenario(catalog);
+    const cluRails = got.rails.filter((r) => r.clu).length;
     assert.equal(got.used_cabinets, example.saved_D21, `${label}: D21`);
     assert.equal(got.saved_D21, example.expect.used_cabinets, `${label}: saved_D21`);
-    assert.equal(got.rail_count, example.expect.rail_count, `${label}: реек`);
+    assert.equal(cluRails, 1, `${label}: одна CLU22-рейка`);
+    assert.equal(got.rail_count, example.expect.rail_count - cluRails, `${label}: реек без проставки`);
+    assert.equal(got.rails.length, got.rail_count, `${label}: в списке ровно столько реек, сколько в итоге`);
     assert.equal(got.total_items, example.expect.total_items, `${label}: позиций`);
     assert.deepEqual(got.items_per_cabinet, example.expect.items_per_cabinet, `${label}: по шкафам`);
   }

@@ -303,6 +303,9 @@ test('main: --check --io с отсутствующим файлом — SKIP, ex
   assert.match(out, /SKIP place-project --check/, 'SKIP при отсутствующем файле матрицы');
 });
 
+// Рейки сохранённого вывода макроса: capacity_mm = 0 — слот-проставка CLU22.
+const railsOf = (n, cap = 1800) => Array.from({ length: n }, (_, i) => ({ rail: i + 1, capacity_mm: cap }));
+
 test('comparePlacement: ошибка при неверном счёте', () => {
   const section = { controller_pairs: {}, total_items: 100 };
   const expected = { controller_pairs: {}, total_items: 100 };
@@ -314,8 +317,8 @@ test('comparePlacement: ошибка при неверном счёте', () => 
 });
 
 test('comparePlacement: раскладка разошлась с сохранённой', () => {
-  const section = { controller_pairs: { 'KP-1': { total_items: 5, saved_D21: 1 } }, total_items: 100 };
-  const expected = { controller_pairs: { 'KP-1': { total_items: 7, saved_D21: 2 } }, total_items: 100 };
+  const section = { controller_pairs: { 'KP-1': { total_items: 5, saved_D21: 1, rails: railsOf(200) } }, total_items: 100 };
+  const expected = { controller_pairs: { 'KP-1': { total_items: 7, saved_D21: 2, rails: railsOf(200) } }, total_items: 100 };
   assert.throws(
     () => comparePlacement(section, expected, 1539, 200, 25, '[]', '[]'),
     /разошлась/,
@@ -327,7 +330,7 @@ test('comparePlacement: несовпадение total_items', () => {
   const section = { controller_pairs: {}, total_items: 999 };
   const expected = { controller_pairs: {}, total_items: 1000 };
   assert.throws(
-    () => comparePlacement(section, expected, 1539, 200, 25, '[]', '[]'),
+    () => comparePlacement(section, expected, 1539, 0, 25, '[]', '[]'),
     /позиций 999 != 1000/,
     'несовпадение total_items → ошибка',
   );
@@ -337,7 +340,7 @@ test('comparePlacement: шкафы изменились при повторно�
   const section = { controller_pairs: {}, total_items: 100 };
   const expected = { controller_pairs: {}, total_items: 100 };
   assert.throws(
-    () => comparePlacement(section, expected, 1539, 200, 25, '[1]', '[2]'),
+    () => comparePlacement(section, expected, 1539, 0, 25, '[1]', '[2]'),
     /шкафы finished job изменились/,
     'изменение шкафов → ошибка',
   );
@@ -352,7 +355,26 @@ test('comparePlacement: совпадающая раскладка не пада�
     controller_pairs: { 'KP-1': { total_items: 5, saved_D21: 1 } },
     total_items: 100,
   };
-  assert.doesNotThrow(() => comparePlacement(section, expected, 1539, 200, 25, '[]', '[]'));
+  assert.doesNotThrow(() => comparePlacement(section, expected, 1539, 0, 25, '[]', '[]'));
+});
+
+test('comparePlacement: проставка CLU22 не считается рейкой, служебные признаки не мешают сверке', () => {
+  // Макрос выводил слот-проставку рейкой с capacity_mm = 0; движок её не
+  // выводит и добавляет признаки clu / ctrl_zone / switch_zone.
+  const savedRails = [
+    { rail: 1, cabinet: 1, kind: 'M', side: 'F', side_index: 1, used_mm: 900, capacity_mm: 1216, physical_mm: 1800 },
+    { rail: 2, cabinet: 1, kind: 'M', side: 'F', side_index: 2, used_mm: 0, capacity_mm: 0, physical_mm: 1800 },
+    { rail: 3, cabinet: 1, kind: 'M', side: 'F', side_index: 3, used_mm: 700, capacity_mm: 1440, physical_mm: 1800 },
+  ];
+  const engineRails = [
+    { ...savedRails[0], clu: false, ctrl_zone: true, switch_zone: false },
+    { ...savedRails[2], clu: true, ctrl_zone: false, switch_zone: true },
+  ];
+  const section = { controller_pairs: { 'KP-1': { total_items: 5, saved_D21: 1, rails: engineRails } }, total_items: 100 };
+  const expected = { controller_pairs: { 'KP-1': { total_items: 5, saved_D21: 1, rails: savedRails } }, total_items: 100 };
+  assert.doesNotThrow(() => comparePlacement(section, expected, 1539, 2, 25, '[]', '[]'));
+  // Счёт реек сверяется с сохранённым выводом без проставки: 2, а не 3.
+  assert.throws(() => comparePlacement(section, expected, 1539, 3, 25, '[]', '[]'), /в сохранённой 2 реек/);
 });
 
 test('buildPlacement: ошибка движка обрамляется с кодом и КП', () => {

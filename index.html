@@ -3276,9 +3276,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
-  // Зазор CLU22 (КОР400.AIO.2.32/*.CLU22): первый рейка, на которой стоит
-  // такой модуль,occupies один rail-slot как пустая рейка-зазор (rCap = 0).
-  // Следовательно, 1 CLU22-рейка → 3 рабочие из 4, 2 → 2 из 4.
+  // Зазор CLU22 (АРКС400.AIO.2.32/*.CLU22): модуль шире посадочного места, на
+  // сборочных чертежах ШК МИРТС его рейка стоит на монтажных проставках, а
+  // соседний слот занят проставкой 25x60/80x100 — DIN-рейка там не ставится.
+  // Поэтому зазор больше не «пустая рейка» в результате: в шкафу просто на
+  // одну рейку меньше (1 CLU22-рейка → 3 рабочие из 4, 2 → 2 из 4), а сама
+  // CLU22-рейка рисуется посередине между двумя обычными (см. cabinet-view).
+  // Внутри движка слот ещё размечен (rClear, rCap = 0), чтобы планировщик не
+  // ставил туда модули; в вывод rails/rail_count он не попадает.
   const CLEARANCE_TAG = 'CLU22';
   const SWITCH_RESERVE_ALL_RAILS = true;
   const SWITCH_RESERVE_BACK_RAILS = false;
@@ -4637,8 +4642,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       width_mm: m.len,
       channels: m.ch,
     }));
+    // В вывод попадают только установленные рейки: слот-проставка CLU22
+    // (rClear) — это место на монтажной панели, а не DIN-рейка. Нумерация
+    // `rail`/`side_index` остаётся по монтажным слотам, поэтому пропуск номера
+    // в списке означает проставку (по нему cabinet-view рисует зазор).
     const railsOut = [];
     for (let i = 1; i <= eng.railCount; i++) {
+      if (eng.rClear[i] === true) continue;
       railsOut.push({
         rail: i,
         cabinet: eng.rCab[i],
@@ -4648,8 +4658,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         used_mm: eng.rUsed[i],
         capacity_mm: eng.rCap[i],
         physical_mm: eng.rPhys[i],
-        clearance: eng.rClear[i] === true,
         clu: eng.rClu[i] === true,
+        ctrl_zone: eng.rCtrl[i] === true,
+        switch_zone: eng.rSwitch[i] === true,
       });
     }
     const perCab = {};
@@ -4658,7 +4669,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return {
       used_cabinets: eng.cabCount,
       cabinet_count: eng.cabCount,
-      rail_count: eng.railCount,
+      rail_count: railsOut.length,
       controller_count: eng.cabCtrl.slice(1).reduce((a, b) => a + b, 0),
       total_items: itemsOut.length,
       items_per_cabinet: perCab,
@@ -4693,8 +4704,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 })(typeof globalThis !== 'undefined' ? globalThis : this);
   </script>
   <script>
-// Рендер внутреннего вида шкафа (DIN-рейки, кабельные короба, модули, зона резерва)
-// в самодостаточный SVG. Без foreignObject и внешних ресурсов — работает и в DOM,
+// Рендер внутреннего вида шкафа (DIN-рейки, кабельные короба, модули, зона резерва,
+// служебная полоса с контроллерами, маршрутизаторами и блоками питания) в
+// самодостаточный SVG. Без foreignObject и внешних ресурсов — работает и в DOM,
 // и как <img src="data:image/svg+xml;...">, и при печати/сохранении в файл.
 (function (root, factory) {
   'use strict';
@@ -4716,6 +4728,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     bar: { label: 'Барьер', fill: '#fad7b8', stroke: '#ce955e', ink: '#422308' },
     mux: { label: 'MUX', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
     other: { label: 'Прочее', fill: '#dde4e9', stroke: '#8ea0ad', ink: '#1e2f3d' },
+  };
+
+  // Служебная полоса: контроллеры, маршрутизаторы (коммутаторы) и блоки
+  // питания. Цвета взяты у семейств, чтобы полоса читалась вместе с рейками.
+  const SERVICE_STYLE = {
+    ctrl: { label: 'Контроллер P410', fill: '#a8c8eb', stroke: '#6895c4', ink: '#0e2a47' },
+    router: { label: 'Маршрутизатор', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
+    psu: { label: 'PS.4/24', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
   };
 
   function esc(s) {
@@ -4784,6 +4804,20 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return lines.slice(0, 3);
   }
 
+  // Русская форма числительного: plural(3, ['рейка', 'рейки', 'реек']) → 'рейки'.
+  function plural(n, forms) {
+    const abs = Math.abs(Number(n) || 0) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return forms[2];
+    if (last > 1 && last < 5) return forms[1];
+    if (last === 1) return forms[0];
+    return forms[2];
+  }
+
+  // Рейки шкафа для отрисовки. Слот-проставка CLU22 — не рейка: старые
+  // сохранённые раскладки макроса несут её как `clearance` с ёмкостью 0, новые
+  // движок в вывод не включает вовсе. В обоих случаях она пропускается, а
+  // CLU22-рейка получает признак `clu` (флаг движка либо модуль в позициях).
   function buildRailsForCabinet(placement, cabinetNum, sideFilter) {
     const items = (placement && Array.isArray(placement.items) ? placement.items : []).filter(
       (it) => Number(it.cabinet) === cabinetNum && (!sideFilter || sideFilter === 'both' || it.side === sideFilter),
@@ -4797,6 +4831,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       for (const r of placement.rails) {
         if (Number(r.cabinet) !== cabinetNum) continue;
         if (sideFilter && sideFilter !== 'both' && r.side !== sideFilter) continue;
+        if (r.clearance === true) continue;
         map.set(Number(r.rail), {
           rail: Number(r.rail),
           side: r.side || 'F',
@@ -4804,6 +4839,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           physical_mm: Number(r.physical_mm) || railLenDefault,
           capacity_mm: Number(r.capacity_mm) || usableDefault,
           used_mm: Number(r.used_mm) || 0,
+          clu: r.clu === true,
+          ctrl_zone: r.ctrl_zone === true,
+          switch_zone: r.switch_zone === true,
           items: [],
         });
       }
@@ -4818,11 +4856,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           physical_mm: railLenDefault,
           capacity_mm: usableDefault,
           used_mm: 0,
+          clu: false,
+          ctrl_zone: false,
+          switch_zone: false,
           items: [],
         });
       }
       const entry = map.get(rIdx);
       entry.items.push(it);
+      if (/CLU22/i.test(String(it.item || it.name || ''))) entry.clu = true;
       const end = (Number(it.position_mm) || 0) + (Number(it.width_mm) || 0);
       if (end > entry.used_mm) entry.used_mm = end;
     }
@@ -4860,6 +4902,34 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }));
   }
 
+  // Состав служебной полосы шкафа: контроллеры и маршрутизаторы движок помечает
+  // зонами на рейках (ctrl_zone/switch_zone), блоки питания PS.4/24 — позициями.
+  function serviceComposition(rails) {
+    let controllers = 0;
+    let routers = 0;
+    let powerSupplies = 0;
+    for (const r of rails) {
+      if (r.ctrl_zone) controllers++;
+      if (r.switch_zone) routers++;
+      for (const it of r.items) if (classifyItem(it) === 'ps') powerSupplies++;
+    }
+    return { controllers, routers, powerSupplies };
+  }
+
+  function serviceBlocks(service) {
+    const blocks = [];
+    if (service.controllers > 0) {
+      blocks.push({ key: 'ctrl', text: `${SERVICE_STYLE.ctrl.label} ×${service.controllers}` });
+    }
+    if (service.routers > 0) {
+      blocks.push({ key: 'router', text: `${SERVICE_STYLE.router.label} ×${service.routers}` });
+    }
+    if (service.powerSupplies > 0) {
+      blocks.push({ key: 'psu', text: `${SERVICE_STYLE.psu.label} ×${service.powerSupplies}` });
+    }
+    return blocks;
+  }
+
   function renderDinRailProfile(x, y, w, h) {
     // 4-слойный металлический профиль DIN-рейки (из визуальной концепции конфигуратора)
     const parts = [];
@@ -4870,48 +4940,127 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return parts.join('');
   }
 
+  // Раскладка реек одной стороны: слоты идут по порядку side_index, пропущенный
+  // номер — монтажная проставка вместо рейки. CLU22-рейка встаёт посередине
+  // между соседними рейками (на чертеже ШК МИРТС она на проставках, шаг
+  // удвоенный), поэтому её колонка сдвигается на половину освободившегося слота.
+  function layoutSideRails(rails, geom) {
+    const railColW = geom.railColW;
+    const ductW = geom.ductW;
+    const slotW = railColW + ductW;
+    const bySlot = new Map();
+    for (const r of rails) {
+      // Две рейки с одинаковым side_index (повреждённые данные) не должны
+      // перекрываться: вторая уходит в следующий свободный слот.
+      let slot = r.side_index || 1;
+      while (bySlot.has(slot)) slot++;
+      bySlot.set(slot, r);
+    }
+    const maxSlot = Math.max(1, ...bySlot.keys());
+    const cells = [];
+    let x = 0;
+    for (let slot = 1; slot <= maxSlot; slot++) {
+      const rail = bySlot.get(slot) || null;
+      cells.push({ slot, rail, x });
+      x += slotW;
+    }
+    // Центрирование CLU22-рейки по уже размещённым рейкам слева и по сетке справа.
+    let prevCenter = null;
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      if (!cell.rail) continue;
+      const center = cell.x + railColW / 2;
+      cell.center = center;
+      if (cell.rail.clu) {
+        let nextCenter = null;
+        for (let j = i + 1; j < cells.length; j++) {
+          if (cells[j].rail) {
+            nextCenter = cells[j].x + railColW / 2;
+            break;
+          }
+        }
+        if (prevCenter !== null && nextCenter !== null) {
+          // Центр между соседями, но колонка не заезжает на их рейки: минимальный
+          // зазор — кабельный короб.
+          const target = (prevCenter + nextCenter) / 2;
+          const minCenter = prevCenter + railColW + ductW;
+          const maxCenter = nextCenter - railColW - ductW;
+          cell.center = minCenter <= maxCenter ? Math.min(Math.max(target, minCenter), maxCenter) : center;
+        }
+      }
+      prevCenter = cell.center;
+    }
+    return { cells, width: x };
+  }
+
   function renderCabinetSvg(placement, opts) {
     const o = opts || {};
     const cabNum = Math.max(1, Number(o.cabinet) || 1);
     const totalCabs = Number(placement && (placement.used_cabinets || placement.cabinet_count)) || cabNum;
-    const rails = buildRailsForCabinet(placement, cabNum, o.side || 'both');
-    const railLen = rails.reduce((m, r) => Math.max(m, r.physical_mm), Number(placement && placement.rail_length_mm) || 1800);
+    const cabinetRails = buildRailsForCabinet(placement, cabNum, o.side || 'both');
+    const railLen = cabinetRails.reduce((m, r) => Math.max(m, r.physical_mm), Number(placement && placement.rail_length_mm) || 1800);
     const usableMm =
       typeof o.usableLimitMm === 'number'
         ? o.usableLimitMm
-        : rails.length
-          ? rails[0].capacity_mm
+        : cabinetRails.length
+          ? cabinetRails[0].capacity_mm
           : Math.round(railLen * (1 - ((placement && placement.free_fraction) || 0)));
     const reservePct = railLen > 0 ? Math.max(0, Math.round((1 - usableMm / railLen) * 100)) : 0;
+    const spacerCount = countSpacerSlots(placement, cabNum, o.side || 'both', cabinetRails);
 
     // Размеры холста подстраиваются под число реек
     const railColW = 112;
     const ductW = 24;
+    const spacerW = 18;
     const sideGap = 36;
-    const sidesPresent = Array.from(new Set(rails.map((r) => r.side)));
+    const sidesPresent = Array.from(new Set(cabinetRails.map((r) => r.side)));
     const isDouble = sidesPresent.length > 1;
     const padX = 28;
     const shellX = 20;
     const headerH = 82;
-    const topRailH = 38;
     const railHeaderH = 34;
-    const bodyY = headerH + topRailH + railHeaderH + 14;
     const bodyH = 660;
     const footerBarH = 44;
     const legendRows = o.showLegend === false ? 0 : 1;
     const legendH = legendRows ? 48 : 0;
     const footNoteH = 26;
 
-    const frontRails = rails.filter((r) => r.side === 'F');
-    const backRails = rails.filter((r) => r.side === 'B');
-    const groups = isDouble ? [frontRails, backRails] : [rails];
+    const frontRails = cabinetRails.filter((r) => r.side === 'F');
+    const backRails = cabinetRails.filter((r) => r.side === 'B');
+    const groups = isDouble ? [frontRails, backRails] : [cabinetRails];
+    const layouts = groups.map((g) => layoutSideRails(g, { railColW, ductW }));
 
     let innerW = 0;
-    groups.forEach((g, gi) => {
+    layouts.forEach((L, gi) => {
       if (gi > 0) innerW += sideGap;
-      innerW += ductW + g.length * (railColW + ductW);
+      innerW += ductW + L.width;
     });
     if (innerW < 360) innerW = 360;
+
+    // Служебная полоса: вместо надписи «Служебная шина / ПЦ» — фактические
+    // устройства шкафа (контроллеры, маршрутизаторы, блоки питания).
+    const service = serviceComposition(cabinetRails);
+    const blocks = serviceBlocks(service);
+    const bandRowH = 26;
+    const bandGap = 8;
+    const bandRows = [];
+    const blockW = (text) => Math.round(text.length * 6.2 + 20);
+    let row = [];
+    let rowW = 0;
+    const bandInner = innerW - 4;
+    for (const block of blocks) {
+      const w = blockW(block.text);
+      if (row.length && rowW + bandGap + w > bandInner) {
+        bandRows.push(row);
+        row = [];
+        rowW = 0;
+      }
+      row.push({ ...block, w });
+      rowW += (rowW ? bandGap : 0) + w;
+    }
+    if (row.length) bandRows.push(row);
+    const bandH = bandRows.length * bandRowH + (bandRows.length ? 6 : 0);
+    const topRailH = bandH + 46;
 
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
@@ -4919,9 +5068,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const shellH = topRailH + railHeaderH + 14 + bodyH + footerBarH + 18;
     const svgH = shellY + shellH + legendH + footNoteH + 12;
     const scale = bodyH / railLen;
+    const bodyY = headerH + topRailH + railHeaderH + 14;
 
     const out = [];
-    // Defs: штриховка зоны резерва и лёгкая тень шкафа
+    // Defs: штриховка зоны резерва и монтажных проставок, лёгкая тень шкафа
     out.push(
       el(
         'defs',
@@ -4933,6 +5083,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
             [
               el('rect', { width: 8, height: 8, fill: '#edf1f4' }),
               el('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: '#b2bec7', 'stroke-width': 2 }),
+            ].join(''),
+          ),
+          el(
+            'pattern',
+            { id: 'cab-spacer', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' },
+            [
+              el('rect', { width: 6, height: 6, fill: '#f1f5f9' }),
+              el('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: '#94a3b8', 'stroke-width': 1.4 }),
             ].join(''),
           ),
           el(
@@ -4949,10 +5107,16 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
     // Заголовок
     const title = o.title || `Шкаф ${cabNum} из ${totalCabs} · компоновка`;
-    const itemCount = rails.reduce((s, r) => s + r.items.length, 0);
+    const itemCount = cabinetRails.reduce((s, r) => s + r.items.length, 0);
+    const railWord = plural(cabinetRails.length, ['рейка', 'рейки', 'реек']);
+    const spacerNote = spacerCount ? ` · проставок ${spacerCount}` : '';
     const subtitle =
       o.subtitle ||
-      `${rails.length} ${rails.length === 1 ? 'рейка' : rails.length < 5 ? 'рейки' : 'реек'} · ${railLen} мм · резерв ${reservePct}% · ${itemCount} модулей`;
+      `${cabinetRails.length} ${railWord} · ${railLen} мм · резерв ${reservePct}% · ${itemCount} ${plural(itemCount, [
+        'модуль',
+        'модуля',
+        'модулей',
+      ])}${spacerNote}`;
     out.push(
       txt({ x: shellX + 2, y: 30, 'font-family': 'Arial, sans-serif', 'font-size': 18, 'font-weight': 'bold', fill: '#003466' }, title),
     );
@@ -4984,20 +5148,56 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }),
     );
 
-    // Верхняя служебная DIN-рейка
-    const topRailY = shellY + 18;
-    out.push(renderDinRailProfile(shellX + padX, topRailY, innerW, 14));
+    // Верхняя служебная полоса: устройства на монтажной рейке.
+    const bandTop = shellY + 12;
+    bandRows.forEach((bandRow, ri) => {
+      let bx = shellX + padX;
+      for (const block of bandRow) {
+        const style = SERVICE_STYLE[block.key];
+        const by = bandTop + ri * bandRowH;
+        out.push(
+          el(
+            'g',
+            {},
+            [
+              el('title', {}, esc(serviceTooltip(block.key, service))),
+              el('rect', {
+                x: bx,
+                y: by,
+                width: block.w,
+                height: bandRowH - 8,
+                rx: 3,
+                fill: style.fill,
+                stroke: style.stroke,
+                'stroke-width': 1,
+              }),
+              txt(
+                {
+                  x: bx + block.w / 2,
+                  y: by + (bandRowH - 8) / 2 + 3.4,
+                  'text-anchor': 'middle',
+                  'font-family': 'Arial, sans-serif',
+                  'font-size': 9.5,
+                  'font-weight': '600',
+                  fill: style.ink,
+                },
+                block.text,
+              ),
+            ].join(''),
+          ),
+        );
+        bx += block.w + bandGap;
+      }
+    });
+    const topRailY = bandTop + bandH + 4;
     out.push(
-      txt(
-        {
-          x: shellX + shellW / 2,
-          y: topRailY - 4,
-          'text-anchor': 'middle',
-          'font-family': 'Arial, sans-serif',
-          'font-size': 9.5,
-          fill: '#64748b',
-        },
-        'Служебная шина / ПЦ',
+      el(
+        'g',
+        {},
+        [
+          el('title', {}, esc('Служебная полоса шкафа: контроллеры P410, маршрутизаторы и блоки питания PS.4/24')),
+          renderDinRailProfile(shellX + padX, topRailY, innerW, 12),
+        ].join(''),
       ),
     );
 
@@ -5025,6 +5225,30 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         );
       }
     };
+    // Монтажная проставка на месте вынутой рейки: узкая штрихованная планка без
+    // профиля DIN — видно, что слот занят, а рейки в нём нет.
+    const drawSpacer = (x) => {
+      const sx = x + (railColW - spacerW) / 2;
+      out.push(
+        el(
+          'g',
+          {},
+          [
+            el('title', {}, esc('Монтажная проставка: DIN-рейка в этом слоте не устанавливается (зазор CLU22)')),
+            el('rect', {
+              x: sx,
+              y: bodyY + 2,
+              width: spacerW,
+              height: bodyH - 4,
+              rx: 2,
+              fill: 'url(#cab-spacer)',
+              stroke: '#94a3b8',
+              'stroke-width': 0.8,
+            }),
+          ].join(''),
+        ),
+      );
+    };
 
     groups.forEach((group, gi) => {
       if (gi > 0) {
@@ -5044,8 +5268,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         curX += sideGap;
       }
 
+      const layout = layouts[gi];
       if (isDouble) {
-        const gWidth = ductW + group.length * (railColW + ductW);
+        const gWidth = ductW + layout.width;
         out.push(
           txt(
             {
@@ -5065,23 +5290,44 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       drawDuct(curX, 'Кабельный короб');
       curX += ductW;
 
-      group.forEach((rail) => {
-        const rx = curX;
+      const groupStart = curX;
+      for (const cell of layout.cells) {
+        if (!cell.rail) {
+          drawSpacer(groupStart + cell.x);
+          continue;
+        }
+        const rail = cell.rail;
+        const rx = groupStart + (cell.center - railColW / 2);
         // Заголовок рейки
         out.push(
           txt(
             {
               x: rx + railColW / 2,
-              y: bodyY - 12,
+              y: rail.clu ? bodyY - 18 : bodyY - 12,
               'text-anchor': 'middle',
               'font-family': 'Arial, sans-serif',
               'font-size': 11,
               'font-weight': 'bold',
               fill: '#1e293b',
             },
-            `DIN ${rail.rail}`,
+            `DIN ${cell.slot}`,
           ),
         );
+        if (rail.clu) {
+          out.push(
+            txt(
+              {
+                x: rx + railColW / 2,
+                y: bodyY - 6,
+                'text-anchor': 'middle',
+                'font-family': 'Arial, sans-serif',
+                'font-size': 8,
+                fill: '#bf7095',
+              },
+              'CLU22',
+            ),
+          );
+        }
 
         // Фон зоны рейки
         out.push(
@@ -5204,11 +5450,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
             `${used} / ${cap} мм`,
           ),
         );
-
-        curX += railColW;
-        drawDuct(curX, '');
-        curX += ductW;
-      });
+      }
+      curX = groupStart + layout.width;
+      drawDuct(curX, '');
+      curX += ductW;
     });
 
     // Динамическая легенда (только присутствующие семейства)
@@ -5229,21 +5474,69 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     }
 
     // Примечание
+    const spacerText = spacerCount
+      ? ` Проставок CLU22: ${spacerCount} (DIN-рейка в этих слотах не ставится, рейка CLU22 — посередине между соседними).`
+      : '';
     out.push(
       txt(
-        { x: shellX + 2, y: svgH - 10, 'font-family': 'Arial, sans-serif', 'font-size': 9.5, fill: '#64748b' },
-        `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`,
+        {
+          x: shellX + 2,
+          y: svgH - 10,
+          'font-family': 'Arial, sans-serif',
+          'font-size': 9.5,
+          fill: '#64748b',
+        },
+        `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.${spacerText}`,
       ),
     );
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(title)}">${out.join('')}</svg>`;
   }
 
+  function serviceTooltip(key, service) {
+    if (key === 'ctrl') return `Контроллеры P410 в шкафу: ${service.controllers} (служебная зона на рейках)`;
+    if (key === 'router') return `Маршрутизаторы/коммутаторы в шкафу: ${service.routers} (служебная зона на рейках)`;
+    return `Блоки питания PS.4/24 в шкафу: ${service.powerSupplies}`;
+  }
+
+  // Число монтажных проставок (слотов CLU22 без DIN-рейки) в шкафу. Новые
+  // раскладки их не перечисляют — пропуск в нумерации слотов; старые несут их
+  // как `clearance: true`.
+  function countSpacerSlots(placement, cabinetNum, sideFilter, rails) {
+    const cab = Number(cabinetNum);
+    const sideOk = (s) => !sideFilter || sideFilter === 'both' || s === sideFilter;
+    let fixed = 0;
+    if (placement && Array.isArray(placement.rails)) {
+      for (const r of placement.rails) {
+        if (Number(r.cabinet) !== cab || !sideOk(r.side)) continue;
+        if (r.clearance === true) fixed++;
+      }
+    }
+    if (fixed) return fixed;
+    const bySide = new Map();
+    for (const r of rails) {
+      const key = r.side || 'F';
+      if (!bySide.has(key)) bySide.set(key, []);
+      bySide.get(key).push(Number(r.side_index) || 0);
+    }
+    let gaps = 0;
+    for (const slots of bySide.values()) {
+      if (!slots.length) continue;
+      const max = Math.max(...slots);
+      gaps += Math.max(0, max - slots.length);
+    }
+    return gaps;
+  }
+
   return {
     FAMILIES,
+    SERVICE_STYLE,
     classifyItem,
     shortName,
+    plural,
+    serviceComposition,
     renderCabinetList,
+    buildRailsForCabinet,
     renderCabinetSvg,
   };
 });

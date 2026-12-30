@@ -21,9 +21,14 @@
 
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
-  // Зазор CLU22 (КОР400.AIO.2.32/*.CLU22): первый рейка, на которой стоит
-  // такой модуль,occupies один rail-slot как пустая рейка-зазор (rCap = 0).
-  // Следовательно, 1 CLU22-рейка → 3 рабочие из 4, 2 → 2 из 4.
+  // Зазор CLU22 (АРКС400.AIO.2.32/*.CLU22): модуль шире посадочного места, на
+  // сборочных чертежах ШК МИРТС его рейка стоит на монтажных проставках, а
+  // соседний слот занят проставкой 25x60/80x100 — DIN-рейка там не ставится.
+  // Поэтому зазор больше не «пустая рейка» в результате: в шкафу просто на
+  // одну рейку меньше (1 CLU22-рейка → 3 рабочие из 4, 2 → 2 из 4), а сама
+  // CLU22-рейка рисуется посередине между двумя обычными (см. cabinet-view).
+  // Внутри движка слот ещё размечен (rClear, rCap = 0), чтобы планировщик не
+  // ставил туда модули; в вывод rails/rail_count он не попадает.
   const CLEARANCE_TAG = 'CLU22';
   const SWITCH_RESERVE_ALL_RAILS = true;
   const SWITCH_RESERVE_BACK_RAILS = false;
@@ -1382,8 +1387,13 @@
       width_mm: m.len,
       channels: m.ch,
     }));
+    // В вывод попадают только установленные рейки: слот-проставка CLU22
+    // (rClear) — это место на монтажной панели, а не DIN-рейка. Нумерация
+    // `rail`/`side_index` остаётся по монтажным слотам, поэтому пропуск номера
+    // в списке означает проставку (по нему cabinet-view рисует зазор).
     const railsOut = [];
     for (let i = 1; i <= eng.railCount; i++) {
+      if (eng.rClear[i] === true) continue;
       railsOut.push({
         rail: i,
         cabinet: eng.rCab[i],
@@ -1393,8 +1403,9 @@
         used_mm: eng.rUsed[i],
         capacity_mm: eng.rCap[i],
         physical_mm: eng.rPhys[i],
-        clearance: eng.rClear[i] === true,
         clu: eng.rClu[i] === true,
+        ctrl_zone: eng.rCtrl[i] === true,
+        switch_zone: eng.rSwitch[i] === true,
       });
     }
     const perCab = {};
@@ -1403,7 +1414,7 @@
     return {
       used_cabinets: eng.cabCount,
       cabinet_count: eng.cabCount,
-      rail_count: eng.railCount,
+      rail_count: railsOut.length,
       controller_count: eng.cabCtrl.slice(1).reduce((a, b) => a + b, 0),
       total_items: itemsOut.length,
       items_per_cabinet: perCab,

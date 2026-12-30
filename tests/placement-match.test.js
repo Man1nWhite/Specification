@@ -18,6 +18,12 @@ const keys = dump ? Object.keys(dump) : [];
 const computed = {};
 for (const k of keys) computed[k] = placement.placeControllerPair(io[k], bom[k]);
 
+// Макрос выводил слот-проставку CLU22 отдельной рейкой с capacity_mm = 0, а
+// движок её не выводит и добавляет служебные признаки (clu/ctrl_zone/
+// switch_zone). Сверка идёт по установленным рейкам без этих признаков.
+const installedRails = (rails) =>
+  (rails || []).filter((r) => Number(r.capacity_mm) > 0).map(({ clearance, clu, ctrl_zone, switch_zone, ...rest }) => rest);
+
 test('все 11 книг: шкафы, рейки и позиции совпадают с макросом один-в-один', { skip: !hasData }, () => {
   assert.equal(keys.length, 11);
   for (const k of keys) {
@@ -26,22 +32,24 @@ test('все 11 книг: шкафы, рейки и позиции совпад�
     assert.equal(got.used_cabinets, want.used_cabinets, `${k}: used_cabinets`);
     assert.equal(got.saved_D21, want.saved_D21, `${k}: D21`);
     assert.equal(got.dialog, want.dialog, `${k}: dialog`);
-    assert.equal(got.rail_count, want.rail_count, `${k}: rail_count`);
+    assert.equal(got.rail_count, installedRails(want.rails).length, `${k}: rail_count`);
     assert.equal(got.total_items, want.total_items, `${k}: total_items`);
     assert.deepEqual(got.items_per_cabinet, want.items_per_cabinet, `${k}: items_per_cabinet`);
-    assert.deepEqual(got.rails, want.rails, `${k}: rails`);
+    assert.deepEqual(installedRails(got.rails), installedRails(want.rails), `${k}: rails`);
     assert.deepEqual(got.items, want.items, `${k}: items item-by-item`);
   }
 });
 
 test('итог finished job: 25 шкафов / 200 реек / 1539 позиций', { skip: !hasData }, () => {
   const sum = (obj, key) => Object.values(obj).reduce((a, g) => a + g[key], 0);
+  const installed = Object.values(dump).reduce((acc, g) => acc + installedRails(g.rails).length, 0);
   assert.equal(sum(computed, 'used_cabinets'), 25);
-  assert.equal(sum(computed, 'rail_count'), 200);
+  assert.equal(sum(computed, 'rail_count'), installed, 'рейки без проставок CLU22');
   assert.equal(sum(computed, 'total_items'), 1539);
   assert.equal(sum(dump, 'used_cabinets'), 25);
   assert.equal(sum(dump, 'rail_count'), 200);
   assert.equal(sum(dump, 'total_items'), 1539);
+  assert.equal(installed, 200, 'в finished job нет проставок: все 200 реек установлены');
 });
 
 test('KP-1: 92/98/37 и первая позиция PS.4/24 на 1125.00 мм', { skip: !hasData }, () => {
