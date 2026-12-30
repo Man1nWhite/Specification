@@ -33,7 +33,7 @@
 
 VBA-конфигуратор выведен из эксплуатации (см. io-vba/README.md): канон
 поведения — src/placement.js, золотой вывод макроса —
-roadmap/data/macro_dump.json (tests/placement-match.test.js). Файл остаётся
+acceptance/data/macro_dump.json (tests/placement-match.test.js). Файл остаётся
 независимым оракулом укладки со сверкой с брутфорсом; правки алгоритма
 сверяются вручную — автоматической сверки зеркал нет.
 

@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from extract_tz import COLS_A2, FIELDS_A2, ROW_A2, TOTAL_A2, num
 
-sys.path.insert(0, str(ROOT / "roadmap" / "tools"))
+sys.path.insert(0, str(ROOT / "acceptance" / "tools"))
 from build_bom import (
     DEFAULT_PARAMS,
     ROW_ARTICLES,
@@ -67,7 +67,7 @@ from build_bom import (
     software_articles_for_tags,
     specification_rows,
 )
-from verify_roadmap import check_schema
+from verify_acceptance import check_schema
 
 SCHEMA = ROOT / "schema" / "project.schema.json"
 PROJECTS_DIR = ROOT / "io-vba" / "Projects"
@@ -637,7 +637,7 @@ def build_project(
         },
         "signal_classes": [],
         "signals_answer_key": {
-            "path": "roadmap/data/signals_answer_key.csv",
+            "path": "acceptance/data/signals_answer_key.csv",
             "rows": pv(
                 code,
                 0,
@@ -1867,7 +1867,7 @@ def build_questionnaire_project(
         },
         "signal_classes": [],
         "signals_answer_key": {
-            "path": "roadmap/data/signals_answer_key.csv",
+            "path": "acceptance/data/signals_answer_key.csv",
             "rows": pv(
                 eff_code,
                 0,

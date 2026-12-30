@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""T13: воспроизводимая анонимизация исходного ТЗ АСУ_ТП.pdf → roadmap/data/tz_text.txt.
+"""T13: воспроизводимая анонимизация исходного ТЗ АСУ_ТП.pdf → acceptance/data/tz_text.txt.
 
 Читает реальный finished-job PDF (55 с.), извлекает страницы 34, 47, 54 (§4.3.5.1 /
 Табл. 4.11, Табл. А.1/А.2, Табл. Д.1), заменяет номер ТЗ на `TZ-ANON-001`
 (анонимизация примера) и нормализует хвосты страниц. Выход байт-в-байт совпадает с
-фикстурой `roadmap/data/tz_text.txt`, из которой T9 извлекает якоря.
+фикстурой `acceptance/data/tz_text.txt`, из которой T9 извлекает якоря.
 
 Команда:
     python3 tools/anonymise_tz.py --check
@@ -20,7 +20,7 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
-OUT = ROOT / "roadmap" / "data" / "tz_text.txt"
+OUT = ROOT / "acceptance" / "data" / "tz_text.txt"
 PAGES = (34, 47, 54)
 ANON_MAP = {
     "Обогатительная фабрика «Карнасурт»": "Объект A (обогатительная фабрика)",

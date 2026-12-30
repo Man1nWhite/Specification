@@ -74,6 +74,10 @@
     "used_cabinets": 3,
     "rail_count": 12,
     "total_items": 205,
-    "items_per_cabinet": { "1": 45, "2": 142, "3": 18 }
+    "items_per_cabinet": {
+      "1": 81,
+      "2": 68,
+      "3": 56
+    }
   }
 }

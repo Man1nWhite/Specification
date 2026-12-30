@@ -226,3 +226,67 @@ test('CSP разрешает инлайн-скрипты и стили толь�
   assert.ok(policy.includes(hash('\nwindow.a=2\n')), 'после пересборки политика обновлена');
   assert.ok(!policy.includes(hash('\nwindow.a=1\n')), 'старый хеш больше не разрешён');
 });
+
+test('сервер с несуществующим корнем отвечает 404, а не падает', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-noroot-'));
+  const missing = path.join(tmp, 'does-not-exist');
+  const server = createServer(missing);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }),
+  );
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.equal(res.status, 404, 'несуществующий корень → 404');
+});
+
+test('сервер на runtime-пути с удалённым файлом отвечает 404', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scheme-404-'));
+  const root = path.join(tmp, 'root');
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(path.join(root, 'src'));
+  const server = createServer(root);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }),
+  );
+  // src/ существует, но файла в нём нет — readFile падает → 404.
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/src/missing.js`);
+  assert.equal(res.status, 404, 'отсутствующий файл в runtime-пути → 404');
+});
+
+test('main() запускает сервер и возвращает его для остановки', async (t) => {
+  const { main } = require('../scripts/serve.js');
+  process.env.PORT = '0';
+  process.env.HOST = '127.0.0.1';
+  const server = main();
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  );
+  // Сервер уже слушает — проверяем через fetch.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.equal(res.status, 200, 'сервер от serve.main() отвечает');
+});

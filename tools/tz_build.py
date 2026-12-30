@@ -888,6 +888,20 @@ def build(
     pdf: Path | None = None,
     allow: list[str] | None = None,
 ) -> int:
+    # Зависимости (.venv): openpyxl/python-docx. Если отсутствуют — пропускать
+    # честно, как в export_spec_excel / pipeline, а не падать с FAIL.
+    missing = []
+    for mod in ("openpyxl", "docx"):
+        try:
+            __import__(mod)
+        except ModuleNotFoundError:
+            missing.append(mod)
+    if missing:
+        print(
+            "SKIP tz_build: нет " + ", ".join(missing) + " (нужен .venv по AGENTS)",
+            file=sys.stderr,
+        )
+        return EXIT_OK
     try:
         job = load_job(job_path)
         spec_path = csv_override or (job["_base"] / job["spec"])

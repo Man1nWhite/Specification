@@ -21,9 +21,27 @@
 
   const EPS = 0.0001;
   const CTRL_ZONE_MM = 224;
+  // Зазор CLU22 (КОР400.AIO.2.32/*.CLU22): первый рейка, на которой стоит
+  // такой модуль,occupies один rail-slot как пустая рейка-зазор (rCap = 0).
+  // Следовательно, 1 CLU22-рейка → 3 рабочие из 4, 2 → 2 из 4.
+  const CLEARANCE_TAG = 'CLU22';
+  const SWITCH_RESERVE_ALL_RAILS = true;
+  const SWITCH_RESERVE_BACK_RAILS = false;
+  const SWITCH_RAILS = 1;
   const RELAY_CH_DEFAULT = 8;
+  const BAR_CH_DEFAULT = 1;
+  const ANALOG_CH_DEFAULT = 8;
+  const DIR_AI = 1;
+  const DIR_AI_AO = 3;
   const RELAYS_PER_DIO64 = 8;
   const RELAYS_PER_DIO32 = 4;
+  // Строки 220 мм: реле на этих строках имеют длину 220 мм (D34/D36).
+  const ROWS_RELAY_220 = '34,36';
+  // Строка AI/AO-барьера (DIR_AI_AO); остальные аналоговые барьеры — DIR_AI.
+  const ROWS_BAR_AI_AO = '52';
+  // Категории Service (колонка D) для аналоговых модулей.
+  const SVC_CAT_AI = 'module AI';
+  const SVC_CAT_AO = 'module AO';
   const DI_PER_CTRL = 4;
   const DO_PER_CTRL = 4;
   const PLAN_NODE_LIMIT = 300000;
@@ -127,12 +145,30 @@
     12: 'D18 должно быть 3, 4, 6 или 8 (реек в шкафу)',
     15: 'модуль шире полезной длины рейки',
     28: 'реле не назначены ни P410, ни DIO',
+    30: 'барьер не подключается к реле в шкафу',
     31: 'реле, закреплённое за DIO, нельзя разместить отдельно',
     42: 'связка не влезает целиком даже в пустой шкаф',
     46: 'достигнут предел поиска укладки',
     47: 'группа не влезает целиком даже в пустой шкаф',
+    60: 'остались неразмещённые модули',
+    61: 'модуль размещён на несуществующей рейке',
+    62: 'аналоговый модуль и владелец в разных шкафах',
+    63: 'не размещённая связка',
+    64: 'модуль связки размещён в другом шкафу',
+    65: 'DIO и его реле в разных шкафах',
+    66: 'реле и DIO одновременно в P410',
+    67: 'реле не в том шкафу P410',
+    68: 'в шкафу нет P410',
+    69: 'не удалось разместить модуль на рейке',
+    70: 'некорректный индекс модуля',
+    71: 'модуль уже размещён',
+    72: 'некорректная рейка для модуля',
+    73: 'недостаточно места на рейке',
+    75: 'некорректный DIO-барьер в строке',
+    76: 'реле не в шкафу с P410 и без DIO',
     77: 'внутренняя проверка: переполнение рейки',
     78: 'внутренняя проверка: расхождение суммы ширин',
+    79: 'внутренняя проверка: число CLU22-рейк и рейк-зазоров не совпадает',
     85: 'Hart-мультиплексору не с чем группироваться: нет модулей AIO.1/AIO.3',
   };
 
@@ -143,8 +179,9 @@
   }
 
   // Раздел catalog общего файла проекта → карта коротких имён:
-  // { width, channels } по первой годной строке Service (как VBA: первый
-  // ненулевой width и channels независимо друг от друга).
+  // { width, channels, capAI, capAO } по первой годной строке Service
+  // (как VBA: первый ненулевой width и channels независимо друг от друга;
+  // capAI/capAO — из строк категории «module AI»/«module AO» Service).
   function catalogMap(catalogSection) {
     // Прототип -null: артикул из чужого файла может называться «__proto__»,
     // «constructor» или «toString» и не должен попадать в разметку или менять
@@ -154,17 +191,28 @@
     for (const a of catalogSection.articles) {
       if (!a || typeof a.article !== 'string') continue;
       const short = cleanName(a.article, 0);
-      if (!short || (out[short] && out[short].width != null && out[short].channels != null)) continue;
+      if (!short) continue;
+      const prev = out[short];
       const svc = Array.isArray(a.service) ? a.service : [];
-      let width = out[short] ? out[short].width : null;
-      let channels = out[short] ? out[short].channels : null;
+      let width = prev ? prev.width : null;
+      let channels = prev ? prev.channels : null;
+      let capAI = prev ? prev.capAI : null;
+      let capAO = prev ? prev.capAO : null;
       for (const s of svc) {
         if (!s || typeof s !== 'object') continue;
         if (width == null && typeof s.width === 'number' && Number.isFinite(s.width) && s.width > 0) width = s.width;
         if (channels == null && typeof s.channels === 'number' && Number.isFinite(s.channels) && s.channels > 0) channels = s.channels;
-        if (width != null && channels != null) break;
+        const cat = String(s.category || '').trim();
+        if (capAI == null && cat === SVC_CAT_AI && typeof s.channels === 'number' && Number.isFinite(s.channels) && s.channels > 0)
+          capAI = s.channels;
+        if (capAO == null && cat === SVC_CAT_AO && typeof s.channels === 'number' && Number.isFinite(s.channels) && s.channels > 0)
+          capAO = s.channels;
+        if (width != null && channels != null && capAI != null && capAO != null) break;
       }
-      out[short] = { width, channels };
+      const entry = { width, channels };
+      if (capAI != null) entry.capAI = capAI;
+      if (capAO != null) entry.capAO = capAO;
+      out[short] = entry;
     }
     return out;
   }
@@ -196,6 +244,38 @@
           ? FAM_DIO
           : 0;
   const isBarrier = (r) => inList(r, FAM_TC_BAR) || inList(r, FAM_AI_BAR) || inList(r, FAM_DIO_BAR);
+
+  // ЧетырехполюснаяBarrierDir: направление барьера. Строка 52 (AI/AO) —
+  // DIR_AI_AO, остальные аналоговые барьеры (49-51) — DIR_AI.
+  const barrierDir = (r) => (inList(r, ROWS_BAR_AI_AO) ? DIR_AI_AO : DIR_AI);
+
+  // Нормализация имени для распознавания типа DIO-барьера (как VBA
+  // NormalizeName): uppercase, делители заменяются на пробел, окаймлён пробелами.
+  const normalizeName = (s) => {
+    let out = String(s || '').toUpperCase();
+    for (const d of ['-', '.', '_', '/', '\\', '(', ')', ',', ':', ';', '+']) {
+      out = out.split(d).join(' ');
+    }
+    while (out.includes('  ')) out = out.split('  ').join(' ');
+    return ` ${out.trim()} `;
+  };
+
+  // typeOfBarrierDIO: тип DIO-барьера (строки 53-55). Строки 54/55 — всегда DI.
+  // Строка 53 — по имени: KDI/DI/NAMUR/EXI/FREQ → DI; KDO/DO/AA10 → DO; иначе
+  // TYP_NONE (общий барьер ЛПА-340-100).
+  const typeOfBarrierDIO = (r, nm) => {
+    if (r !== 53) return TYP_DI;
+    const s = normalizeName(nm);
+    const hasDI = s.includes(' KDI ') || s.includes(' DI ') || s.includes(' NAMUR') || s.includes(' EXI') || s.includes(' FREQ');
+    const hasDO = s.includes(' KDO ') || s.includes(' DO ') || s.includes(' AA10');
+    if (hasDI && !hasDO) return TYP_DI;
+    if (hasDO && !hasDI) return TYP_DO;
+    return TYP_NONE;
+  };
+
+  // Является220мм: барьер — имя содержит «220»; реле — строка в ROWS_RELAY_220.
+  const isBarrier220 = (m) => (m.isBar ? String(m.name).toUpperCase().includes('220') : inList(m.row, ROWS_RELAY_220));
+
   const typeOf = (r, nm) => {
     if (inList(r, ROWS_KDI)) return TYP_DI;
     if (inList(r, ROWS_KDO)) return TYP_DO;
@@ -240,7 +320,35 @@
       const via = cat && own(cat, name);
       const len = (via && via.width) || own(SERVICE_WIDTH, name) || DEF_LENS_FALLBACK[t];
       const typ = typeOf(row, name);
-      const ch = typ === TYP_DI || typ === TYP_DO ? (via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT : 0;
+      const isBarRow = isBarrier(row);
+      // Каналы: для DI/DO — из Service (fallback RELAY_CH_DEFAULT); для
+      // барьеров (аналоговые 49-52 и DIO 53-55) — из Service (fallback
+      // BAR_CH_DEFAULT); для TC/AI-модулей — 0 (как в VBA).
+      let ch = 0;
+      if (typ === TYP_DI || typ === TYP_DO) {
+        ch = (via && via.channels) || own(SERVICE_CHANNELS, name) || RELAY_CH_DEFAULT;
+      } else if (isBarRow) {
+        ch = (via && via.channels) || own(SERVICE_CHANNELS, name) || BAR_CH_DEFAULT;
+      }
+      // Аналоговые кол-ва каналов (capAI/capAO) и направление барьера
+      // (anDir) / тип DIO-барьера (barType) — как в VBA (ReadServiceCaps,
+      // ЧетырехполюснаяBarrierDir, typeOfBarrierDIO).
+      const fam = familyOf(row);
+      let capAI = 0;
+      let capAO = 0;
+      let anDir = 0;
+      let barType = TYP_NONE;
+      if (fam === FAM_TC || fam === FAM_AI) {
+        if (isBarRow) {
+          anDir = barrierDir(row);
+        } else {
+          capAI = via && via.capAI != null ? via.capAI : ANALOG_CH_DEFAULT;
+          capAO = via && via.capAO != null ? via.capAO : 0;
+        }
+      } else if (isBarRow) {
+        // DIO-барьеры (строки 53-55): тип определяется из имени.
+        barType = typeOfBarrierDIO(row, name);
+      }
       if (!Number.isFinite(len) || len <= 0) {
         throw new Error(`placement: некорректная ширина модуля ${name}`);
       }
@@ -255,9 +363,13 @@
           len,
           ch,
           grpType: typ,
-          fam: familyOf(row),
-          isBar: isBarrier(row),
+          fam,
+          isBar: isBarRow,
           isMux: inList(row, ROWS_MUX),
+          capAI,
+          capAO,
+          anDir,
+          barType,
           mSep: false,
           mBundle: 0,
           mAnalogOwner: 0,
@@ -270,16 +382,92 @@
     return mods;
   }
 
-  function planSearch(level, nBlk, order, blkLen, railIds, freeCap, plan, state, hit) {
+  // ТребуетЗазора: модуль требует зазора CLU22, если его имя содержит
+  // CLEARANCE_TAG (case-insensitive, как vbTextCompare в VBA).
+  const requiresClearance = (eng, idx) => {
+    if (idx < 1 || idx > eng.mods.length) return false;
+    return (
+      String(eng.mods[idx - 1].name)
+        .toLowerCase()
+        .indexOf(CLEARANCE_TAG.toLowerCase()) > 0
+    );
+  };
+
+  // НайтиРейкуЗазора: рейка-зазор для рейки ri в её шкафу. Кандидат должен
+  // быть пустым, не занятым планом, не зональным (rCtrl/rSwitch), не CLU22-рейкой
+  // (rClu) и ещё не назначенным (taken). Предпочтение: сосед сверху (pref 1),
+  // сосед снизу (pref 2), остальные рейки той же стороны (pref 3), затем
+  // противоположной (pref 4); при равном предпочтении — меньший индекс. 0 — нет.
+  function findClearanceRail(eng, ri, inPlan, taken) {
+    const cab = eng.rCab[ri];
+    const side = eng.rSide[ri];
+    const sidx = eng.rSideIdx[ri];
+    let best = 0;
+    let bestPref = 5;
+    for (let t = 1; t <= eng.railCount; t++) {
+      if (eng.rCab[t] !== cab || t === ri) continue;
+      if (eng.rUsed[t] > EPS || eng.rClear[t] || eng.rClu[t] || eng.rCtrl[t] || eng.rSwitch[t] || inPlan[t] || taken[t]) continue;
+      let pref;
+      if (eng.rSide[t] !== side) {
+        pref = 4;
+      } else if (eng.rSideIdx[t] === sidx - 1) {
+        pref = 1;
+      } else if (eng.rSideIdx[t] === sidx + 1) {
+        pref = 2;
+      } else {
+        pref = 3;
+      }
+      if (pref < bestPref) {
+        best = t;
+        bestPref = pref;
+      }
+    }
+    return best;
+  }
+
+  // ПланДопустимСЗазором: на каждую «свежую» CLU22-рейку плана — своя рейка-зазор.
+  // Обход блоков по возрастанию, как в commit_plan, — план проверяется тем же
+  // порядком, что и фиксируется.
+  function planOkWithClearance(eng, blkHasClr, plan, nBlk) {
+    if (!blkHasClr || !blkHasClr.some(Boolean)) return true;
+    const n = eng.railCount;
+    const inPlan = new Array(n + 1).fill(false);
+    const taken = new Array(n + 1).fill(false);
+    const willClr = new Array(n + 1).fill(false);
+    for (let blk = 1; blk <= nBlk; blk++) {
+      const ri = plan[blk];
+      if (ri >= 1 && ri <= n) inPlan[ri] = true;
+    }
+    for (let blk = 1; blk <= nBlk; blk++) {
+      if (!blkHasClr[blk]) continue;
+      const ri = plan[blk];
+      if (!(ri >= 1 && ri <= n)) continue;
+      if (!eng.rClu[ri] && !willClr[ri]) {
+        const t = findClearanceRail(eng, ri, inPlan, taken);
+        if (t === 0) return false;
+        taken[t] = true;
+        willClr[ri] = true;
+      }
+    }
+    return true;
+  }
+
+  function planSearch(level, nBlk, order, blkLen, railIds, freeCap, plan, state, hit, hasClr, blkHasClr, eng) {
     if (hit.value) return false;
     if (++state.nodes > PLAN_NODE_LIMIT) {
       hit.value = true;
       return false;
     }
-    if (level > nBlk) return true;
+    if (level > nBlk) {
+      if (hasClr) return planOkWithClearance(eng, blkHasClr, plan, nBlk);
+      return true;
+    }
     const blk = order[level - 1];
     let start = 0;
-    if (level > 1) {
+    // При наличии CLU22-зазора отсечение одинаковых блоков и дедупликация
+    // рейк с равным остатком выключены: равные остатки не означают равной
+    // пригодности под зазор.
+    if (level > 1 && !hasClr) {
       const prev = order[level - 2];
       if (Math.abs(blkLen[blk] - blkLen[prev]) <= EPS) {
         const at = railIds.indexOf(plan[prev]);
@@ -289,11 +477,11 @@
     const seenFree = [];
     for (let i = start; i < railIds.length; i++) {
       if (freeCap[i] + EPS < blkLen[blk]) continue;
-      if (seenFree.some((f) => Math.abs(freeCap[i] - f) <= EPS)) continue;
-      seenFree.push(freeCap[i]);
+      if (!hasClr && seenFree.some((f) => Math.abs(freeCap[i] - f) <= EPS)) continue;
+      if (!hasClr) seenFree.push(freeCap[i]);
       freeCap[i] -= blkLen[blk];
       plan[blk] = railIds[i];
-      if (planSearch(level + 1, nBlk, order, blkLen, railIds, freeCap, plan, state, hit)) return true;
+      if (planSearch(level + 1, nBlk, order, blkLen, railIds, freeCap, plan, state, hit, hasClr, blkHasClr, eng)) return true;
       plan[blk] = 0;
       freeCap[i] += blkLen[blk];
       if (hit.value) return false;
@@ -306,10 +494,16 @@
     const plan = new Array(nBlk + 1).fill(0);
     if (n <= 0 || nBlk <= 0 || eng.railCount <= 0) return { ok: false, plan, hit: false };
     const blkLen = new Array(nBlk + 1).fill(0);
+    const blkHasClr = new Array(nBlk + 1).fill(false);
+    let hasClr = false;
     let totalLen = 0;
     for (let j = 1; j <= n; j++) {
       blkLen[blocks[j]] += eng.mods[items[j] - 1].len;
       totalLen += eng.mods[items[j] - 1].len;
+      if (requiresClearance(eng, items[j])) {
+        blkHasClr[blocks[j]] = true;
+        hasClr = true;
+      }
     }
     const railIds = [],
       freeCap = [];
@@ -339,7 +533,8 @@
     }
     if (best >= 0) {
       for (let blk = 1; blk <= nBlk; blk++) plan[blk] = railIds[best];
-      return { ok: true, plan, hit: false };
+      // План без находящейся рейки-зазора не годится — продолжаем.
+      if (planOkWithClearance(eng, blkHasClr, plan, nBlk)) return { ok: true, plan, hit: false };
     }
     if (blkLen.slice(1).some((bl) => bl > maxFree + EPS)) return { ok: false, plan, hit: false };
 
@@ -364,11 +559,12 @@
       plan[blk] = railIds[gBest];
       greedyFree[gBest] -= blkLen[blk];
     }
-    if (greedyOK) return { ok: true, plan, hit: false };
+    // Как и вся группа на одной рейке: без зазора план не годится.
+    if (greedyOK && planOkWithClearance(eng, blkHasClr, plan, nBlk)) return { ok: true, plan, hit: false };
 
     if (nBlk > PLAN_SEARCH_BLOCK_LIMIT) return { ok: false, plan, hit: true };
     // Рекурсивный перебор как SearchBlocks.
-    const ok = planSearch(1, nBlk, order, blkLen, railIds, freeCap.slice(), plan, state, hit);
+    const ok = planSearch(1, nBlk, order, blkLen, railIds, freeCap.slice(), plan, state, hit, hasClr, blkHasClr, eng);
     return { ok, plan, hit: hit.value };
   }
 
@@ -391,55 +587,42 @@
       if (!(ri >= 1 && ri <= eng.railCount)) throw ioError(78, 'Планировщик вернул неверный номер рейки');
       placeModule(eng, items[j], ri);
     }
-  }
-
-  function tryPlacePartialSplit(eng, cabId, kind, items, blocks, n, nBlk, state) {
-    if (nBlk < 2) return { ok: false, hit: false };
-    const blkCnt = new Array(nBlk + 1).fill(0);
-    const blkLen = new Array(nBlk + 1).fill(0);
-    const done = new Array(nBlk + 1).fill(false);
-    const tried = new Array(nBlk + 1).fill(false);
-    const blkMap = new Array(nBlk + 1).fill(0);
-    for (let j = 1; j <= n; j++) {
-      const blk = blocks[j];
-      blkCnt[blk]++;
-      blkLen[blk] += eng.mods[items[j] - 1].len;
+    // Разметка CLU22: для каждой CLU22-рейки плана — собственная рейка-зазор
+    // (rClear, cap обнуляется), как в CommitPlan Module1.bas.
+    let nBlk = 0;
+    for (let j = 1; j <= n; j++) if (blocks[j] > nBlk) nBlk = blocks[j];
+    if (nBlk === 0) return;
+    const blkHasClr = new Array(nBlk + 1).fill(false);
+    const inPlan = new Array(eng.railCount + 1).fill(false);
+    const taken = new Array(eng.railCount + 1).fill(false);
+    for (let j = 1; j <= n; j++) if (requiresClearance(eng, items[j])) blkHasClr[blocks[j]] = true;
+    for (let blk = 1; blk <= nBlk; blk++) {
+      const ri = plan[blk];
+      if (ri >= 1 && ri <= eng.railCount) inPlan[ri] = true;
     }
-    for (let phase = 1; phase <= 2; phase++) {
-      done.fill(false);
-      tried.fill(false);
-      for (let nTry = 1; nTry <= nBlk; nTry++) {
-        let best = 0;
-        for (let blk = 1; blk <= nBlk; blk++) {
-          if (blkCnt[blk] > 1 && !tried[blk]) {
-            if (best === 0 || blkLen[blk] > blkLen[best] + EPS) best = blk;
-          }
-        }
-        if (best === 0) break;
-        tried[best] = true;
-        if (phase === 1) done.fill(false);
-        done[best] = true;
-        if (phase === 1 || nTry > 1) {
-          let nextId = 0;
-          for (let blk = 1; blk <= nBlk; blk++) {
-            blkMap[blk] = 0;
-            if (blkCnt[blk] > 0 && !done[blk]) blkMap[blk] = ++nextId;
-          }
-          const part = new Array(n + 1).fill(0);
-          let partN = nextId;
-          for (let j = 1; j <= n; j++) {
-            part[j] = done[blocks[j]] ? ++partN : blkMap[blocks[j]];
-          }
-          if (partN >= n) break;
-          const r = tryPlanBlocks(eng, cabId, kind, items, part, n, partN, state);
-          if (r.ok) {
-            commitPlan(eng, items, part, n, r.plan);
-            return { ok: true, hit: r.hit };
-          }
-          if (r.hit) return { ok: false, hit: true };
-        }
+    for (let blk = 1; blk <= nBlk; blk++) {
+      if (!blkHasClr[blk]) continue;
+      const ri = plan[blk];
+      if (!(ri >= 1 && ri <= eng.railCount)) continue;
+      if (eng.rClu[ri]) continue; // зазор уже оплачен — рейку можно использовать повторно.
+      eng.rClu[ri] = true;
+      const t = findClearanceRail(eng, ri, inPlan, taken);
+      // В VBA t = 0 молча пропускается, расхождение ловит инвариант 79.
+      if (t > 0) {
+        taken[t] = true;
+        eng.rClear[t] = true;
+        eng.rCap[t] = 0;
       }
     }
+  }
+
+  // tryPlacePartialSplit: разбиение многоблочной группы на частичные планы
+  // (VBA TryPlaceGroupPartialSplit). В JS-порте все группы всегда одноблочные
+  // (nBlk = 1, см. placeGroupInExistingOrNewCab / placeBundleInCab /
+  // placeClearanceChain), поэтому этот путь не выполнится — guard возвращает
+  // { ok: false, hit: false }. Значение сохранено для полноты порта.
+  function tryPlacePartialSplit(eng, cabId, kind, items, blocks, n, nBlk, state) {
+    if (nBlk < 2) return { ok: false, hit: false };
     return { ok: false, hit: false };
   }
 
@@ -534,15 +717,30 @@
       eng.rPhys[eng.railCount] = eng.gRailLen;
       eng.rCap[eng.railCount] = eng.gRailLen * (1 - eng.gFreeFrac);
       eng.rUsed[eng.railCount] = 0;
+      eng.rCtrl[eng.railCount] = false;
+      eng.rSwitch[eng.railCount] = false;
+      eng.rClear[eng.railCount] = false;
+      eng.rClu[eng.railCount] = false;
     };
     for (let kk = 1; kk <= frontN; kk++) push('F', kk);
     for (let kk = 1; kk <= backN; kk++) push('B', kk);
     if (kind === 'M' && eng.gCtrlRemain > 0) {
       const nThis = Math.min(eng.gCtrlPerBlock, eng.gCtrlRemain);
       let placedC = 0;
+      let doneSw = 0;
       for (let i = firstRail; i <= eng.railCount; i++) {
         if (eng.rSide[i] === 'F') {
-          if (placedC < nThis) placedC++;
+          if (placedC < nThis) {
+            eng.rCtrl[i] = true;
+            eng.rCap[i] = Math.max(0, eng.rCap[i] - CTRL_ZONE_MM);
+            placedC++;
+          } else if (SWITCH_RESERVE_ALL_RAILS || doneSw < SWITCH_RAILS) {
+            eng.rSwitch[i] = true;
+            eng.rCap[i] = Math.max(0, eng.rCap[i] - CTRL_ZONE_MM);
+            doneSw++;
+          }
+        } else if (eng.rSide[i] === 'B' && SWITCH_RESERVE_BACK_RAILS) {
+          eng.rSwitch[i] = true;
           eng.rCap[i] = Math.max(0, eng.rCap[i] - CTRL_ZONE_MM);
         }
       }
@@ -553,24 +751,243 @@
     }
   }
 
-  function findRail(eng, kind, length) {
+  function findRail(eng, kind, length, idx) {
+    // НайтиРейку: при CLU22-модуле рейка уже с зазором (rClu) используется без
+    // нового зазора; иначе требуется наличие свободной рейки-зазора.
     for (let i = 1; i <= eng.railCount; i++) {
-      if (eng.rKind[i] === kind && eng.rUsed[i] + length <= eng.rCap[i] + EPS) return i;
+      if (eng.rKind[i] !== kind || eng.rUsed[i] + length > eng.rCap[i] + EPS) continue;
+      if (!requiresClearance(eng, idx) || eng.rClu[i]) return i;
+      const inPlan = new Array(eng.railCount + 1).fill(false);
+      const taken = new Array(eng.railCount + 1).fill(false);
+      if (findClearanceRail(eng, i, inPlan, taken) !== 0) return i;
     }
     return 0;
+  }
+
+  // DistributeAnalogChannels (этап 2.2): распределение аналоговых барьеров
+  // (строки 49-52) по модулям TC/AI по количеству каналов. Назначает
+  // mAnalogOwner у барьеров — они размещаются вместе с модулем-владельцем.
+  // Только предупреждения (gWarn) при переполнении; размещение не влияет.
+  function distributeAnalogChannels(eng, fam, dirType) {
+    const mods = eng.mods;
+    const n = mods.length;
+    if (n <= 0) return;
+
+    const isBar220Dir = (m) => m.isBar && !m.mPlaced && !m.mSep && m.fam === fam && m.anDir === dirType && m.mAnalogOwner === 0;
+
+    // 1. Барьеры: собираем по fam + dirType, суммируем need.
+    const bars = [];
+    let totalNeed = 0;
+    for (let i = 0; i < n; i++) {
+      if (isBar220Dir(mods[i])) {
+        bars.push(i);
+        totalNeed += mods[i].ch;
+      }
+    }
+    if (bars.length === 0) return;
+
+    // 2. Модули: неразмещённые, не барьеры, не мультиплексоры с curCap > 0.
+    const modIdx = [];
+    const capA = [];
+    let totalCap = 0;
+    for (let i = 0; i < n; i++) {
+      const m = mods[i];
+      if (m.mPlaced || m.mSep || m.isBar || m.isMux) continue;
+      let curCap = 0;
+      if (dirType === DIR_AI_AO) {
+        if (m.fam === FAM_AI) curCap = m.capAI + m.capAO;
+        else if (m.fam === FAM_TC) curCap = m.capAO;
+      } else if (m.fam === fam) {
+        curCap = m.capAI;
+      }
+      if (curCap > 0) {
+        modIdx.push(i);
+        capA.push(curCap);
+        totalCap += curCap;
+      }
+    }
+    if (modIdx.length === 0) {
+      eng.warnings.push(`Аналоговые каналы: нет модулей для ${bars.length} барьер(а/ов). Барьеры не назначены.`);
+      return;
+    }
+
+    // 3. Подсчёт старых каналов (Pass 2: row 51, RTD>AI) у каждого модуля.
+    const usedA = new Array(modIdx.length).fill(0);
+    const cntA = new Array(modIdx.length).fill(0);
+    for (let k = 0; k < modIdx.length; k++) {
+      let oldAI = 0;
+      let oldCnt = 0;
+      for (let i = 0; i < n; i++) {
+        if (mods[i].mAnalogOwner !== modIdx[k] + 1) continue;
+        let countOld;
+        if (dirType === DIR_AI_AO) {
+          countOld = m_isBar(mods[i]) && mods[i].fam === FAM_AI && mods[i].anDir === DIR_AI;
+        } else {
+          countOld = mods[i].fam === fam && mods[i].anDir === dirType;
+        }
+        if (countOld) {
+          oldAI += mods[i].ch;
+          oldCnt++;
+        }
+      }
+      if (dirType === DIR_AI_AO && oldAI > mods[modIdx[k]].capAI) oldAI = mods[modIdx[k]].capAI;
+      usedA[k] = oldAI;
+      cntA[k] = oldCnt;
+      totalNeed += oldAI;
+    }
+
+    // 4. Сортировка барьеров по возрастанию ch (insertion sort, как VBA).
+    for (let i = 1; i < bars.length; i++) {
+      const tmp = bars[i];
+      let j = i - 1;
+      while (j >= 0 && mods[bars[j]].ch < mods[tmp].ch) {
+        bars[j + 1] = bars[j];
+        j--;
+      }
+      bars[j + 1] = tmp;
+    }
+
+    // 5. Назначение: минимизировать (usedA + ch) / capA; ничья — меньший cntA,
+    //    затем больший capA. Если ни один не вмещает — минимум score (overflow).
+    for (const bar0 of bars) {
+      const ch = mods[bar0].ch;
+      let best = -1;
+      let bestScore = Infinity;
+      for (let k = 0; k < modIdx.length; k++) {
+        if (capA[k] - usedA[k] >= ch) {
+          const score = (usedA[k] + ch) / capA[k];
+          let better = false;
+          if (best < 0) better = true;
+          else if (score < bestScore - EPS) better = true;
+          else if (Math.abs(score - bestScore) <= EPS) {
+            if (cntA[k] < cntA[best]) better = true;
+            else if (cntA[k] === cntA[best] && capA[k] > capA[best]) better = true;
+          }
+          if (better) {
+            best = k;
+            bestScore = score;
+          }
+        }
+      }
+      if (best < 0) {
+        // Ничья не вмещается — минимум score (переполнение, как в VBA).
+        bestScore = Infinity;
+        for (let k = 0; k < modIdx.length; k++) {
+          const score = (usedA[k] + ch) / capA[k];
+          if (score < bestScore) {
+            best = k;
+            bestScore = score;
+          }
+        }
+      }
+      mods[bar0].mAnalogOwner = modIdx[best] + 1;
+      usedA[best] += ch;
+      cntA[best]++;
+    }
+
+    // 6. Перелив: предупреждение.
+    let overflow = 0;
+    for (let k = 0; k < modIdx.length; k++) {
+      if (usedA[k] > capA[k]) overflow += usedA[k] - capA[k];
+    }
+    if (overflow > 0) {
+      eng.warnings.push(`Аналоговые каналы: требуется ${totalNeed} канал(ов); доступно ${totalCap}. Перелив: ${overflow} канал(ов).`);
+    }
+  }
+
+  // Вспомогательное: isBar (дублирует модульное поле для краткости).
+  const m_isBar = (m) => m.isBar;
+
+  // РазместитьЦепочку: сортировка цепочки по убыванию длины (вставками, как
+  // в VBA). Сортирует items[firstIdx..lastIdx]; items[firstIdx] — граница,
+  // может сдвигаться, если найдётся длиннее.
+  function sortChain(mods, items, firstIdx, lastIdx) {
+    if (firstIdx >= lastIdx) return;
+    for (let i = firstIdx + 1; i <= lastIdx; i++) {
+      const tmp = items[i];
+      let j = i - 1;
+      while (j >= firstIdx && mods[items[j] - 1].len < mods[tmp - 1].len) {
+        items[j + 1] = items[j];
+        j--;
+      }
+      items[j + 1] = tmp;
+    }
+  }
+
+  // РазместитьЦепочкуЗазора (этап 2.2а): CLU22-модули (неразмещённые, не
+  // разделённые, не барьерные) собираются с их аналоговыми владельцами
+  // (мультиплексоры/барьеры), сортируются по убыванию и размещаются
+  // цепочкой в один шкаф. При неудаче — обычная укладка (этап 2.2/3).
+  function placeClearanceChain(eng, state) {
+    const items1 = [null]; // 1-based для TryPlanBlocks/CommitPlan
+    let nMod = 0;
+    for (let idx = 1; idx <= eng.mods.length; idx++) {
+      const m = eng.mods[idx - 1];
+      if (!m.mPlaced && !m.mSep && !m.isBar && requiresClearance(eng, idx)) {
+        items1.push(idx);
+        nMod++;
+      }
+    }
+    if (nMod === 0) return;
+    // Аналоговые владельцы CLU22-модулей (мультиплексоры/барьеры).
+    for (let idx = 1; idx <= eng.mods.length; idx++) {
+      const m = eng.mods[idx - 1];
+      if (!m.mPlaced && !m.mSep && !m.isBar && requiresClearance(eng, idx)) {
+        for (let k = 1; k <= eng.mods.length; k++) {
+          if (eng.mods[k - 1].mAnalogOwner === idx && !eng.mods[k - 1].mPlaced) {
+            items1.push(k);
+          }
+        }
+      }
+    }
+    const n = items1.length - 1;
+    if (n > nMod) {
+      // Сортировка хвоста (аналоговых владельцев) по убыванию длины.
+      sortChain(eng.mods, items1, nMod + 1, n);
+    }
+    const blocks = new Array(n + 1).fill(1);
+    const cabKind = (c) => eng.rKind[(c - 1) * eng.gRailsTotal + 1];
+    // Приоритет 1: вся цепочка на одной рейке, минимальный остаток.
+    for (let c = 1; c <= eng.cabCount; c++) {
+      if (cabKind(c) !== 'M') continue;
+      const r = tryPlanBlocks(eng, c, 'M', items1, blocks, n, 1, state);
+      if (r.ok) {
+        commitPlan(eng, items1, blocks, n, r.plan);
+        return;
+      }
+    }
+    // Приоритет 2: обычная укладка в существующих шкафах.
+    for (let c = 1; c <= eng.cabCount; c++) {
+      if (cabKind(c) !== 'M') continue;
+      const r = tryPlaceGroupInCab(eng, c, 'M', items1.slice(1), blocks.slice(1), n, 1, state);
+      if (r.ok) return;
+    }
+    // Не разместилось цепочкой — остаток обработает этап 2.2/3.
   }
 
   function placeSingle(eng, idx) {
     const m = eng.mods[idx - 1];
     if (m.mPlaced) return;
     const kind = m.mSep ? 'S' : 'M';
-    let ri = findRail(eng, kind, m.len);
+    let ri = findRail(eng, kind, m.len, idx);
     if (!ri) {
       addCabinet(eng, kind);
-      ri = findRail(eng, kind, m.len);
+      ri = findRail(eng, kind, m.len, idx);
     }
     if (!ri) throw ioError(15, `Не найдено место для ${m.name} даже в новом шкафу`);
     placeModule(eng, idx, ri);
+    // Разметка CLU22 для одиночного размещения, как в РазместитьОдиночный.
+    if (requiresClearance(eng, idx) && !eng.rClu[ri]) {
+      eng.rClu[ri] = true;
+      const inPlan = new Array(eng.railCount + 1).fill(false);
+      const taken = new Array(eng.railCount + 1).fill(false);
+      const t = findClearanceRail(eng, ri, inPlan, taken);
+      if (t > 0) {
+        taken[t] = true;
+        eng.rClear[t] = true;
+        eng.rCap[t] = 0;
+      }
+    }
   }
 
   function placeGroupInExistingOrNewCab(eng, kind, items, state) {
@@ -587,6 +1004,119 @@
       // укладки точно нет (47). Выбор по hit последней попытки, как в VBA.
       throw ioError(res.hit ? 46 : 47, `Группа из ${n} элементов не помещается даже в пустой шкаф`);
     }
+  }
+
+  // ПроверитьКонфигурацию: полная проверка непротиворечивости результата
+  // размещения (коды 60-79 в VBA). Вызывается после этапа 3.
+  function checkInvariants(eng) {
+    const mods = eng.mods;
+    const n = mods.length;
+
+    // 60/61: все модули размещёны, mRail в пределах рейк.
+    for (let i = 0; i < n; i++) {
+      const m = mods[i];
+      if (!m.mPlaced) {
+        throw ioError(60, `Не размещены все модули: ${m.name} (позиция ${m.idx})`);
+      }
+      if (m.mRail < 1 || m.mRail > eng.railCount) {
+        throw ioError(61, `Модуль ${m.name} размещён на несуществующей рейке`);
+      }
+    }
+
+    // 62: аналоговый модуль и его владелец в одном шкафу.
+    for (let i = 0; i < n; i++) {
+      const owner = mods[i].mAnalogOwner;
+      if (owner > 0) {
+        const ownerMod = mods[owner - 1];
+        if (eng.rCab[mods[i].mRail] !== eng.rCab[ownerMod.mRail]) {
+          throw ioError(62, `Аналоговый модуль и владелец в разных шкафах`);
+        }
+      }
+    }
+
+    // 63/76/64/65/66/67/68: связки.
+    for (let b = 1; b <= eng.bundleCount; b++) {
+      const bd = eng.bundles[b];
+      if (!bd.placed || bd.cab < 1) {
+        throw ioError(63, `Не размещённая связка (модуль ${mods[bd.head - 1].name})`);
+      }
+      const cabId = bd.cab;
+      if (bd.ctrlCab === 0 && bd.dioOwner === 0 && bd.kind === 'M') {
+        if (isCabinetHasDio(eng, cabId)) {
+          throw ioError(76, `Реле не в шкафу с P410 и без DIO`);
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (mods[i].mBundle === b) {
+          if (eng.rCab[mods[i].mRail] !== cabId) {
+            throw ioError(64, `Модуль связки размещён в другом шкафу`);
+          }
+        }
+      }
+      if (bd.dioOwner > 0) {
+        if (eng.rCab[mods[bd.dioOwner - 1].mRail] !== cabId) {
+          throw ioError(65, `DIO и его реле в разных шкафах`);
+        }
+        if (bd.ctrlCab > 0) {
+          throw ioError(66, `Реле и DIO одновременно в P410`);
+        }
+      }
+      if (bd.ctrlCab > 0) {
+        if (bd.ctrlCab !== cabId) {
+          throw ioError(67, `Реле не в том шкафу P410`);
+        }
+        if (eng.cabCtrl[cabId] <= 0) {
+          throw ioError(68, `В шкафу нет P410`);
+        }
+      }
+    }
+
+    // 77/78: сумма ширин на рейке ≤ capacity и совпадает с rUsed.
+    if (eng.railCount >= 1) {
+      const sumLen = new Array(eng.railCount + 1).fill(0);
+      const cntRail = new Array(eng.railCount + 1).fill(0);
+      for (let i = 0; i < n; i++) {
+        sumLen[mods[i].mRail] += mods[i].len;
+        cntRail[mods[i].mRail]++;
+      }
+      for (let i = 1; i <= eng.railCount; i++) {
+        const tol = EPS * (cntRail[i] + 1);
+        if (sumLen[i] > eng.rCap[i] + tol) {
+          throw ioError(77, `Рейка ${i} (шкаф ${eng.rCab[i]}) переполнена: ${sumLen[i]} > ${eng.rCap[i]}`);
+        }
+        if (Math.abs(sumLen[i] - eng.rUsed[i]) > tol) {
+          throw ioError(78, `Расхождение суммы ширин рейки ${i}: rUsed ${eng.rUsed[i]} vs сумма ${sumLen[i]}`);
+        }
+      }
+    }
+
+    // 79: CLU22-рейки = рейк-зазоры в каждом шкафу.
+    for (let c = 1; c <= eng.cabCount; c++) {
+      let nClu = 0,
+        nClr = 0;
+      for (let i = 1; i <= eng.railCount; i++) {
+        if (eng.rCab[i] === c) {
+          if (eng.rClu[i]) nClu++;
+          if (eng.rClear[i]) nClr++;
+        }
+      }
+      if (nClu !== nClr) {
+        throw ioError(79, `Несовпадение CLU22: в шкафу ${c} CLU22-рейк ${nClu}, рейк-зазоров ${nClr}`);
+      }
+    }
+  }
+
+  // Есть ли в шкафу DIO (по модулю DIO32/DIO64) — для проверки 76.
+  function isCabinetHasDio(eng, cabId) {
+    if (eng.cabCtrl[cabId] > 0) return true;
+    for (let i = 0; i < eng.mods.length; i++) {
+      const m = eng.mods[i];
+      if (!m.mPlaced) continue;
+      if (m.grpType === TYP_DIO32 || m.grpType === TYP_DIO64) {
+        if (eng.rCab[m.mRail] === cabId) return true;
+      }
+    }
+    return false;
   }
 
   function placeControllerPair(ioEntry, bomEntry, catalog) {
@@ -631,6 +1161,11 @@
       rCap: [],
       rUsed: [],
       rPhys: [],
+      rCtrl: [],
+      rSwitch: [],
+      rClear: [],
+      rClu: [],
+      warnings: [],
       state: { nodes: 0 },
     };
     const mods = eng.mods;
@@ -646,6 +1181,55 @@
       }
     }
     const bundles = eng.bundles;
+
+    // DIO-барьеры (строки 53-55) назначаются в связки реле (BuildBundles):
+    // барьер идёт к реле того же типа (DI/DO), с тем же mSep и типом 220 мм,
+    // у которого осталось больше всего каналов (leftCh). Сортировка барьеров
+    // по возрастанию ch (как в VBA).
+    for (const relType of [TYP_DI, TYP_DO]) {
+      const bars = [];
+      for (let i = 0; i < mods.length; i++) {
+        if (mods[i].isBar && mods[i].fam === FAM_DIO && mods[i].barType === relType) bars.push(i);
+      }
+      // Сортировка по возрастанию ch (insertion sort, как VBA).
+      for (let i = 1; i < bars.length; i++) {
+        const tmp = bars[i];
+        let j = i - 1;
+        while (j >= 0 && mods[bars[j]].ch < mods[tmp].ch) {
+          bars[j + 1] = bars[j];
+          j--;
+        }
+        bars[j + 1] = tmp;
+      }
+      const leftCh = new Array(eng.bundleCount + 1);
+      for (let b = 1; b <= eng.bundleCount; b++) leftCh[b] = mods[bundles[b].head - 1].ch;
+      for (const bar0 of bars) {
+        const bar220 = isBarrier220(mods[bar0]);
+        let best = 0;
+        let bestAfter = Infinity;
+        for (let b = 1; b <= eng.bundleCount; b++) {
+          if (mods[bundles[b].head - 1].grpType !== relType) continue;
+          const head = mods[bundles[b].head - 1];
+          if (mods[bar0].mSep !== head.mSep) continue;
+          if (isBarrier220(head) !== bar220) continue;
+          if (leftCh[b] >= mods[bar0].ch) {
+            const afterCh = leftCh[b] - mods[bar0].ch;
+            if (afterCh < bestAfter) {
+              bestAfter = afterCh;
+              best = b;
+            }
+          }
+        }
+        if (best === 0) {
+          throw ioError(
+            30,
+            `Барьер «${mods[bar0].name}» (${mods[bar0].ch} канала) не подключается к реле ${relType === TYP_DI ? 'KDI' : 'KDO'} в шкафу`,
+          );
+        }
+        mods[bar0].mBundle = best;
+        leftCh[best] -= mods[bar0].ch;
+      }
+    }
 
     // ЭТАП 1: шкафы P410.
     while (eng.gCtrlRemain > 0) addCabinet(eng, 'M');
@@ -709,6 +1293,11 @@
         }
     }
 
+    // ЭТАП 2.2: распределение аналоговых барьеров по модулям (DistributeAnalogChannels).
+    // Сначала TC/RTD-барьеры (DIR_AI) и AI-барьеры (DIR_AI) → модули AI.
+    distributeAnalogChannels(eng, FAM_TC, DIR_AI);
+    distributeAnalogChannels(eng, FAM_AI, DIR_AI);
+
     // ЭТАП 2.2: привязка мультиплексоров (строка 47) к модулям AIO.1/AIO.3.
     const allowedOwner = (nm) => /AIO\.[13]\./.test(nm);
     const ownerMods = [];
@@ -731,6 +1320,14 @@
       ownerMods[best].cnt++;
       ownerMods[best].len += mods[mi - 1].len;
     }
+
+    // AI-барьеры строки 52 (DIR_AI_AO) → модули AI/AO (после привязки мультиплексоров).
+    distributeAnalogChannels(eng, FAM_AI, DIR_AI_AO);
+
+    // ЭТАП 2.2а: цепочка CLU22 (РазместитьЦепочкуЗазора). CLU22-модули
+    // собираются с аналоговыми владельцами и размещаются цепочкой до обычной
+    // аналоговой укладки. При неудаче — обычная укладка на этапах 2.2/3.
+    placeClearanceChain(eng, eng.state);
 
     // Аналоговые группы (модуль → мультиплексор).
     for (let i = 0; i < mods.length; i++) {
@@ -769,6 +1366,9 @@
       );
     }
 
+    // ПроверитьКонфигурацию: полная проверка непротиворечивости (60-79).
+    checkInvariants(eng);
+
     // Сборка отчёта в формате ВыгрузитьРаскладку.
     const itemsOut = mods.map((m) => ({
       idx: m.idx,
@@ -793,6 +1393,8 @@
         used_mm: eng.rUsed[i],
         capacity_mm: eng.rCap[i],
         physical_mm: eng.rPhys[i],
+        clearance: eng.rClear[i] === true,
+        clu: eng.rClu[i] === true,
       });
     }
     const perCab = {};
@@ -811,6 +1413,7 @@
       dialog: `Готово!\r\nШкафов задействовано: ${eng.cabCount}`,
       items: itemsOut,
       rails: railsOut,
+      warnings: eng.warnings,
     };
   }
 
@@ -819,12 +1422,16 @@
     buildModules,
     catalogMap,
     ioError,
+    checkInvariants,
+    distributeAnalogChannels,
+    placeClearanceChain,
     SERVICE_WIDTH,
     SERVICE_CHANNELS,
     DEF_ROWS,
     IO_ERRORS,
     PLAN_ITEM_LIMIT,
     PLAN_CABINET_LIMIT,
+    CLEARANCE_TAG,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.placement = api;

@@ -1,4 +1,4 @@
-// Регрессия: check_schema в roadmap/tools/verify_roadmap.py обязан проверять
+// Регрессия: check_schema в acceptance/tools/verify_acceptance.py обязан проверять
 // свойства вне `properties` по схеме additionalProperties (а не пропускать их).
 // Раньше при additionalProperties: {$ref} / {type} лишние ключи не проверялись.
 const assert = require('node:assert/strict');
@@ -8,7 +8,7 @@ const { ROOT } = require('./helpers');
 
 const PROBE = `
 import importlib.util
-spec = importlib.util.spec_from_file_location('vr', 'roadmap/tools/verify_roadmap.py')
+spec = importlib.util.spec_from_file_location('vr', 'acceptance/tools/verify_acceptance.py')
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 # Тип свойства вне properties должен проверяться.
 try:
@@ -34,7 +34,7 @@ except AssertionError:
 print('additionalProperties checked')
 `;
 
-test('verify_roadmap.check_schema проверяет additionalProperties', () => {
+test('verify_acceptance.check_schema проверяет additionalProperties', () => {
   const out = execFileSync('python3', ['-c', PROBE], { cwd: ROOT, encoding: 'utf8' });
   assert.match(out, /additionalProperties checked/);
 });

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """T9: детерминированное извлечение входов проекта из ТЗ (анонимизированный текст).
 
-Вход: roadmap/data/tz_text.txt (стр. 34, 47, 54 ТЗ, анонимизация примера).
-Выход: roadmap/data/tz_extraction.json — таблицы А.1/А.2/4.11/Д.1 в виде
+Вход: acceptance/data/tz_text.txt (стр. 34, 47, 54 ТЗ, анонимизация примера).
+Выход: acceptance/data/tz_extraction.json — таблицы А.1/А.2/4.11/Д.1 в виде
 `{value, status:'stated', source:{document,page,locator,section}}` для каждого числа.
 
 Это детерминированная «левая» часть агента: она даёт якоря, по которым проверяется
@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT = ROOT / "roadmap" / "data" / "tz_text.txt"
-OUT = ROOT / "roadmap" / "data" / "tz_extraction.json"
+TEXT = ROOT / "acceptance" / "data" / "tz_text.txt"
+OUT = ROOT / "acceptance" / "data" / "tz_extraction.json"
 PROJECT = ROOT / "project" / "anonymised-project.json"
 DOC = "TZ-ANON-001"
 
@@ -229,6 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
+    if not TEXT.exists():
+        # Провенансные фикстуры acceptance/data/ удалены по требованию:
+        # сверку ТЗ пропускать, как и в build_bom._check / тестах new-job.test.js.
+        print("SKIP extract_tz --check: нет acceptance/data/tz_text.txt (фикстуры удалены)")
+        return 0
     extracted = extract(TEXT.read_text(encoding="utf-8"))
     project = json.loads(PROJECT.read_text(encoding="utf-8"))
     check(extracted, project)

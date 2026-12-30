@@ -32,17 +32,28 @@ ROOT = Path(__file__).resolve().parents[1]
 TKP = ROOT / "tkp"
 sys.path.insert(0, str(TKP))
 
-from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.shared import Pt
-from generate_tkp import (
-    find_default_template,
-    format_number,
-    generate_tkp,
-    open_word_template,
-    populate_spec_table,
-    read_project,
-    set_bookmark_text,
-)
+try:
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.shared import Pt
+    from generate_tkp import (
+        find_default_template,
+        format_number,
+        generate_tkp,
+        open_word_template,
+        populate_spec_table,
+        read_project,
+        set_bookmark_text,
+    )
+except ModuleNotFoundError:  # отсутствует в системном python3 без .venv
+    RT = None
+    Pt = None
+    find_default_template = None
+    format_number = None
+    generate_tkp = None
+    open_word_template = None
+    populate_spec_table = None
+    read_project = None
+    set_bookmark_text = None
 from work_lines import compute_work_lines, read_work_inputs
 
 PROJECT = ROOT / "project" / "anonymised-project.json"
@@ -720,6 +731,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
+    if RT is None or Pt is None:
+        # Зависимость (.venv python-docx) отсутствует — пропускать, как в
+        # write_positions / build_bom._check.
+        print("SKIP build_tkp_full --check: нет python-docx (нужен .venv по AGENTS)")
+        return 0
     project = json.loads(args.project.read_text(encoding="utf-8"))
     # Раскладка живёт в самом проекте; отдельный placement.json — только
     # запасной вариант для проектов без раздела placement.

@@ -387,7 +387,7 @@ class SyncAssetsTest(unittest.TestCase):
 
 
 class OoxmlHelperTests(unittest.TestCase):
-    """Unit tests for the low-level OOXML helpers (roadmap #8)."""
+    """Unit tests for the low-level OOXML helpers (acceptance #8)."""
 
     def test_replace_zip_part_rejects_an_unknown_member(self):
         with TemporaryDirectory() as tmp:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CAT = ROOT / "project" / "catalog.json"
-DIFF = ROOT / "roadmap" / "data" / "catalog_diff.json"
+DIFF = ROOT / "acceptance" / "data" / "catalog_diff.json"
 
 
 class TestCatalog(unittest.TestCase):

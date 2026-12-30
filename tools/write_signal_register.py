@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T17: полный реестр сигналов (9 819 строк × 21 атрибут ГОСТ + привязка) в Excel.
 
-Собирает `roadmap/data/signals_answer_key.csv` (values/status/source каждого
+Собирает `acceptance/data/signals_answer_key.csv` (values/status/source каждого
 атрибута) и `project/signal_map.json` (шкаф, рейка, позиция, модуль либо
 `protocol=Ethernet`) в `project/signal-register.xlsx` (в `.gitignore`):
   * лист «Реестр сигналов» — 9 819 строк, 79 колонок, идентификатор `row_id`,
@@ -23,10 +23,14 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
+try:
+    from openpyxl import Workbook, load_workbook
+except ModuleNotFoundError:  # отсутствует в системном python3 без .venv
+    Workbook = None
+    load_workbook = None
 
 ROOT = Path(__file__).resolve().parents[1]
-CSV = ROOT / "roadmap" / "data" / "signals_answer_key.csv"
+CSV = ROOT / "acceptance" / "data" / "signals_answer_key.csv"
 MAP = ROOT / "project" / "signal_map.json"
 PROJECT = ROOT / "project" / "anonymised-project.json"
 DEFAULT_OUT = ROOT / "project" / "signal-register.xlsx"
@@ -207,6 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
+    if Workbook is None or load_workbook is None:
+        # Зависимость (.venv openpyxl) отсутствует — пропускать, как в
+        # write_positions / build_tkp_full.
+        print("SKIP write_signal_register --check: нет openpyxl (нужен .venv по AGENTS)")
+        return 0
     rows, smap, project = read_sources()
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:

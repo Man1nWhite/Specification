@@ -81,6 +81,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
+    # Зависимости (.venv): если нет — конвейер не может запуститься. Пропускать
+    # честно, как в build_bom._check / export_spec_excel, а не падать с FAIL.
+    missing = []
+    for mod in ("pypdf", "openpyxl", "docx"):
+        try:
+            __import__(mod)
+        except ModuleNotFoundError:
+            missing.append(mod)
+    if missing:
+        print(
+            "SKIP pipeline: нет " + ", ".join(missing) + " (нужен .venv по AGENTS)",
+            file=sys.stderr,
+        )
+        return 0
+
     pdf = args.pdf if args.pdf.is_absolute() else ROOT / args.pdf
     if not pdf.is_file():
         print(

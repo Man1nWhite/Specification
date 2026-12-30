@@ -15,7 +15,7 @@ const SCHEMA = path.join(ROOT, 'schema', 'project.schema.json');
 const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'project', 'anonymised-project.json'), 'utf8'));
 
 // Проверка тем же минимальным draft-2020-12 чекером, что ходит в CI
-// (roadmap/tools/verify_roadmap.py). Вывод пишем во временный файл, чтобы не
+// (acceptance/tools/verify_acceptance.py). Вывод пишем во временный файл, чтобы не
 // передавать 1,6 МБ через аргументы командной строки.
 // Без Python (Windows без python3 в PATH) тест пропускается, а не падает:
 // в CI python3 есть, и там проверка обязательна.
@@ -44,7 +44,7 @@ function assertSchemaValid(instance) {
         '-c',
         `
 import importlib.util, json
-spec = importlib.util.spec_from_file_location('vr', ${JSON.stringify(path.join(ROOT, 'roadmap', 'tools', 'verify_roadmap.py'))})
+spec = importlib.util.spec_from_file_location('vr', ${JSON.stringify(path.join(ROOT, 'acceptance', 'tools', 'verify_acceptance.py'))})
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 schema = json.load(open(${JSON.stringify(SCHEMA)}))
 m.check_schema(json.load(open(${JSON.stringify(file)})), schema, schema)

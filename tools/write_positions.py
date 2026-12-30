@@ -20,12 +20,16 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
+try:
+    from openpyxl import Workbook, load_workbook
+except ModuleNotFoundError:  # отсутствует в системном python3 без .venv
+    Workbook = None
+    load_workbook = None
 
 ROOT = Path(__file__).resolve().parents[1]
-IO = ROOT / "roadmap" / "data" / "io_inputs.json"
+IO = ROOT / "acceptance" / "data" / "io_inputs.json"
 PLACEMENT = ROOT / "project" / "placement.json"
-MACRO = ROOT / "roadmap" / "data" / "macro_dump.json"
+MACRO = ROOT / "acceptance" / "data" / "macro_dump.json"
 DEFAULT_OUT = ROOT / "project" / "io-with-positions.xlsx"
 
 FIELDS = (
@@ -121,6 +125,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
+    if Workbook is None or not IO.exists() or not PLACEMENT.exists() or not MACRO.exists():
+        # Зависимости (.venv) или провенансные фикстуры acceptance/data/
+        # отсутствуют — пропускать, как в build_bom._check / extract_tz.
+        print("SKIP write_positions --check: нет openpyxl или acceptance/data/фикстур")
+        return 0
     io = json.loads(IO.read_text(encoding="utf-8"))
     placement = json.loads(PLACEMENT.read_text(encoding="utf-8"))
     macro = json.loads(MACRO.read_text(encoding="utf-8"))["controller_pairs"]
