@@ -9,10 +9,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  // AIO.1/AIO.2/AIO.3 визуально одного семейства: classifyItem относит AIO.3
+  // к aio2, поэтому отдельной записи для AIO.3 здесь нет.
   const FAMILIES = {
     aio1: { label: 'AIO.1', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
-    aio2: { label: 'AIO.2', fill: '#eaa6c5', stroke: '#bf7095', ink: '#3d1729' },
-    aio3: { label: 'AIO.3', fill: '#d580ac', stroke: '#a34f7b', ink: '#2b0d1d' },
+    aio2: { label: 'AIO.2/AIO.3', fill: '#eaa6c5', stroke: '#bf7095', ink: '#3d1729' },
     kdi: { label: 'KDI', fill: '#b9d9b5', stroke: '#7aa575', ink: '#173614' },
     kdo: { label: 'KDO', fill: '#cdbce8', stroke: '#937bbf', ink: '#241442' },
     dio: { label: 'DIO / IKD', fill: '#a8c8eb', stroke: '#6895c4', ink: '#0e2a47' },

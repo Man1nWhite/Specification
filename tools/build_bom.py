@@ -4,7 +4,7 @@
 Это недостающее звено между ТЗ и документами: раскладка (`src/placement.js`) и
 спецификация (Word/Excel) читают количества по строкам 23–56 листа «1», а не
 сами сигналы. В finished job их считал конфигуратор Excel формулами
-`1!D23:D56`; формулы сохранены в `roadmap/data/io_inputs.json`
+`1!D23:D56`; формулы сохранены в `acceptance/data/io_inputs.json`
 (`controller_pairs.*.params`) и здесь переведены в обычный Python — без Excel,
 без VBA и без кэша формул.
 
@@ -23,8 +23,8 @@
 
 Сверки (`--check`, только stdlib + локальные фикстуры):
 
-1. 11 книг `roadmap/data/io_inputs.json` → количества совпадают с кэшем
-   `roadmap/data/bom.json` (0 расхождений);
+1. 11 книг `acceptance/data/io_inputs.json` → количества совпадают с кэшем
+   `acceptance/data/bom.json` (0 расхождений);
 2. `plan_columns` по Табл. А.2 (без/с резервом, HART) → столбцы O/Q/U/W/AB
    совпадают с фактическими в 11 книгах;
 3. finished job: пересчёт по книгам даёт ровно `specification` проекта
@@ -48,8 +48,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PROJECT = ROOT / "project" / "anonymised-project.json"
-IO_INPUTS = ROOT / "roadmap" / "data" / "io_inputs.json"
-BOM = ROOT / "roadmap" / "data" / "bom.json"
+IO_INPUTS = ROOT / "acceptance" / "data" / "io_inputs.json"
+BOM = ROOT / "acceptance" / "data" / "bom.json"
 
 # Артикул каждой строки листа «1» (C23:C56). Таблица одинакова во всех 11 книгах
 # finished job — проверяется в --check, поэтому новые объекты берут её отсюда.
@@ -868,7 +868,7 @@ def plan_columns(totals: dict) -> dict:
 
 
 def bom_entry(rows: dict[int, float], params: dict) -> dict[str, float]:
-    """Количества по артикулам (формат roadmap/data/bom.json)."""
+    """Количества по артикулам (формат acceptance/data/bom.json)."""
     out: dict[str, float] = {}
     for row, qty in sorted(rows.items()):
         if not qty:
@@ -906,7 +906,7 @@ def pairs_of(project: dict) -> dict:
     """Матрицы листа «1» по парам.
 
     У проектов из `new_job.py` матрица своя (раздел `io_inputs`); у finished job
-    её в файле нет — тогда берётся `roadmap/data/io_inputs.json`, тот же вход,
+    её в файле нет — тогда берётся `acceptance/data/io_inputs.json`, тот же вход,
     на котором проверен перенос формул (пересчёт даёт 206 строк спецификации).
     """
     own = (project.get("io_inputs") or {}).get("controller_pairs") or {}
@@ -930,7 +930,7 @@ def specification_rows(project: dict) -> list[dict]:
     if not pairs:
         raise ValueError(
             "в проекте нет раздела io_inputs (матрица листа «1») и не найден "
-            "roadmap/data/io_inputs.json — сначала tools/new_job.py"
+            "acceptance/data/io_inputs.json — сначала tools/new_job.py"
         )
     table = service_table(project)
     rows: list[dict] = []
@@ -1023,6 +1023,11 @@ def apply(project: dict) -> dict:
 
 
 def _check() -> None:
+    if not IO_INPUTS.exists() or not BOM.exists():
+        # Провенансные фикстуры acceptance/data/ удалены по требованию:
+        # сверку с кэшем книги пропускать, как и в тестах new-job.test.js.
+        print("SKIP _check: нет acceptance/data/io_inputs.json (фикстуры удалены)")
+        return
     io = json.loads(IO_INPUTS.read_text(encoding="utf-8"))
     expected = json.loads(BOM.read_text(encoding="utf-8"))
     project = json.loads(PROJECT.read_text(encoding="utf-8"))

@@ -22,11 +22,21 @@
 | `tests/` | `node:test`; общий помощник — `helpers.js` (разбор XML, демо-проект, оракул `layoutProblems`). Карта: `app.test.js` — сквозные тесты собранной страницы в jsdom; `core.test.js` — утилиты модели (количества, `fit`/`wrapText`, `rasterScale`, `routeBand`, `makeResolvers`); `layout.test.js` — геометрия: блоки, помещения, высоты, порядок рядов; `persistence.test.js` — сохранение/загрузка, `normalizeState`/`serializeState`; `render.test.js` — SVG и Draw.io: корректность XML, подписи, экранирование; `routing.test.js` — свойства чертежа оракулом из `helpers.js`; `backup.test.js` — пины опорных маршрутов backup; `serve.test.js` — локальный сервер; `repo.test.js` — свежесть сборки и автономность страницы; `placement-unit.test.js` — модульные тесты `src/placement.js` (каталог, коды ошибок); `placement-widths.test.js` — встроенные ширины/каналы против `Service!H` публичной книги-примера и каталога finished job, демо-пример даёт сохранённые 3 шкафа / 12 реек / 205 позиций; `core-exports.test.js` — экспортные функции `src/core.js`: сводная спецификация и CSV сводки/сигналов, нормализация `io` и опросного листа, `matchCabinetKp`, `makeResolvers` без шкафов, загрузка `core.js` без CommonJS; `io-ui.test.js` — вкладка «Раскладка IO» (расчёт, коды ошибок, чертёж, сохранение ввода); `project-file.test.js` — общий файл проекта v2 и provenance; `benchmark.test.js` — валидность профилей бенчмарка (плотный проект, дефекты чертежа, адекватность замеров — без порогов времени). |
 | `scripts/` | `build.js` (сборка `index.html`), `vendor.js` (обновить `vendor/`), `serve.js` (локальный сервер), `benchmark-routing.js` (замер модели и SVG плотного проекта без браузера), `place-project.js` (раскладка файла проекта: `src/placement.js` на `io_inputs` + спецификации → `placement`, шкафы, `saved_D21`, `tkp.G10`; `--check --io <матрица.json>` сверяет с сохранённым выводом макроса item-by-item), `context.js` (карта бюджета контекста: `map`, `slice`, `check`). |
 | `schema/`, `project/` | Схема и фикстуры общего файла проекта (`project.schema.json`, `anonymised-project.json`). |
+| `acceptance/` | Приёмочная документация и оффлайн-проверки: `acceptance-report.md` (отчёт по T8–T25), `schema/` (копия `project.schema.json`), `tools/verify_acceptance.py` (гейты T1–T8, `--data <dir>` для произвольного набора фикстур). Провенансные фикстуры (`data/`) удалены после приёмки — инструмент работает с новыми данными. |
+| `io-vba/` | Исходные документы finished job (локальный вход, в `.gitignore`) и оракул укладчика `tools/plan-spec.py`. |
+| `tkp/` | Генератор ТКП на Python (`generate_tkp.py`), шаблон Word, `Module1.bas`, тесты (unittest) и синхронизация активов (`tools/sync_assets.py`). |
 
 ## Команды
 
 ```bash
 npm ci              # один раз: зависимости для тестов и сборки
+# Python-зависимости для конвейера (tools/) и генераторов ТКП (tkp/) — в локальном .venv:
+python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt -r tkp/requirements.txt -r tkp/requirements-dev.txt
+# Тесты с Python-пробой берут интерпретатель с pypdf/openpyxl/docx так:
+# tests/new-job.test.js — автоподбор .venv/bin/python, иначе python3 (иначе честный skip);
+# остальные (tests/questionnaire.test.js, tests/schema-roundtrip.test.js) — через PYTHON:
+# PYTHON=.venv/bin/python3 npm test. Без зависимостей пробы пропускаются.
+# В CI зависимости устанавливаются напрямую (pip install -r tools/requirements.txt -r tkp/requirements.txt).
 npm run lint        # ESLint для JavaScript; запускается также в CI
 npm run format:check # Prettier для src/tests/scripts (*.js); npm run format — записать
 npm test            # все тесты; должны проходить перед каждым коммитом, ожидаемых падений нет
@@ -48,8 +58,8 @@ npm run context:check # гейт: рукописный src/ читается ц�
   закоммиченный `index.html` с результатом сборки: если файл устарел, тесты падают.
 - **Чтение репозитория ограничено рамками окружения, а не репозитория**: `read_file` отдаёт только начало и конец
   файла больше 256 КБ и не больше 10 000 строк за вызов, а вывод bash обрезается до 20 000 символов на поток.
-  86 % байт репозитория — фикстуры в `project/`, поэтому «прочитать всё» невозможно. `npm run context` печатает
-  карту: `READ` — читается целиком (число файлов, токенов и долю байт печатает `npm run context`), `SLICE` — только окнами
+  Около 33 % байт репозитория — данные и фикстуры (`project/` и `acceptance/`), поэтому «прочитать всё» невозможно.
+  `npm run context` печатает карту: `READ` — читается целиком (число файлов, токенов и долю байт печатает `npm run context`), `SLICE` — только окнами
   (`node scripts/context.js slice <файл> --lines A-B | --key K | --grep R | --head N | --tail N`, потолок
   16 000 символов с запасом под обрезку bash), `SKIP` — не читать вовсе (`index.html`, `src/styles.css`,
   `package-lock.json`, `vendor/`): источник доступен напрямую, а чтение тратит контекст впустую.

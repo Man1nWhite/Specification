@@ -3,7 +3,7 @@
 
 Для каждой из 11 книг `io-vba/Projects/2026-11-23` загружает исходник с
 `keep_vba=True`, проверяет что лист «1 расположение» пуст, записывает таблицу
-позиций из `project/placement.json` (идентичную `roadmap/data/macro_dump.json`),
+позиций из `project/placement.json` (идентичную `acceptance/data/macro_dump.json`),
 сохраняет в `project/filled/<KP>.xlsm` и после переоткрытия проверяет:
   * «1 расположение» — item-by-item against saved macro output;
   * «1» и «Service» — все ячейки (значения и формулы) без изменения;
@@ -34,7 +34,7 @@ from write_signal_register import headers, read_sources, row_line
 ROOT = Path(__file__).resolve().parents[1]
 BOOKS = ROOT / "io-vba" / "Projects" / "2026-11-23"
 PLACEMENT = ROOT / "project" / "placement.json"
-MACRO = ROOT / "roadmap" / "data" / "macro_dump.json"
+MACRO = ROOT / "acceptance" / "data" / "macro_dump.json"
 DEFAULT_OUT = ROOT / "project" / "filled"
 FIELDS = (
     "idx",

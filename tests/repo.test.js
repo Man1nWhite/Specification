@@ -116,3 +116,26 @@ test('встроенные стили не закрывают <style> раньш
   assert.equal(doc.styleSheets[0].cssRules.length, 1, 'CSS разобран как одно правило');
   dom.window.close();
 });
+
+test('CLI: node scripts/build.js пересобирает index.html', () => {
+  const out = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.js')], { cwd: ROOT, encoding: 'utf8' });
+  assert.match(out, /index\.html.*КБ/, 'CLI выводит размер собранной страницы');
+  // Сборка соответствует исходникам.
+  const html = read(OUT);
+  assert.equal(html, build(), 'index.html соответствует исходникам после CLI-сборки');
+});
+
+test('CLI: node scripts/build.js --dev использует development-React', () => {
+  const out = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.js'), '--dev'], { cwd: ROOT, encoding: 'utf8' });
+  assert.match(out, /development-сборка React/, '--dev включает development-сборку');
+  // Восстанавливаем production-сборку.
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.js')], { cwd: ROOT });
+});
+
+test('CLI: node scripts/vendor.js копирует библиотеки в vendor/', () => {
+  const out = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'vendor.js')], { cwd: ROOT, encoding: 'utf8' });
+  for (const dest of Object.keys(FILES)) {
+    assert.match(out, new RegExp(dest.replace('.', '\\.')), `vendor/${dest} скопирован`);
+    assert.ok(fs.existsSync(path.join(ROOT, 'vendor', dest)), `vendor/${dest} существует`);
+  }
+});

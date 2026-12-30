@@ -1,4 +1,4 @@
-"""Shared test utilities for the ТКП generator test-suite (roadmap #13).
+"""Shared test utilities for the ТКП generator test-suite (acceptance #13).
 
 The VBA and Python engines are exercised against the same inputs and compared
 row-for-row. These helpers keep that comparison faithful (integral floats from

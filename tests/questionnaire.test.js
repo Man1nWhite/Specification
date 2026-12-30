@@ -66,11 +66,11 @@ function runPy(script, args) {
 function validateProjectSchema(projectPath) {
   const code = `
 import json, sys
-sys.path.insert(0, 'roadmap/tools')
-import verify_roadmap
+sys.path.insert(0, 'acceptance/tools')
+import verify_acceptance
 schema = json.loads(open('schema/project.schema.json', encoding='utf-8').read())
 proj = json.loads(open(${JSON.stringify(projectPath)}, encoding='utf-8').read())
-verify_roadmap.check_schema(proj, schema, schema)
+verify_acceptance.check_schema(proj, schema, schema)
 `;
   execFileSync(PYTHON, ['-c', code], { cwd: ROOT, stdio: 'pipe' });
 }

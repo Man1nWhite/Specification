@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Импорт сохранённого вывода макроса IO в раздел placement проекта.
 
-Вход:  roadmap/data/macro_dump.json (реальный finished job, 11 книг).
+Вход:  acceptance/data/macro_dump.json (реальный finished job, 11 книг).
 Выход: project/placement.json (раздел общего файла проекта, status=derived).
 
 Команда проверки (T2):
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DUMP = ROOT / "roadmap" / "data" / "macro_dump.json"
+DUMP = ROOT / "acceptance" / "data" / "macro_dump.json"
 PROJECT = ROOT / "project" / "anonymised-project.json"
 OUT = ROOT / "project" / "placement.json"
 
@@ -123,7 +123,7 @@ def main(argv: list[str]) -> int:
     stats = check_groups(groups)
     placement = {
         "source": {
-            "document": "roadmap/data/macro_dump.json",
+            "document": "acceptance/data/macro_dump.json",
             "page": None,
             "locator": "controller_pairs",
             "section": None,

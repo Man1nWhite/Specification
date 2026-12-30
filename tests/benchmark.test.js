@@ -3,7 +3,7 @@
 // проверяются — результаты зависят от машины (см. README).
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { makeState, measure, PROFILES } = require('../scripts/benchmark-routing');
+const { makeState, measure, PROFILES, main } = require('../scripts/benchmark-routing');
 const { core, layoutProblems } = require('./helpers');
 
 test('профили бенчмарка строят схему без дефектов чертежа', () => {
@@ -18,6 +18,18 @@ test('профили бенчмарка строят схему без дефе�
   // Один и тот же проект при разной раскладке по рядам: число элементов совпадает.
   assert.equal(models[0].blocks.length, models[1].blocks.length, 'блоки совпадают у профилей');
   assert.equal(models[0].conns.length, models[1].conns.length, 'связи совпадают у профилей');
+});
+
+test('main() возвращает профили из бенчмарка', () => {
+  const out = main();
+  assert.equal(out.node, process.version, 'информация о узле');
+  assert.equal(out.platform, process.platform, 'платформа');
+  assert.equal(out.arch, process.arch, 'архитектура');
+  for (const p of PROFILES) {
+    assert.ok(out[p.name], `профиль «${p.name}» есть в выводе`);
+    assert.ok(out[p.name].blocks > 0, `профиль «${p.name}»: блоки измерены`);
+    assert.ok(out[p.name].connections > 0, `профиль «${p.name}»: связи измерены`);
+  }
 });
 
 test('измерение возвращает конечные перцентили и честные счётчики', () => {

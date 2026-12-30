@@ -72,12 +72,16 @@ function measure(state, { warmup = 30, iterations = 300 } = {}) {
   };
 }
 
-if (require.main === module) {
+function main() {
   const out = { node: process.version, platform: process.platform, arch: process.arch };
   PROFILES.forEach((p) => {
     out[p.name] = measure(makeState(p.blocksPerRow));
   });
-  console.log(JSON.stringify(out, null, 2));
+  return out;
 }
 
-module.exports = { makeState, measure, PROFILES };
+if (require.main === module) {
+  console.log(JSON.stringify(main(), null, 2));
+}
+
+module.exports = { makeState, measure, PROFILES, main };

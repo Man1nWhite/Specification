@@ -8,7 +8,7 @@
 Команды приёмки (все зелёные):
 
 ```sh
-python3 roadmap/tools/verify_roadmap.py
+python3 acceptance/tools/verify_acceptance.py
 node --test tests/placement-match.test.js
 node --test tests/acceptance.test.js
 node --test tests/project-file.test.js
@@ -41,14 +41,14 @@ npm test
 92/92 и 22/22 якоря, 5 строк работ по `G16 = 920`), либо зафиксированы как
 согласованные решения владельца (25 шкафов D8, `tDS-718 CR` D7, каталожные
 различия и неизвестная цена D6). Gate-команда T8:
-`node --test tests/acceptance.test.js && python3 roadmap/tools/verify_roadmap.py`
-→ `ACCEPTANCE PASS …` и `ALL ROADMAP FIXTURES PASS`.
+`node --test tests/acceptance.test.js && python3 acceptance/tools/verify_acceptance.py`
+→ `ACCEPTANCE PASS …` и `ALL ACCEPTANCE FIXTURES PASS`.
 
 ---
 
 ## Продолжение (T9–T12): ТЗ → входы, Excel, реестр сигналов, Word ТКП
 
-На тех же 11 книгах finished job и `roadmap/data/tz_text.txt` (`TZ-ANON-001`, стр. 34/47/54)
+На тех же 11 книгах finished job и `acceptance/data/tz_text.txt` (`TZ-ANON-001`, стр. 34/47/54)
 добавлены четыре сквозных гейта; архитектурные решения A1–A4 зафиксированы в
 git-истории, открытых вопросов нет.
 
@@ -61,16 +61,16 @@ python3 tools/build_tkp_full.py --check
 
 | Шаг | Вход → выход | Приёмка | Ограничение / решение |
 |---|---|---|---|
-| T9 | `tz_text.txt` → `roadmap/data/tz_extraction.json` (11 пар, 12 итогов А.2, 5 якорей) | `TZ-EXTRACT PASS … 0 mismatches`; 9 819 строк answer key, 25 шкафов, `G16=920`, 92 HART mux / 22 CPU | A1: детерминированное извлечение проверяемых таблиц; поименные строки сигналов не выдумываются (D2/D3) |
+| T9 | `tz_text.txt` → `acceptance/data/tz_extraction.json` (11 пар, 12 итогов А.2, 5 якорей) | `TZ-EXTRACT PASS … 0 mismatches`; 9 819 строк answer key, 25 шкафов, `G16=920`, 92 HART mux / 22 CPU | A1: детерминированное извлечение проверяемых таблиц; поименные строки сигналов не выдумываются (D2/D3) |
 | T10 | `io_inputs.json` + `placement.json` → 11 IO-листов + 11 листов расположения | `EXCEL-WRITE PASS … D21=25; 1539/1539 items match saved macro output; KP-1 92/98/37` | A2: `openpyxl`, без Windows COM, исходные `.xlsm` не перезаписываются; фигуры VBA не генерируются |
 | T11 | `signals_answer_key.csv` + `placement.json` → `project/signal_map.json` | `SIGNAL-MAP PASS: 9819/9819 rows; 8899 physical -> family placement; 920 digital -> Ethernet (D4/D5); channel=null; 5248 relay channels >= 5176 DI/DO with reserve` | A3: привязка по семейству модуля; номера клемм не выдумываются (`channel=null`) |
 | T12 | `project/anonymised-project.json` + `placement.json` → `ТКП_полный.docx` | `TKP-FULL PASS: docx; Num=TZ-ANON-001; 206 spec rows; 25 cabinets / 200 rails / 1539 items; G16=920; total 41086977.50` | A4/D6: база `tkp/generate_tkp.py -p`, закладки и Приложение 3; `PriceBook_PLC`/`Service` и цены новых артикулов за владельцем |
 
-Все четыре команды входят в корневой `.github/workflows/merged-ci.yml` (job `roadmap-t9-t12`).
+Все четыре команды входят в корневой `.github/workflows/merged-ci.yml` (job `acceptance-t9-t12`).
 
 ---
 
-## Продолжение (T13–T16): исходный PDF, настоящие .xlsm, раскладка реек, cp1251
+## Продолжение (T13–T16): исходный PDF, настоящие .xlsm, раскладка реек, VBA-модуль
 
 Добавлено к приёмке E.11–E.13; решения A5–A7 зафиксированы в git-истории.
 
@@ -78,15 +78,15 @@ python3 tools/build_tkp_full.py --check
 python3 tools/anonymise_tz.py --check
 python3 tools/fill_books.py --check
 python3 tools/build_tkp_full.py --check
-python3 io-vba/tools/restore-bas.py --check
+python3 tkp/tools/sync_assets.py --check
 ```
 
 | Шаг | Вход → выход | Приёмка | Решение |
 |---|---|---|---|
-| T13 | `АСУ_ТП.pdf` (55 с.) → `roadmap/data/tz_text.txt` (стр. 34/47/54) | `TZ-ANON PASS … 7883 байт, байт-в-байт == tz_text.txt; TZ-ANON-001` | A5: `pypdf==7.4.2`, T9 воспроизводим из исходного PDF |
+| T13 | `АСУ_ТП.pdf` (55 с.) → `acceptance/data/tz_text.txt` (стр. 34/47/54) | `TZ-ANON PASS … 7883 байт, байт-в-байт == tz_text.txt; TZ-ANON-001` | A5: `pypdf==7.4.2`, T9 воспроизводим из исходного PDF |
 | T14 | 11 исходных `.xlsm` + `placement.json` → `project/filled/*.xlsm` | `BOOK-FILL PASS: 11 books; 1539/1539 items item-by-item vs macro_dump; D21=25; 25 cabinets; 200 rails; «1»/«Service»/vbaProject.bin unchanged` | A6: `openpyxl(keep_vba=True)`, исходники не перезаписываются |
 | T15 | `placement.json` → таблица «Раскладка по рейкам» в Word | `TKP-FULL PASS … 25 cabinets / 200 rails / 1539 items / 189209 mm used …` | A4: 200 строк из `placement[].rails`, фигуры VBA не выдумываются |
-| T16 | `Example.xlsm!xl/vbaProject.bin` → `Module1.bas` | `BAS-RESTORE PASS … 143963 байт, cp1251+CRLF, 4699 строк`; `VBA-LINT: ошибок 0, предупреждений 0` | A7: защита от потери кириллицы при сохранении cp1251 как UTF-8/U+FFFD; шаг в корневом CI |
+| T16 | `tkp/Module1.bas` → встроенный модуль `Gen_TKP.xlsm` (`vbaProject.bin`) | `python3 tkp/tools/sync_assets.py --check` → «Assets are in sync."; Module1.bas 30 253 байт / 629 строк, UTF-8 | A7: модуль лежит в репозитории текстом; sync_assets (синхронизация + `--check`, покрытие — `tkp/tests/test_sync_assets.py`) держит встроенный VBA равным `Module1.bas` и исключает потерю кириллицы при сохранении; проверка в наборе тестов tkp |
 
 ---
 
@@ -104,7 +104,7 @@ python3 tools/verify_all.py
 |---|---|---|---|
 | T17 | `signals_answer_key.csv` + `signal_map.json` → `project/signal-register.xlsx` | `SIGNAL-REGISTER PASS: 9819 rows × 79 cols; 206199 statuses (assumed 161713 / stated 44486 / ask_customer 0); 8899 physical / 920 Ethernet; channel=null; no tag coding` | A8: все 21 атрибут ГОСТ со `status`/`source` + привязка, без тегов и выдуманных клемм |
 | T18 | `project/anonymised-project.json` → вкладка «Сводка проекта» в `index.html` | `TZ-ANON-001`, 25 / 1539 / 9819 / 115 / 920 / `2257/759/3205/1064/920`; `npm test` 140/140 | A9: только чтение `state.sections`/`mergedSummary`, v1 и геометрия не меняются |
-| T19 | все фикстуры → 14 гейтов | `VERIFY-ALL PASS: 14/14 gates (T1–T25)` | Одна локальная команда; в CI отдельные джобы `roadmap-t9-t25`, `node`, `tkp`, `io-vba` |
+| T19 | все фикстуры → 15 гейтов | `VERIFY-ALL PASS: 15/15 gates (T1–T29)` | Одна локальная команда; в CI джобы `python` (verify_all, 15 гейтов), `node`, `coverage`, `audit` |
 
 ---
 
@@ -123,8 +123,8 @@ python3 tools/verify_all.py
 |---|---|---|---|
 | T20 | 11 `.xlsm` + `signals_answer_key.csv` + `signal_map.json` → `project/filled/*.xlsm` с листом «1 реестр сигналов» | `BOOK-FILL PASS: 11 books; 1539/1539 items item-by-item vs macro_dump; D21=25; 9819/9819 signal rows; 25 cabinets; 200 rails; «1»/«Service»/vbaProject.bin unchanged` | A10: поименный IO list в каждой книге по КП, исходники не меняются |
 | T21 | `placement.json` → таблица «Позиции модулей» в Word | `TKP-FULL PASS … 1539 items / 189209 mm used; 5248 relay channels; G16=920; total 41086977.50` | A10: 1 539 строк / 5 248 каналов item-by-item |
-| T22 | загруженный PDF ТЗ → `roadmap/data/tz_ingest_report.json` | `TZ-INGEST PASS: АСУ_ТП.pdf (55 с.); страницы {'47': 47, '34': 34, '54': 54}; 11 пар / 12 итогов / 5 якорей; 0 mismatches с проектом` | A11: страницы ищутся по маркерам, расхождения фиксируются в JSON, а не подменяются числами |
-| T19 | все фикстуры → 14 гейтов | `VERIFY-ALL PASS: 14/14 gates (T1–T25)` | Одна локальная команда; в CI джоб `roadmap-t9-t25` |
+| T22 | загруженный PDF ТЗ → `acceptance/data/tz_ingest_report.json` | `TZ-INGEST PASS: АСУ_ТП.pdf (55 с.); страницы {'47': 47, '34': 34, '54': 54}; 11 пар / 12 итогов / 5 якорей; 0 mismatches с проектом` | A11: страницы ищутся по маркерам, расхождения фиксируются в JSON, а не подменяются числами |
+| T19 | все фикстуры → 15 гейтов | `VERIFY-ALL PASS: 15/15 gates (T1–T29)` | Одна локальная команда; в CI джоб `python` (verify_all, 15 гейтов) |
 
 ---
 
@@ -144,4 +144,4 @@ python3 tools/verify_all.py
 | T23 | `signal_classes` → таблица «Структура сигналов» в Word | `TKP-FULL PASS … 115 signal classes / 9819 rows; 5248 relay channels; G16=920; total 41086977.50` | A12: 115 строк с ГОСТ-разделом, резервом, статусом и источником |
 | T24 | `project/anonymised-project.json` → таблица 25 шкафов в UI | `data-testid="merged-cabinets"` 25 строк, `KP-1-C1 … 752`; `npm test` 140/140 | A12: только чтение `state.sections`, `src/core.js` не меняется |
 | T25 | загруженный PDF → `tz_text.txt` + `tz_extraction.json` | `TZ-SYNC … (7883 байт)`; `TZ-ANON PASS …`, `TZ-EXTRACT PASS …`, 0 mismatches | A11: `--sync` пишет входы только при `status=matched` |
-| T19 | все фикстуры → 14 гейтов | `VERIFY-ALL PASS: 14/14 gates (T1–T25)` | Одна локальная команда; в CI джоб `roadmap-t9-t25` |
+| T19 | все фикстуры → 15 гейтов | `VERIFY-ALL PASS: 15/15 gates (T1–T29)` | Одна локальная команда; в CI джоб `python` (verify_all, 15 гейтов) |

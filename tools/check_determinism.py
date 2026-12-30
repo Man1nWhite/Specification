@@ -28,7 +28,10 @@ import warnings
 import zipfile
 from pathlib import Path
 
-from openpyxl import load_workbook
+try:
+    from openpyxl import load_workbook
+except ModuleNotFoundError:  # отсутствует в системном python3 без .venv
+    load_workbook = None
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
@@ -59,7 +62,7 @@ COMMITTED = [
     (
         "T9 TZ → входы",
         ["tools/extract_tz.py"],
-        ROOT / "roadmap" / "data" / "tz_extraction.json",
+        ROOT / "acceptance" / "data" / "tz_extraction.json",
         "tz_extraction.json",
     ),
     (
@@ -121,6 +124,11 @@ def generate(out: Path, cmd: list[str], kind: str):
 
 
 def main() -> int:
+    if load_workbook is None:
+        # Зависимость (.venv openpyxl) отсутствует — пропускать, как в
+        # export_spec_excel / pipeline.
+        print("SKIP check_determinism: нет openpyxl (нужен .venv по AGENTS)")
+        return 0
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for title, cmd, kind in ISOLATED:

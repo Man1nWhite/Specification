@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Канонический каталог Service + PriceBook_PLC и отчёт расхождений (T5).
 
-Вход:  roadmap/data/catalog_diff.json (полный внешний join по артикулу),
+Вход:  acceptance/data/catalog_diff.json (полный внешний join по артикулу),
        project/anonymised-project.json (catalog.articles).
 Выход: project/catalog.json; описания не «чинятся» молча, расхождения
        сохраняются списками only_service / only_pricebook / described_differently.
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIFF = ROOT / "roadmap" / "data" / "catalog_diff.json"
+DIFF = ROOT / "acceptance" / "data" / "catalog_diff.json"
 PROJECT = ROOT / "project" / "anonymised-project.json"
 OUT = ROOT / "project" / "catalog.json"
 
@@ -80,7 +80,7 @@ def build(diff: dict, project: dict) -> dict:
         }
     return {
         "source": {
-            "document": "roadmap/data/catalog_diff.json",
+            "document": "acceptance/data/catalog_diff.json",
             "page": None,
             "locator": "Service!E ↔ PriceBook_PLC!B",
             "section": None,

@@ -116,4 +116,70 @@ describe('bu-placement-view: высота корпуса', () => {
     door.y_to = 700;
     assert.ok(BPV.validatePlacement(e).some((m) => m.includes('выходит за дверцу')));
   });
+
+  it('отказывает при нецелом rail_idx или отсутствующей рейке', () => {
+    const d = load();
+    const mod = d.items.find((it) => it.zone === 'рейка');
+    mod.rail_idx = 1.5;
+    assert.ok(BPV.validatePlacement(d).some((e) => e.includes('нет рейки')));
+    const e = load();
+    e.items.find((it) => it.zone === 'рейка').rail_idx = 99;
+    assert.ok(BPV.validatePlacement(e).some((err) => err.includes('нет рейки')));
+  });
+
+  it('отказывает, если плата не помещается по высоте', () => {
+    const d = load();
+    d.plate_y = 9999;
+    d.cabinet.h = 400;
+    d.items.push({
+      zone: 'плата',
+      pos: 1,
+      article: 'П',
+      name: 'Плата',
+      count: 1,
+      x_from: 50,
+      x_to: 150,
+      width_mm: 100,
+      source: 'тест',
+    });
+    const errors = BPV.validatePlacement(d);
+    assert.ok(
+      errors.some((e) => e.includes('плата не помещается по высоте')),
+      errors.join('; '),
+    );
+  });
+
+  it('ловит модуль, выходящий за ширину платы', () => {
+    const d = load();
+    d.items.push({
+      zone: 'плата',
+      pos: 1,
+      article: 'П',
+      name: 'Плата',
+      count: 1,
+      x_from: 50,
+      x_to: 900,
+      width_mm: 850,
+      source: 'тест',
+    });
+    assert.ok(BPV.validatePlacement(d).some((e) => e.includes('выходит за ширину платы')));
+  });
+
+  it('рисует плату в SVG с подписью позиций', () => {
+    const d = load();
+    d.items.push({
+      zone: 'плата',
+      pos: 42,
+      article: 'П',
+      name: 'Плата',
+      count: 3,
+      x_from: 50,
+      x_to: 150,
+      width_mm: 100,
+      source: 'тест',
+    });
+    const svg = BPV.renderPlacementSvg(d);
+    assert.ok(svg.includes('#e4f5e0'), 'плата отрисована зелёным');
+    assert.ok(svg.includes('42×3'), 'подпись «поз×кол» есть');
+  });
 });

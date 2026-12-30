@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """T11: семейственная привязка строк сигналов к размещённым модулям.
 
-Вход: roadmap/data/signals_answer_key.csv (9 819 строк), project/placement.json
-(1 539 позиций), roadmap/data/io_inputs.json (шапки листа «1»).
+Вход: acceptance/data/signals_answer_key.csv (9 819 строк), project/placement.json
+(1 539 позиций), acceptance/data/io_inputs.json (шапки листа «1»).
 Выход: project/signal_map.json — для каждой строки answer key: шкаф, рейка,
 сторона, позиция и модуль из placement либо `protocol = Ethernet` (598 вибро +
 322 интерфейса, D4/D5). Номер клеммы (`channel`) намеренно `null`: платформа
@@ -21,9 +21,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSV = ROOT / "roadmap" / "data" / "signals_answer_key.csv"
+CSV = ROOT / "acceptance" / "data" / "signals_answer_key.csv"
 PLACEMENT = ROOT / "project" / "placement.json"
-IO = ROOT / "roadmap" / "data" / "io_inputs.json"
+IO = ROOT / "acceptance" / "data" / "io_inputs.json"
 OUT = ROOT / "project" / "signal_map.json"
 
 # Семейства модулей по source_row из src/placement.js (DEF_ROWS / FAM_*).
@@ -143,6 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
+    if not CSV.exists() or not PLACEMENT.exists() or not IO.exists():
+        # Провенансные фикстуры acceptance/data/ удалены по требованию:
+        # сверку с answer key пропускать, как в build_bom._check / extract_tz.
+        print("SKIP build_signal_map --check: нет acceptance/data/фикстур")
+        return 0
     with CSV.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     placement = json.loads(PLACEMENT.read_text(encoding="utf-8"))

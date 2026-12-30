@@ -4,7 +4,7 @@
 Ищет страницы с Табл. А.1/А.2, Табл. 4.11 и Табл. Д.1 по маркерам в тексте
 (не по фиксированным номерам), анонимизирует реквизиты,
 извлекает те же якоря и сверяет их с `project/anonymised-project.json`.
-Результат — `roadmap/data/tz_ingest_report.json` со статусом и списком
+Результат — `acceptance/data/tz_ingest_report.json` со статусом и списком
 расхождений: если новое ТЗ отличается, расхождения фиксируются, а не «чинятся»
 выдуманными числами.
 
@@ -28,9 +28,9 @@ from extract_tz import check, extract, extract_from_pages
 
 PDF = ROOT / "io-vba" / "Projects" / "2026-11-23" / "АСУ_ТП.pdf"
 PROJECT = ROOT / "project" / "anonymised-project.json"
-OUT = ROOT / "roadmap" / "data" / "tz_ingest_report.json"
-TZ_TEXT = ROOT / "roadmap" / "data" / "tz_text.txt"
-EXTRACTION = ROOT / "roadmap" / "data" / "tz_extraction.json"
+OUT = ROOT / "acceptance" / "data" / "tz_ingest_report.json"
+TZ_TEXT = ROOT / "acceptance" / "data" / "tz_text.txt"
+EXTRACTION = ROOT / "acceptance" / "data" / "tz_extraction.json"
 
 MARKERS = {
     47: "Итого  ШК — 10, ШУСО — 27, ШПР — 9, ШУ-НОВ — 1",

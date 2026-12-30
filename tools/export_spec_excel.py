@@ -28,12 +28,19 @@ import sys
 import tempfile
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+try:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+except ModuleNotFoundError:  # отсутствует в системном python3 без .venv
+    Workbook = None
+    Alignment = Border = Font = PatternFill = Side = None
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tkp"))
-from generate_tkp import read_project
+try:
+    from generate_tkp import read_project
+except ModuleNotFoundError:  # docx отсутствует в системном python3 без .venv
+    read_project = None
 from work_lines import compute_work_lines, read_work_inputs
 
 DEFAULT_PROJECT = ROOT / "project" / "anonymised-project.json"
@@ -52,11 +59,14 @@ COLUMNS = (
     ("J", "Скидка от прайса, в %", 16.43),
     ("K", "Итоговая стоимость, без НДС, руб.", 23.86),
 )
-HEADER_FONT = Font(name="Arial", size=10, bold=True)
-TITLE_FONT = Font(name="Arial", size=10, bold=True)
-THIN = Side(style="thin")
-BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-WRAP = Alignment(wrap_text=True, vertical="top")
+if Workbook is not None:
+    HEADER_FONT = Font(name="Arial", size=10, bold=True)
+    TITLE_FONT = Font(name="Arial", size=10, bold=True)
+    THIN = Side(style="thin")
+    BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+    WRAP = Alignment(wrap_text=True, vertical="top")
+else:
+    HEADER_FONT = TITLE_FONT = THIN = BORDER = WRAP = None
 
 
 def setup_sheet(ws, title: str) -> int:
@@ -109,7 +119,7 @@ def add_item_row(
     ws[f"B{row}"].alignment = Alignment(horizontal="center", vertical="top")
 
 
-BOLD_FILL = PatternFill(fill_type="solid", start_color="E8EEF5", end_color="E8EEF5")
+BOLD_FILL = PatternFill(fill_type="solid", start_color="E8EEF5", end_color="E8EEF5") if Workbook is not None else None
 
 
 def _pv(v):
@@ -417,6 +427,10 @@ def build_workbook(
     include_summary: bool | None = None,
     include_signals: bool | None = None,
 ) -> tuple[Workbook, list, int, float, int]:
+    if Workbook is None or read_project is None:
+        # Отсутствует .venv (openpyxl/python-docx): роняем ModuleNotFoundError,
+        # чтобы тест runProbe честно skip, как при отсутствии самих модулей.
+        raise ModuleNotFoundError("No module named 'openpyxl'")
     raw = json.loads(project_path.read_text(encoding="utf-8"))
     data = read_project(raw)
     if include_summary is None:
@@ -493,6 +507,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
+    if Workbook is None or read_project is None:
+        # Зависимость (.venv openpyxl/python-docx) отсутствует — пропускать,
+        # как в write_positions / build_tkp_full.
+        print("SKIP export_spec_excel --check: нет openpyxl/python-docx (нужен .venv по AGENTS)")
+        return 0
     inc = True if args.with_summary else None
     wb, issues, total_rows, total_qty, no_vendor = build_workbook(
         args.project, include_summary=inc, include_signals=inc

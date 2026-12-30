@@ -171,12 +171,17 @@ function createServer(root = ROOT, options = {}) {
   });
 }
 
-if (require.main === module) {
+function main() {
   const port = Number(process.env.PORT) || 8000;
   // По умолчанию — только loopback: HOST=0.0.0.0 включает доступ из сети
   // осознанно, и тогда сервер отдаёт лишь index.html, src/ и vendor/.
   const host = process.env.HOST || '127.0.0.1';
-  createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
+  const server = createServer().listen(port, host, () => console.log(`Structural Scheme: http://localhost:${port}/`));
+  return server;
 }
 
-module.exports = { createServer, resolveFile, headersFor, headersForRoot, inlineHashes };
+if (require.main === module) {
+  main();
+}
+
+module.exports = { createServer, resolveFile, headersFor, headersForRoot, inlineHashes, main };
