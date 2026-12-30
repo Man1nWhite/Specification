@@ -1041,6 +1041,18 @@
               },
               "physical_mm": {
                 "type": "number"
+              },
+              "clu": {
+                "type": "boolean",
+                "description": "CLU22-рейка: модуль шире посадочного места, соседний слот занят проставкой"
+              },
+              "ctrl_zone": {
+                "type": "boolean",
+                "description": "На рейке зарезервирована служебная зона контроллера P410 (224 мм)"
+              },
+              "switch_zone": {
+                "type": "boolean",
+                "description": "На рейке зарезервирована служебная зона маршрутизатора/коммутатора (224 мм)"
               }
             },
             "additionalProperties": false

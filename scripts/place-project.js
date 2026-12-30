@@ -237,15 +237,41 @@ function check(projectFile, ioFile) {
   );
 }
 
+// Рейки для сверки — только установленные: слот-проставка CLU22 занимает место
+// на монтажной панели, но DIN-рейки в нём нет. Макрос выводил её отдельной
+// рейкой с capacity_mm = 0, движок в список не включает вовсе — поэтому обе
+// стороны сравниваются без проставок. Служебные признаки движка (clu,
+// ctrl_zone, switch_zone) в выводе макроса отсутствуют: это новые данные для
+// отрисовки компоновки, на раскладку они не влияют.
+const RAIL_FLAGS = ['clearance', 'clu', 'ctrl_zone', 'switch_zone'];
+function installedRails(pair) {
+  return ((pair && pair.rails) || [])
+    .filter((r) => Number(r.capacity_mm) > 0)
+    .map((r) => {
+      const out = { ...r };
+      for (const key of RAIL_FLAGS) delete out[key];
+      return out;
+    });
+}
+function comparablePairs(pairs) {
+  const out = {};
+  for (const [kp, pair] of Object.entries(pairs || {})) {
+    const rails = installedRails(pair);
+    out[kp] = { ...pair, rails, rail_count: rails.length };
+  }
+  return out;
+}
+
 // Сравнение результата раскладки с сохранённым выводом макроса. Вынесено из
 // check(), чтобы проверить логику сверки без провенансных фикстур.
 // `before`/`after` — JSON-строки шкафов проекта до и после applyCabinets.
 function comparePlacement(section, expected, items, rails, cabinets, before, after) {
-  if (items !== 1539 || rails !== 200 || cabinets !== 25) {
-    throw new Error(`раскладка ${items} позиций / ${rails} реек / ${cabinets} шкафов`);
+  const expectedRails = Object.values(comparablePairs(expected.controller_pairs)).reduce((a, g) => a + g.rails.length, 0);
+  if (items !== 1539 || rails !== expectedRails || cabinets !== 25) {
+    throw new Error(`раскладка ${items} позиций / ${rails} реек / ${cabinets} шкафов (в сохранённой ${expectedRails} реек)`);
   }
   // Источник отличается намеренно (макрос против движка); сверяются данные.
-  if (!same(section.controller_pairs, expected.controller_pairs)) {
+  if (!same(comparablePairs(section.controller_pairs), comparablePairs(expected.controller_pairs))) {
     throw new Error('раскладка разошлась с project/placement.json');
   }
   if (section.total_items !== expected.total_items) {
