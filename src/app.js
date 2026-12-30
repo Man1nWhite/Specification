@@ -768,7 +768,7 @@
             bom[r.name] = (bom[r.name] || 0) + Number(r.qty);
           }
           const cat = P.catalogMap(state.sections && state.sections.catalog);
-          const out = P.placeControllerPair({ params }, bom, cat);
+          const out = P.placeControllerPairReport({ params }, bom, cat);
           setIoRes({ ok: true, out, catArticles, snapshot: JSON.stringify(targetIo) });
         } catch (e) {
           fail(typeof e.code === 'number' ? e.code : null, e.message);
@@ -1063,7 +1063,7 @@
             params['C' + c.row] = c.article;
           });
           try {
-            const out = P.placeControllerPair({ params }, bom, cat);
+            const out = P.placeControllerPairReport({ params }, bom, cat);
             cabinets += out.used_cabinets;
             rails += out.rail_count;
             items += out.total_items;

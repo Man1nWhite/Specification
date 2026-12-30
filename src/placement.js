@@ -1119,7 +1119,103 @@
     return false;
   }
 
-  function placeControllerPair(ioEntry, bomEntry, catalog) {
+  // Внутренний планировщик ещё использует отдельные пустые рейки-зазоры, чтобы
+  // сохранить совместимость с старым расчётом. В внешнем отчёте они
+  // компактизируются: CLU22-рейка остаётся между обычными рейками, а номера
+  // реек и side_index пересчитываются заново.
+  function orderClu22Side(rails) {
+    const clu = rails.filter((r) => r.clu);
+    if (!clu.length) return rails.slice();
+    const standard = rails.filter((r) => !r.clu);
+    if (standard.length < 2) return rails.slice();
+
+    if (standard.length >= clu.length + 1) {
+      // Базовая последовательность S, CLU, S, CLU, …, S даёт каждой
+      // CLU22-рейке обычную рейку слева и справа. Лишние обычные рейки
+      // делим поровну по краям группы, чтобы она оставалась по центру.
+      const extraCount = standard.length - clu.length - 1;
+      const leftCount = Math.ceil(extraCount / 2);
+      const left = standard.slice(0, leftCount);
+      const remaining = standard.slice(leftCount);
+      const base = [remaining[0]];
+      let at = 1;
+      for (const rail of clu) base.push(rail, remaining[at++]);
+      return [...left, ...base, ...remaining.slice(at)];
+    }
+
+    // Если обычных реек недостаточно для раздельной последовательности,
+    // сохраняем хотя бы одну обычную рейку с каждой стороны группы.
+    return [standard[0], ...clu, ...standard.slice(1)];
+  }
+
+  function compactClu22Layout(items, rails, freeFraction = 0) {
+    if (!rails.some((r) => r.clu)) return { items, rails };
+    const occupied = new Set(items.map((it) => Number(it.rail)));
+    const groups = new Map();
+    for (const rail of rails) {
+      const key = JSON.stringify([Number(rail.cabinet), String(rail.side || 'F')]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(rail);
+    }
+
+    // Не выкидываем последнюю обычную рейку: если после удаления зазора
+    // CLU22 не будет иметь двух обычных соседей, оставляем зазор как обычную
+    // пустую рейку. Так небольшие шкафы не получают физически невозможную
+    // последовательность «CLU22 у края».
+    const keepClearance = new Set();
+    for (const group of groups.values()) {
+      const cluCount = group.filter((r) => r.clu).length;
+      if (!cluCount) continue;
+      const regularCount = group.filter((r) => !r.clu && !r.clearance).length;
+      const needed = Math.max(0, cluCount + 1 - regularCount);
+      const candidates = group.filter((r) => r.clearance && !occupied.has(Number(r.rail)));
+      for (const rail of candidates.slice(0, needed)) keepClearance.add(Number(rail.rail));
+    }
+    // Не теряем позиции даже в повреждённом входном отчёте.
+    for (const rail of rails) if (rail.clearance && occupied.has(Number(rail.rail))) keepClearance.add(Number(rail.rail));
+
+    const kept = rails.filter((r) => !r.clearance || keepClearance.has(Number(r.rail)));
+    if (!kept.length) return { items, rails };
+
+    const cabinetIds = Array.from(new Set(kept.map((r) => Number(r.cabinet)))).sort((a, b) => a - b);
+    const ordered = [];
+    for (const cabinet of cabinetIds) {
+      const sides = Array.from(new Set(kept.filter((r) => Number(r.cabinet) === cabinet).map((r) => String(r.side || 'F')))).sort((a, b) =>
+        a === 'F' ? -1 : b === 'F' ? 1 : a === 'B' ? -1 : b === 'B' ? 1 : a.localeCompare(b),
+      );
+      for (const side of sides) {
+        const key = JSON.stringify([cabinet, side]);
+        ordered.push(...orderClu22Side(groups.get(key)?.filter((r) => keepClearance.has(Number(r.rail)) || !r.clearance) || []));
+      }
+    }
+
+    const reserve = Math.min(0.999999, Math.max(0, Number(freeFraction) || 0));
+    const railMap = new Map();
+    const sideCounters = new Map();
+    const outRails = ordered.map((rail, index) => {
+      const sideKey = JSON.stringify([Number(rail.cabinet), String(rail.side || 'F')]);
+      const sideIndex = (sideCounters.get(sideKey) || 0) + 1;
+      sideCounters.set(sideKey, sideIndex);
+      const wasClearance = rail.clearance === true;
+      const nominalCapacity = Math.max(0, (Number(rail.physical_mm) || 0) * (1 - reserve));
+      const out = {
+        ...rail,
+        rail: index + 1,
+        side_index: sideIndex,
+        clearance: false,
+        ...(wasClearance ? { capacity_mm: Math.max(nominalCapacity, Number(rail.used_mm) || 0) } : {}),
+      };
+      railMap.set(Number(rail.rail), out);
+      return out;
+    });
+    const outItems = items.map((it) => {
+      const rail = railMap.get(Number(it.rail));
+      return rail ? { ...it, rail: rail.rail, side: rail.side, side_index: rail.side_index } : it;
+    });
+    return { items: outItems, rails: outRails };
+  }
+
+  function placeControllerPairEngine(ioEntry, bomEntry, catalog) {
     if (!ioEntry || typeof ioEntry !== 'object') throw new Error('placement: ioEntry должен быть объектом');
     if (!bomEntry || typeof bomEntry !== 'object') throw new Error('placement: bomEntry должен быть объектом');
     const params = ioEntry.params || {};
@@ -1369,8 +1465,10 @@
     // ПроверитьКонфигурацию: полная проверка непротиворечивости (60-79).
     checkInvariants(eng);
 
-    // Сборка отчёта в формате ВыгрузитьРаскладку.
-    const itemsOut = mods.map((m) => ({
+    // Сборка сырого результата в формате ВыгрузитьРаскладку. Он используется
+    // scripts/place-project.js --check и должен оставаться item-by-item
+    // идентичным сохранённому выводу макроса, включая отдельные зазоры CLU22.
+    const rawItems = mods.map((m) => ({
       idx: m.idx,
       item: m.name,
       source_row: m.row,
@@ -1382,9 +1480,9 @@
       width_mm: m.len,
       channels: m.ch,
     }));
-    const railsOut = [];
+    const rawRails = [];
     for (let i = 1; i <= eng.railCount; i++) {
-      railsOut.push({
+      rawRails.push({
         rail: i,
         cabinet: eng.rCab[i],
         kind: eng.rKind[i],
@@ -1399,32 +1497,59 @@
     }
     const perCab = {};
     for (let c = 1; c <= eng.cabCount; c++) perCab[String(c)] = 0;
-    for (const it of itemsOut) perCab[String(it.cabinet)]++;
-    return {
+    for (const it of rawItems) perCab[String(it.cabinet)]++;
+    const controllerCabinets = eng.cabCtrl
+      .slice(1)
+      .map((count, index) => ({ cabinet: index + 1, count }))
+      .filter((entry) => entry.count > 0);
+    const result = {
       used_cabinets: eng.cabCount,
       cabinet_count: eng.cabCount,
       rail_count: eng.railCount,
       controller_count: eng.cabCtrl.slice(1).reduce((a, b) => a + b, 0),
-      total_items: itemsOut.length,
+      total_items: rawItems.length,
       items_per_cabinet: perCab,
       rail_length_mm: gRailLen,
       free_fraction: gFreeFrac,
       saved_D21: eng.cabCount,
       dialog: `Готово!\r\nШкафов задействовано: ${eng.cabCount}`,
-      items: itemsOut,
-      rails: railsOut,
+      items: rawItems,
+      rails: rawRails,
       warnings: eng.warnings,
+    };
+    return { result, controllerCabinets };
+  }
+
+  // Сырой планировщик сохраняет контракт сохранённого вывода макроса.
+  function placeControllerPair(ioEntry, bomEntry, catalog) {
+    return placeControllerPairEngine(ioEntry, bomEntry, catalog).result;
+  }
+
+  // Вкладке нужен компактный внешний список: монтажные зазоры CLU22 не
+  // показываются отдельными рейками, а контроллеры распределены по шкафам.
+  // Проектный конвейер продолжает вызывать placeControllerPair выше.
+  function placeControllerPairReport(ioEntry, bomEntry, catalog) {
+    const { result, controllerCabinets } = placeControllerPairEngine(ioEntry, bomEntry, catalog);
+    const { items, rails } = compactClu22Layout(result.items, result.rails, result.free_fraction);
+    return {
+      ...result,
+      rail_count: rails.length,
+      controller_cabinets: controllerCabinets,
+      items,
+      rails,
     };
   }
 
   const api = {
     placeControllerPair,
+    placeControllerPairReport,
     buildModules,
     catalogMap,
     ioError,
     checkInvariants,
     distributeAnalogChannels,
     placeClearanceChain,
+    compactClu22Layout,
     SERVICE_WIDTH,
     SERVICE_CHANNELS,
     DEF_ROWS,

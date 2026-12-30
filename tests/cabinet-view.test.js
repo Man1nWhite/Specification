@@ -46,9 +46,54 @@ describe('cabinet-view', () => {
     assert.ok(svg.includes('Задняя сторона'));
   });
 
+  it('uses drawing references instead of the service-bus placeholder without inventing inventory', () => {
+    const data = {
+      used_cabinets: 1,
+      controller_count: 2,
+      controller_cabinets: [{ cabinet: 1, count: 2 }],
+      rail_length_mm: 1800,
+      free_fraction: 0,
+      items: [{ idx: 1, item: 'PS.4/24', source_row: 27, cabinet: 1, rail: 1, side: 'F', side_index: 1, position_mm: 0, width_mm: 45 }],
+      rails: [{ rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1800, capacity_mm: 1800, used_mm: 45 }],
+      equipment: [{ item: 'NDR-120-24', kind: 'power', quantity: 8, cabinet: 1 }],
+    };
+    const svg = CV.renderCabinetSvg(data);
+    assert.ok(!svg.includes('Служебная шина / ПЦ'));
+    assert.ok(svg.includes('Контроллеры'));
+    assert.ok(svg.includes('Роутеры'));
+    assert.ok(svg.includes('Блоки питания'));
+    assert.ok(svg.includes('P410'));
+    assert.ok(svg.includes('ASW1'));
+    assert.ok(svg.includes('PS.4/24'));
+    assert.ok(svg.includes('MDR/DRDN'));
+    assert.ok(svg.includes('NDR-120-24'), 'явно назначенное оборудование показано');
+    assert.ok(!svg.includes('PS.4/24 ×1'), 'DIN-модуль не дублируется в верхней зоне');
+  });
+
+  it('does not invent per-cabinet inventory for legacy placement', () => {
+    const data = {
+      used_cabinets: 2,
+      controller_count: 2,
+      rail_length_mm: 1800,
+      free_fraction: 0,
+      items: [{ idx: 1, item: 'PS.4/24', source_row: 27, cabinet: 1, rail: 1, side: 'F', side_index: 1, position_mm: 0, width_mm: 45 }],
+      rails: [{ rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1800, capacity_mm: 1800, used_mm: 45 }],
+      equipment: [{ item: 'NDR-120-24', kind: 'power', quantity: 8 }],
+    };
+    const svg = CV.renderCabinetSvg(data);
+    assert.ok(!svg.includes('P410 ×2'), 'общее количество не приписывается шкафу 1');
+    assert.ok(!svg.includes('NDR-120-24'), 'оборудование без cabinet не назначается шкафу');
+    assert.ok(!svg.includes('PS.4/24 ×1'), 'обычный DIN-модуль не попадает в сводку');
+  });
+
   it('handles empty placement safely', () => {
     const svg = CV.renderCabinetSvg({ items: [], used_cabinets: 1, rail_length_mm: 1580, free_fraction: 0.05 });
     assert.ok(svg.startsWith('<svg '));
     assert.ok(svg.endsWith('</svg>'));
+    assert.ok(CV.renderCabinetSvg(null).startsWith('<svg '), 'null placement тоже безопасен');
+    const narrow = CV.renderCabinetSvg({ items: [], used_cabinets: 1, rail_length_mm: 1800, free_fraction: 0.2 });
+    const narrowText = narrow.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    assert.ok(narrowText.includes('Пропорциональная схема размещения'));
+    assert.ok(narrowText.includes('Граница размещения: 1440 мм из 1800 мм.'), 'примечание не обрезается');
   });
 });

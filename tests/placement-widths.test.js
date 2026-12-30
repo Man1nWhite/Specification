@@ -28,7 +28,7 @@ const exampleCatalog = {
   })),
 };
 
-function scenario(catalog) {
+function scenario(catalog, report = false) {
   const params = { ...example.params };
   const bom = Object.create(null);
   for (const [row, [article, qty]] of Object.entries(example.rows)) {
@@ -37,7 +37,8 @@ function scenario(catalog) {
     params[`D${row}`] = qty;
     bom[article] = (bom[article] || 0) + qty;
   }
-  return placement.placeControllerPair({ params }, bom, catalog);
+  const io = { params };
+  return report ? placement.placeControllerPairReport(io, bom, catalog) : placement.placeControllerPair(io, bom, catalog);
 }
 
 test('ширины Service!H книги-примера совпадают со встроенными', () => {
@@ -81,6 +82,25 @@ test('демо-пример: 3 шкафа / 12 реек / 205 позиций —
     assert.equal(got.rail_count, example.expect.rail_count, `${label}: реек`);
     assert.equal(got.total_items, example.expect.total_items, `${label}: позиций`);
     assert.deepEqual(got.items_per_cabinet, example.expect.items_per_cabinet, `${label}: по шкафам`);
+  }
+});
+
+test('компактный отчёт: 3 шкафа / 11 реек / 205 позиций без отдельного зазора', () => {
+  for (const [label, catalog] of [
+    ['встроенные ширины', new Map()],
+    ['каталог книги', placement.catalogMap(exampleCatalog)],
+  ]) {
+    const got = scenario(catalog, true);
+    assert.equal(got.used_cabinets, 3, `${label}: шкафы`);
+    assert.equal(got.rail_count, 11, `${label}: компактных реек`);
+    assert.equal(got.total_items, 205, `${label}: позиции не теряются`);
+    assert.deepEqual(got.items_per_cabinet, example.expect.items_per_cabinet, `${label}: по шкафам`);
+    assert.equal(
+      got.rails.some((rail) => rail.clearance),
+      false,
+      `${label}: отдельный зазор убран`,
+    );
+    assert.deepEqual(got.controller_cabinets, [{ cabinet: 1, count: 2 }], `${label}: контроллеры по шкафам`);
   }
 });
 
