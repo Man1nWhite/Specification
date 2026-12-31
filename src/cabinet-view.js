@@ -72,32 +72,23 @@
   }
 
   // Верхняя зона показывает оборудование, а не пустую надпись «шина / ПЦ».
-  // Позиции на DIN-рейках при этом не удаляются: верхняя зона — сводка
-  // контроллерного оборудования пары, а не вторая раскладка модулей.
-  // Номенклатура сверена с РЭ из /info. В верхней зоне — только то, что
-  // монтируется сверху: процессорный модуль P410 (ПФВТ.421240.001РЭ, табл. 1,
-  // с. 8), сетевое оборудование АГСН.421002.001 / Ethernet-коммутаторы
-  // (АГСН.420002.001РЭ, п. 1.3.2) и универсальный блок 220/=24В MDR-100-24
-  // (АГСН.420002.001РЭ, п. 2.3, с. 39). PS.4/24 ставится на DIN-рейку
-  // (ПФВТ.426400.201-01РЭ, с. 9), P300 и DR4524 больше не применяются.
-  const SERVICE_GROUPS = [
-    { kind: 'controller', label: 'Контроллеры', reference: 'P410', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
-    {
-      kind: 'router',
-      label: 'Сетевое оборудование',
-      reference: 'Ethernet-коммутаторы',
-      fill: '#b8e3e6',
-      stroke: '#67a4a8',
-      ink: '#0e3638',
-    },
-    {
-      kind: 'power',
-      label: 'Блоки питания',
-      reference: 'MDR-100-24',
-      fill: '#f2d78e',
-      stroke: '#c4a143',
-      ink: '#3b2d06',
-    },
+  // Каждая единица оборудования рисуется отдельным блоком: процессорный
+  // модуль P410, сетевое оборудование (Ethernet-коммутаторы) и блоки питания
+  // (MDR-100-24 как один из вариантов). Позиции на DIN-рейках при этом не
+  // удаляются: верхняя зона — сводка оборудования шкафа, а не вторая
+  // раскладка модулей. PS.4/24 ставится на DIN-рейку, P300 и DR4524 больше
+  // не применяются.
+  const SERVICE_KINDS = {
+    controller: { label: 'Контроллеры', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
+    router: { label: 'Сетевое оборудование', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
+    power: { label: 'Блоки питания', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
+  };
+  const SERVICE_KIND_ORDER = ['controller', 'router', 'power'];
+  // Состав верхней зоны по умолчанию, если в проекте нет явного перечня.
+  const SERVICE_DEFAULT_ITEMS = [
+    { kind: 'controller', item: 'P410', caption: 'Контроллеры', note: 'Процессорный модуль АРКС400.Р410' },
+    { kind: 'router', item: 'Ethernet-коммутаторы', caption: 'Сетевое оборудование', note: 'Сетевое оборудование АГСН.421002.001' },
+    { kind: 'power', item: 'MDR-100-24', caption: 'Блоки питания', note: 'Блок питания 220/=24 В' },
   ];
 
   function serviceKind(it) {
@@ -190,8 +181,9 @@
       const count = controllerCountForCabinet(placement, cabinetNum, o);
       if (count > 0) add({ item: 'P410', source_row: 26 }, 'controller', count);
     }
-    const order = new Map(SERVICE_GROUPS.map((g, i) => [g.kind, i]));
-    return Array.from(grouped.values()).sort((a, b) => (order.get(a.kind) || 0) - (order.get(b.kind) || 0) || a.item.localeCompare(b.item));
+    return Array.from(grouped.values()).sort(
+      (a, b) => SERVICE_KIND_ORDER.indexOf(a.kind) - SERVICE_KIND_ORDER.indexOf(b.kind) || a.item.localeCompare(b.item),
+    );
   }
 
   function clipText(text, maxChars) {
@@ -200,37 +192,72 @@
     return value.length <= limit ? value : value.slice(0, Math.max(1, limit - 1)) + '…';
   }
 
-  function renderServiceZone(out, x, y, w, items) {
-    const groupW = w / SERVICE_GROUPS.length;
-    SERVICE_GROUPS.forEach((group, index) => {
-      const list = items.filter((it) => it.kind === group.kind);
-      const gx = x + index * groupW;
-      const fullLabel = list.length ? list.map((it) => `${it.item} ×${it.quantity}`).join(' · ') : 'не указано в раскладке';
-      const label = list.length ? list.map((it) => `${shortName(it.item)} ×${it.quantity}`).join(' · ') : group.reference;
-      const maxChars = Math.max(8, Math.floor((groupW - 10) / 5.2));
+  // Каждая единица оборудования верхней зоны — отдельный блок: сначала
+  // явный состав проекта (поштучно), затем позиции по умолчанию для видов,
+  // по которым в проекте ничего не указано.
+  function serviceBlocks(items) {
+    const blocks = [];
+    for (const kind of SERVICE_KIND_ORDER) {
+      const list = items.filter((it) => it.kind === kind);
+      if (list.length) {
+        for (const it of list) blocks.push({ kind, item: it.item, quantity: it.quantity, caption: SERVICE_KINDS[kind].label });
+      } else {
+        for (const def of SERVICE_DEFAULT_ITEMS.filter((d) => d.kind === kind)) {
+          blocks.push({
+            kind,
+            item: def.item,
+            quantity: 0,
+            caption: def.caption || SERVICE_KINDS[kind].label,
+            note: def.note,
+          });
+        }
+      }
+    }
+    return blocks;
+  }
+
+  function renderServiceZone(out, x, y, w, blocks) {
+    if (!blocks.length) return;
+    const rowH = 34;
+    const gap = 4;
+    const perRow = Math.max(1, Math.floor(w / 150));
+    const blockW = w / perRow;
+    blocks.forEach((block, index) => {
+      const row = Math.floor(index / perRow);
+      const col = index % perRow;
+      const gx = x + col * blockW;
+      const gy = y + row * (rowH + gap);
+      const kind = SERVICE_KINDS[block.kind] || SERVICE_KINDS.controller;
+      const qty = Number(block.quantity) > 1 ? ` ×${block.quantity}` : '';
+      const name = `${shortName(block.item)}${qty}`;
+      const maxChars = Math.max(8, Math.floor((blockW - 10) / 5.2));
       out.push(
         el(
           'g',
-          { 'data-service-kind': group.kind },
+          { 'data-service-kind': block.kind },
           [
-            el('title', {}, esc(`${group.label} (${group.reference}): ${fullLabel}`)),
+            el(
+              'title',
+              {},
+              esc(`${block.item} — ${kind.label}${block.note ? ` (${block.note})` : ''}${block.quantity ? ` ×${block.quantity}` : ''}`),
+            ),
             el('rect', {
               x: gx + 1,
-              y,
-              width: Math.max(1, groupW - 2),
-              height: 34,
+              y: gy,
+              width: Math.max(1, blockW - 2),
+              height: rowH,
               rx: 3,
-              fill: group.fill,
-              stroke: group.stroke,
+              fill: kind.fill,
+              stroke: kind.stroke,
               'stroke-width': 0.8,
             }),
             txt(
-              { x: gx + 5, y: y + 11, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: group.ink },
-              group.label,
+              { x: gx + 5, y: gy + 14, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: kind.ink },
+              clipText(name, maxChars),
             ),
             txt(
-              { x: gx + 5, y: y + 25, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: list.length ? group.ink : '#64748b' },
-              clipText(label, maxChars),
+              { x: gx + 5, y: gy + 26, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: '#64748b' },
+              clipText(block.caption || kind.label, maxChars),
             ),
           ].join(''),
         ),
@@ -364,9 +391,7 @@
     const padX = 28;
     const shellX = 20;
     const headerH = 56;
-    const topRailH = 58;
     const railHeaderH = 34;
-    const bodyY = headerH + topRailH + railHeaderH + 14;
     const bodyH = 660;
     const legendRows = o.showLegend === false ? 0 : 1;
     const legendH = legendRows ? 48 : 0;
@@ -382,6 +407,17 @@
     });
     if (innerW < 360) innerW = 360;
 
+    // Верхняя зона: каждый блок — отдельная единица оборудования, при
+    // нехватке ширины блоки переносятся на следующую строку.
+    const serviceItems = collectServiceItems(placement, cabNum, o);
+    const blocks = serviceBlocks(serviceItems);
+    const serviceRowH = 34;
+    const serviceGap = 4;
+    const servicePerRow = Math.max(1, Math.floor(innerW / 150));
+    const serviceRows = Math.max(1, Math.ceil(blocks.length / servicePerRow));
+    const serviceZoneH = serviceRows * serviceRowH + (serviceRows - 1) * serviceGap;
+    const topRailH = 18 + serviceZoneH + 4 + 4;
+    const bodyY = headerH + topRailH + railHeaderH + 14;
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
     const shellY = headerH - 8;
@@ -452,8 +488,8 @@
     // Подписи берутся из placement; reference из чертежей только помогает
     // идентифицировать категорию и не задаёт количество устройств.
     const topRailY = shellY + 18;
-    renderServiceZone(out, shellX + padX, topRailY, innerW, collectServiceItems(placement, cabNum, o));
-    out.push(renderDinRailProfile(shellX + padX, topRailY + 38, innerW, 4));
+    renderServiceZone(out, shellX + padX, topRailY, innerW, blocks);
+    out.push(renderDinRailProfile(shellX + padX, topRailY + serviceZoneH + 4, innerW, 4));
 
     const familyCounts = new Map();
     let curX = shellX + padX;
