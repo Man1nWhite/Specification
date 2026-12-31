@@ -393,8 +393,6 @@
     const headerH = 56;
     const railHeaderH = 34;
     const bodyH = 660;
-    const legendRows = o.showLegend === false ? 0 : 1;
-    const legendH = legendRows ? 48 : 0;
 
     const frontRails = rails.filter((r) => r.side === 'F');
     const backRails = rails.filter((r) => r.side === 'B');
@@ -420,6 +418,41 @@
     const bodyY = headerH + topRailH + railHeaderH + 14;
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
+
+    // Резерв и легенда: семейства модулей + резерв с процентом; при нехватке
+    // ширины элементы переносятся на следующую строку.
+    const reservePct = railLen > 0 ? Math.max(0, Math.round((1 - usableMm / railLen) * 100)) : 0;
+    const familyCounts = new Map();
+    for (const r of rails) {
+      for (const it of r.items) {
+        const famKey = classifyItem(it);
+        familyCounts.set(famKey, (familyCounts.get(famKey) || 0) + 1);
+      }
+    }
+    const legendItems = [];
+    if (o.showLegend !== false) {
+      for (const [k, cnt] of familyCounts.entries()) {
+        const fam = FAMILIES[k];
+        legendItems.push({ kind: 'family', text: `${fam.label} (${cnt})`, fill: fam.fill, stroke: fam.stroke });
+      }
+      if (reservePct > 0) legendItems.push({ kind: 'reserve', text: `Резерв ${reservePct}%` });
+    }
+    const legendRowH = 18;
+    const legendLayout = [];
+    let legendX = shellX + 4;
+    let legendRowsUsed = 0;
+    for (const item of legendItems) {
+      const w = item.text.length * 6.4 + 26;
+      if (legendX + w > svgW - 12 && legendX > shellX + 4) {
+        legendRowsUsed++;
+        legendX = shellX + 4;
+      }
+      legendLayout.push({ ...item, x: legendX, row: legendRowsUsed });
+      legendX += w;
+    }
+    const legendRows = legendLayout.length ? legendRowsUsed + 1 : 0;
+    const legendH = legendRows ? legendRows * legendRowH + 30 : 0;
+
     const shellY = headerH - 8;
     const shellH = topRailH + railHeaderH + 14 + bodyH + 18;
     const svgH = shellY + shellH + legendH + 12;
@@ -491,7 +524,6 @@
     renderServiceZone(out, shellX + padX, topRailY, innerW, blocks);
     out.push(renderDinRailProfile(shellX + padX, topRailY + serviceZoneH + 4, innerW, 4));
 
-    const familyCounts = new Map();
     let curX = shellX + padX;
     const drawDuct = (x) => {
       out.push(el('rect', { x, y: bodyY, width: ductW, height: bodyH, rx: 2, fill: '#dde4e7', stroke: '#c3ced3', 'stroke-width': 0.8 }));
@@ -615,7 +647,6 @@
         rail.items.forEach((it) => {
           const famKey = classifyItem(it);
           const fam = FAMILIES[famKey];
-          familyCounts.set(famKey, (familyCounts.get(famKey) || 0) + 1);
           const pos = Number(it.position_mm) || 0;
           const wMm = Number(it.width_mm) || 0;
           const my = bodyY + pos * scale;
@@ -657,21 +688,35 @@
       });
     });
 
-    // Динамическая легенда (только присутствующие семейства)
+    // Легенда: присутствующие семейства модулей + резерв с процентом
     const legendY = shellY + shellH + 22;
-    if (o.showLegend !== false && familyCounts.size > 0) {
-      let lx = shellX + 4;
-      for (const [k, cnt] of familyCounts.entries()) {
-        const fam = FAMILIES[k];
-        const text = `${fam.label} (${cnt})`;
-        const w = text.length * 6.4 + 26;
-        if (lx + w > svgW - 12) break;
-        out.push(
-          el('rect', { x: lx, y: legendY - 10, width: 12, height: 12, rx: 2, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 0.9 }),
-        );
-        out.push(txt({ x: lx + 17, y: legendY, 'font-family': 'Arial, sans-serif', 'font-size': 10.5, fill: '#334155' }, text));
-        lx += w;
-      }
+    for (const item of legendLayout) {
+      const y = legendY + item.row * legendRowH;
+      out.push(
+        item.kind === 'reserve'
+          ? el('rect', {
+              x: item.x,
+              y: y - 10,
+              width: 12,
+              height: 12,
+              rx: 2,
+              fill: 'url(#cab-excluded)',
+              stroke: '#c2410c',
+              'stroke-width': 0.9,
+              'stroke-dasharray': '3 2',
+            })
+          : el('rect', {
+              x: item.x,
+              y: y - 10,
+              width: 12,
+              height: 12,
+              rx: 2,
+              fill: item.fill,
+              stroke: item.stroke,
+              'stroke-width': 0.9,
+            }),
+      );
+      out.push(txt({ x: item.x + 17, y, 'font-family': 'Arial, sans-serif', 'font-size': 10.5, fill: '#334155' }, item.text));
     }
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(title)}">${out.join('')}</svg>`;

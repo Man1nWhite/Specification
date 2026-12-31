@@ -132,4 +132,75 @@ describe('cabinet-view', () => {
     assert.ok(!labels.includes('Кабельный короб'));
     assert.ok(!/\d+\s*\/\s*\d+\s*мм/.test(labels), 'счётчики заполнения рейки убраны');
   });
+
+  it('shows the reserve share in the legend', () => {
+    const kp1 = placementFixture.controller_pairs['KP-1'];
+    const svg = CV.renderCabinetSvg(kp1, { cabinet: 1 });
+    const labels = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
+    const r0 = kp1.rails[0];
+    const expected = Math.round((1 - r0.capacity_mm / r0.physical_mm) * 100);
+    assert.ok(labels.includes(`Резерв ${expected}%`), `в легенде есть резерв ${expected}%`);
+    assert.ok(svg.includes('url(#cab-excluded)'), 'образец резерва в легенде штрихован как зона резерва');
+
+    const full = {
+      used_cabinets: 1,
+      rail_length_mm: 1800,
+      free_fraction: 0,
+      items: [{ idx: 1, item: 'DIO.64', source_row: 33, cabinet: 1, rail: 1, side: 'F', side_index: 1, position_mm: 0, width_mm: 30 }],
+      rails: [{ rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1800, capacity_mm: 1800, used_mm: 30 }],
+    };
+    const fullSvg = CV.renderCabinetSvg(full);
+    const fullLabels = [...fullSvg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
+    assert.ok(!fullLabels.includes('Резерв '), 'без резерва запись в легенде не появляется');
+    assert.ok(fullLabels.includes('DIO / IKD (1)'), 'семейства в легенде остаются');
+
+    const none = CV.renderCabinetSvg({ items: [], used_cabinets: 1, rail_length_mm: 1800, free_fraction: 0 });
+    const noneLabels = [...none.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
+    assert.ok(!noneLabels.includes('Резерв '), 'пустая компоновка без резерва');
+  });
+
+  it('wraps the legend onto several rows when it does not fit', () => {
+    const families = [
+      ['AIO.1.TC', 28],
+      ['AIO.2.AI.CLU22', 30],
+      ['KDI.8R', 35],
+      ['KDO.8SR', 37],
+      ['DIO.64', 33],
+      ['PS.4/24', 27],
+      ['BAR.DI', 54],
+      ['HART MUX', 47],
+      ['UNKNOWN', 27],
+    ];
+    const items = families.map(([item, source_row], i) => ({
+      idx: i + 1,
+      item,
+      source_row,
+      cabinet: 1,
+      rail: 1,
+      side: 'F',
+      side_index: 1,
+      position_mm: i * 50,
+      width_mm: 40,
+    }));
+    const placement = {
+      used_cabinets: 1,
+      rail_length_mm: 1800,
+      free_fraction: 0.2,
+      items,
+      rails: [{ rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1800, capacity_mm: 1440, used_mm: 450 }],
+    };
+    const svg = CV.renderCabinetSvg(placement);
+    const texts = [...svg.matchAll(/<text([^>]*)>([\s\S]*?)<\/text>/g)].map((m) => ({
+      attrs: m[1],
+      text: m[2].replace(/<[^>]*>/g, ''),
+    }));
+    const legend = texts.filter((t) => /\(1\)$|Резерв \d+%$/.test(t.text));
+    assert.equal(legend.length, families.length + 1, 'в легенде все семейства и резерв');
+    const ys = new Set(legend.map((t) => Number((t.attrs.match(/y="([\d.]+)"/) || [])[1])));
+    assert.ok(ys.size > 1, 'легенда переносится на несколько строк');
+    assert.ok(
+      legend.some((t) => /^Резерв \d+%$/.test(t.text)),
+      'резерв с процентом в легенде',
+    );
+  });
 });
