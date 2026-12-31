@@ -55,18 +55,20 @@ describe('cabinet-view', () => {
       free_fraction: 0,
       items: [{ idx: 1, item: 'PS.4/24', source_row: 27, cabinet: 1, rail: 1, side: 'F', side_index: 1, position_mm: 0, width_mm: 45 }],
       rails: [{ rail: 1, cabinet: 1, side: 'F', side_index: 1, physical_mm: 1800, capacity_mm: 1800, used_mm: 45 }],
-      equipment: [{ item: 'NDR-120-24', kind: 'power', quantity: 8, cabinet: 1 }],
+      equipment: [{ item: 'MDR-100-24', kind: 'power', quantity: 8, cabinet: 1 }],
     };
     const svg = CV.renderCabinetSvg(data);
     assert.ok(!svg.includes('Служебная шина / ПЦ'));
     assert.ok(svg.includes('Контроллеры'));
-    assert.ok(svg.includes('Роутеры'));
+    assert.ok(svg.includes('Сетевое оборудование'));
     assert.ok(svg.includes('Блоки питания'));
     assert.ok(svg.includes('P410'));
-    assert.ok(svg.includes('ASW1'));
+    assert.ok(svg.includes('Ethernet-коммутаторы'));
     assert.ok(svg.includes('PS.4/24'));
-    assert.ok(svg.includes('MDR/DRDN'));
-    assert.ok(svg.includes('NDR-120-24'), 'явно назначенное оборудование показано');
+    assert.ok(svg.includes('MDR-100-24'), 'явно назначенное оборудование показано');
+    assert.ok(!svg.includes('A0.1'), 'старых обозначений контроллеров нет');
+    assert.ok(!svg.includes('ASW1'), 'старых обозначений сетевого оборудования нет');
+    assert.ok(!svg.includes('DRDN'), 'старых обозначений блоков питания нет');
     assert.ok(!svg.includes('PS.4/24 ×1'), 'DIN-модуль не дублируется в верхней зоне');
   });
 
@@ -100,6 +102,21 @@ describe('cabinet-view', () => {
     assert.ok(!narrowText.includes('резерв 20%'), 'сводная строка рейки убрана');
     const labels = [...narrow.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' ');
     assert.ok(!/\d+\s*\/\s*\d+\s*мм/.test(labels), 'счётчики заполнения рейки убраны');
+  });
+
+  it('uses the equipment nomenclature from the manuals in /info at the top of the cabinet', () => {
+    const kp1 = placementFixture.controller_pairs['KP-1'];
+    const svg = CV.renderCabinetSvg(kp1, { cabinet: 1 });
+    const labels = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
+    assert.ok(labels.includes('Контроллеры'));
+    assert.ok(labels.includes('Сетевое оборудование'));
+    assert.ok(labels.includes('Блоки питания'));
+    assert.ok(labels.includes('P410 / P300'), 'процессорные модули по ПФВТ.421240.001РЭ, табл. 1');
+    assert.ok(labels.includes('Ethernet-коммутаторы'), 'сетевое оборудование по АГСН.420002.001РЭ');
+    assert.ok(labels.includes('PS.4/24 / MDR-100-24 / DR4524'), 'блоки питания по ПФВТ.426450.001РЭ и АГСН.420002.001РЭ');
+    assert.ok(!labels.includes('A0.1') && !labels.includes('A0.2'));
+    assert.ok(!labels.includes('ASW1') && !labels.includes('ASW2'));
+    assert.ok(!labels.includes('DRDN'));
   });
 
   it('keeps the reserve zone label while dropping the decorative labels', () => {
