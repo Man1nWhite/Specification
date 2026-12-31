@@ -111,12 +111,15 @@ describe('cabinet-view', () => {
     assert.ok(labels.includes('Контроллеры'));
     assert.ok(labels.includes('Сетевое оборудование'));
     assert.ok(labels.includes('Блоки питания'));
-    assert.ok(labels.includes('P410 / P300'), 'процессорные модули по ПФВТ.421240.001РЭ, табл. 1');
+    assert.ok(labels.includes('P410'), 'процессорный модуль P410 по ПФВТ.421240.001РЭ, табл. 1');
     assert.ok(labels.includes('Ethernet-коммутаторы'), 'сетевое оборудование по АГСН.420002.001РЭ');
-    assert.ok(labels.includes('PS.4/24 / MDR-100-24 / DR4524'), 'блоки питания по ПФВТ.426450.001РЭ и АГСН.420002.001РЭ');
+    assert.ok(labels.includes('MDR-100-24'), 'блок питания 220/=24В по АГСН.420002.001РЭ, п. 2.3');
     assert.ok(!labels.includes('A0.1') && !labels.includes('A0.2'));
     assert.ok(!labels.includes('ASW1') && !labels.includes('ASW2'));
     assert.ok(!labels.includes('DRDN'));
+    assert.ok(!labels.includes('P300'), 'P300 больше не применяется');
+    assert.ok(!labels.includes('DR4524'), 'DR4524 больше не применяется');
+    assert.ok(!labels.includes('PS.4/24 /'), 'PS.4/24 не в верхней зоне — он на DIN-рейке');
   });
 
   it('keeps the reserve zone label while dropping the decorative labels', () => {
