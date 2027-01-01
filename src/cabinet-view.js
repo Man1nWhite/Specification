@@ -72,12 +72,23 @@
   }
 
   // Верхняя зона показывает оборудование, а не пустую надпись «шина / ПЦ».
-  // Позиции на DIN-рейках при этом не удаляются: верхняя зона — сводка
-  // контроллерного оборудования пары, а не вторая раскладка модулей.
-  const SERVICE_GROUPS = [
-    { kind: 'controller', label: 'Контроллеры', reference: 'P410 / A0.1 / A0.2', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
-    { kind: 'router', label: 'Роутеры', reference: 'ASW1 / ASW2', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
-    { kind: 'power', label: 'Блоки питания', reference: 'PS.4/24 / UG / MDR/DRDN', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
+  // Каждая единица оборудования рисуется отдельным блоком: процессорный
+  // модуль P410, сетевое оборудование (Ethernet-коммутаторы) и блоки питания
+  // (MDR-100-24 как один из вариантов). Позиции на DIN-рейках при этом не
+  // удаляются: верхняя зона — сводка оборудования шкафа, а не вторая
+  // раскладка модулей. PS.4/24 ставится на DIN-рейку, P300 и DR4524 больше
+  // не применяются.
+  const SERVICE_KINDS = {
+    controller: { label: 'Контроллеры', fill: '#f5d4e1', stroke: '#d495b0', ink: '#3d1729' },
+    router: { label: 'Сетевое оборудование', fill: '#b8e3e6', stroke: '#67a4a8', ink: '#0e3638' },
+    power: { label: 'Блоки питания', fill: '#f2d78e', stroke: '#c4a143', ink: '#3b2d06' },
+  };
+  const SERVICE_KIND_ORDER = ['controller', 'router', 'power'];
+  // Состав верхней зоны по умолчанию, если в проекте нет явного перечня.
+  const SERVICE_DEFAULT_ITEMS = [
+    { kind: 'controller', item: 'P410', caption: 'Контроллеры', note: 'Процессорный модуль АРКС400.Р410' },
+    { kind: 'router', item: 'Ethernet-коммутаторы', caption: 'Сетевое оборудование', note: 'Сетевое оборудование АГСН.421002.001' },
+    { kind: 'power', item: 'MDR-100-24', caption: 'Блоки питания', note: 'Блок питания 220/=24 В' },
   ];
 
   function serviceKind(it) {
@@ -90,13 +101,19 @@
     if (['power', 'supply', 'ps', 'блок питания', 'блоки питания'].includes(explicit)) return 'power';
     const name = String(it.item || it.name || it.label || '').trim();
     const row = Number(it.source_row) || 0;
-    if (row === 26 || /\bP410\b|^A0\.\d+/i.test(name) || /process(?:or)? module|контроллер/i.test(name)) return 'controller';
+    if (
+      row === 26 ||
+      /\bP410\b|\bP300\b|АРКС400\.Р410|АРКС400\.Р300|^A0\.\d+/i.test(name) ||
+      /process(?:or)? module|контроллер/i.test(name)
+    )
+      return 'controller';
     if (
       [38, 39, 40].includes(row) ||
       /\bASW\d*\b|\bMGate\b|\bG0313\b|\bYN-|\bNPORT\b|\bGM010\b|router|switch|коммутатор|роутер/i.test(name)
     )
       return 'router';
-    if ([45, 46].includes(row) || /\bPS\.4\/24\b|\bUG\d+\b|^(?:NDR|DRDN|MDR)-|power supply|блок питан/i.test(name)) return 'power';
+    if ([45, 46].includes(row) || /\bPS\.4\/24\b|\bUG\d*\b|^(?:NDR|DRDN|MDR)-|\bDR4524\b|power supply|блок питан/i.test(name))
+      return 'power';
     return null;
   }
 
@@ -164,8 +181,9 @@
       const count = controllerCountForCabinet(placement, cabinetNum, o);
       if (count > 0) add({ item: 'P410', source_row: 26 }, 'controller', count);
     }
-    const order = new Map(SERVICE_GROUPS.map((g, i) => [g.kind, i]));
-    return Array.from(grouped.values()).sort((a, b) => (order.get(a.kind) || 0) - (order.get(b.kind) || 0) || a.item.localeCompare(b.item));
+    return Array.from(grouped.values()).sort(
+      (a, b) => SERVICE_KIND_ORDER.indexOf(a.kind) - SERVICE_KIND_ORDER.indexOf(b.kind) || a.item.localeCompare(b.item),
+    );
   }
 
   function clipText(text, maxChars) {
@@ -174,37 +192,72 @@
     return value.length <= limit ? value : value.slice(0, Math.max(1, limit - 1)) + '…';
   }
 
-  function renderServiceZone(out, x, y, w, items) {
-    const groupW = w / SERVICE_GROUPS.length;
-    SERVICE_GROUPS.forEach((group, index) => {
-      const list = items.filter((it) => it.kind === group.kind);
-      const gx = x + index * groupW;
-      const fullLabel = list.length ? list.map((it) => `${it.item} ×${it.quantity}`).join(' · ') : 'не указано в раскладке';
-      const label = list.length ? list.map((it) => `${shortName(it.item)} ×${it.quantity}`).join(' · ') : group.reference;
-      const maxChars = Math.max(8, Math.floor((groupW - 10) / 5.2));
+  // Каждая единица оборудования верхней зоны — отдельный блок: сначала
+  // явный состав проекта (поштучно), затем позиции по умолчанию для видов,
+  // по которым в проекте ничего не указано.
+  function serviceBlocks(items) {
+    const blocks = [];
+    for (const kind of SERVICE_KIND_ORDER) {
+      const list = items.filter((it) => it.kind === kind);
+      if (list.length) {
+        for (const it of list) blocks.push({ kind, item: it.item, quantity: it.quantity, caption: SERVICE_KINDS[kind].label });
+      } else {
+        for (const def of SERVICE_DEFAULT_ITEMS.filter((d) => d.kind === kind)) {
+          blocks.push({
+            kind,
+            item: def.item,
+            quantity: 0,
+            caption: def.caption || SERVICE_KINDS[kind].label,
+            note: def.note,
+          });
+        }
+      }
+    }
+    return blocks;
+  }
+
+  function renderServiceZone(out, x, y, w, blocks) {
+    if (!blocks.length) return;
+    const rowH = 34;
+    const gap = 4;
+    const perRow = Math.max(1, Math.floor(w / 150));
+    const blockW = w / perRow;
+    blocks.forEach((block, index) => {
+      const row = Math.floor(index / perRow);
+      const col = index % perRow;
+      const gx = x + col * blockW;
+      const gy = y + row * (rowH + gap);
+      const kind = SERVICE_KINDS[block.kind] || SERVICE_KINDS.controller;
+      const qty = Number(block.quantity) > 1 ? ` ×${block.quantity}` : '';
+      const name = `${shortName(block.item)}${qty}`;
+      const maxChars = Math.max(8, Math.floor((blockW - 10) / 5.2));
       out.push(
         el(
           'g',
-          { 'data-service-kind': group.kind },
+          { 'data-service-kind': block.kind },
           [
-            el('title', {}, esc(`${group.label} (${group.reference}): ${fullLabel}`)),
+            el(
+              'title',
+              {},
+              esc(`${block.item} — ${kind.label}${block.note ? ` (${block.note})` : ''}${block.quantity ? ` ×${block.quantity}` : ''}`),
+            ),
             el('rect', {
               x: gx + 1,
-              y,
-              width: Math.max(1, groupW - 2),
-              height: 34,
+              y: gy,
+              width: Math.max(1, blockW - 2),
+              height: rowH,
               rx: 3,
-              fill: group.fill,
-              stroke: group.stroke,
+              fill: kind.fill,
+              stroke: kind.stroke,
               'stroke-width': 0.8,
             }),
             txt(
-              { x: gx + 5, y: y + 11, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: group.ink },
-              group.label,
+              { x: gx + 5, y: gy + 14, 'font-family': 'Arial, sans-serif', 'font-size': 8.5, 'font-weight': 'bold', fill: kind.ink },
+              clipText(name, maxChars),
             ),
             txt(
-              { x: gx + 5, y: y + 25, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: list.length ? group.ink : '#64748b' },
-              clipText(label, maxChars),
+              { x: gx + 5, y: gy + 26, 'font-family': 'Arial, sans-serif', 'font-size': 8, fill: '#64748b' },
+              clipText(block.caption || kind.label, maxChars),
             ),
           ].join(''),
         ),
@@ -328,7 +381,6 @@
         : rails.length
           ? rails[0].capacity_mm
           : Math.round(railLen * (1 - ((placement && placement.free_fraction) || 0)));
-    const reservePct = railLen > 0 ? Math.max(0, Math.round((1 - usableMm / railLen) * 100)) : 0;
 
     // Размеры холста подстраиваются под число реек
     const railColW = 112;
@@ -338,14 +390,9 @@
     const isDouble = sidesPresent.length > 1;
     const padX = 28;
     const shellX = 20;
-    const headerH = 82;
-    const topRailH = 58;
+    const headerH = 56;
     const railHeaderH = 34;
-    const bodyY = headerH + topRailH + railHeaderH + 14;
     const bodyH = 660;
-    const footerBarH = 44;
-    const legendRows = o.showLegend === false ? 0 : 1;
-    const legendH = legendRows ? 48 : 0;
 
     const frontRails = rails.filter((r) => r.side === 'F');
     const backRails = rails.filter((r) => r.side === 'B');
@@ -358,14 +405,57 @@
     });
     if (innerW < 360) innerW = 360;
 
+    // Верхняя зона: каждый блок — отдельная единица оборудования, при
+    // нехватке ширины блоки переносятся на следующую строку.
+    const serviceItems = collectServiceItems(placement, cabNum, o);
+    const blocks = serviceBlocks(serviceItems);
+    const serviceRowH = 34;
+    const serviceGap = 4;
+    const servicePerRow = Math.max(1, Math.floor(innerW / 150));
+    const serviceRows = Math.max(1, Math.ceil(blocks.length / servicePerRow));
+    const serviceZoneH = serviceRows * serviceRowH + (serviceRows - 1) * serviceGap;
+    const topRailH = 18 + serviceZoneH + 4 + 4;
+    const bodyY = headerH + topRailH + railHeaderH + 14;
     const shellW = innerW + padX * 2;
     const svgW = shellW + shellX * 2;
-    const footNote = `Пропорциональная схема размещения (не монтажный чертёж). Граница размещения: ${usableMm} мм из ${railLen} мм.`;
-    const footNoteLines = wrapLines(footNote, Math.max(32, Math.floor((svgW - shellX * 2 - 4) / 6)));
-    const footNoteH = Math.max(26, footNoteLines.length * 12 + 14);
+
+    // Резерв и легенда: семейства модулей + резерв с процентом; при нехватке
+    // ширины элементы переносятся на следующую строку.
+    const reservePct = railLen > 0 ? Math.max(0, Math.round((1 - usableMm / railLen) * 100)) : 0;
+    const familyCounts = new Map();
+    for (const r of rails) {
+      for (const it of r.items) {
+        const famKey = classifyItem(it);
+        familyCounts.set(famKey, (familyCounts.get(famKey) || 0) + 1);
+      }
+    }
+    const legendItems = [];
+    if (o.showLegend !== false) {
+      for (const [k, cnt] of familyCounts.entries()) {
+        const fam = FAMILIES[k];
+        legendItems.push({ kind: 'family', text: `${fam.label} (${cnt})`, fill: fam.fill, stroke: fam.stroke });
+      }
+      if (reservePct > 0) legendItems.push({ kind: 'reserve', text: `Резерв ${reservePct}%` });
+    }
+    const legendRowH = 18;
+    const legendLayout = [];
+    let legendX = shellX + 4;
+    let legendRowsUsed = 0;
+    for (const item of legendItems) {
+      const w = item.text.length * 6.4 + 26;
+      if (legendX + w > svgW - 12 && legendX > shellX + 4) {
+        legendRowsUsed++;
+        legendX = shellX + 4;
+      }
+      legendLayout.push({ ...item, x: legendX, row: legendRowsUsed });
+      legendX += w;
+    }
+    const legendRows = legendLayout.length ? legendRowsUsed + 1 : 0;
+    const legendH = legendRows ? legendRows * legendRowH + 30 : 0;
+
     const shellY = headerH - 8;
-    const shellH = topRailH + railHeaderH + 14 + bodyH + footerBarH + 18;
-    const svgH = shellY + shellH + legendH + footNoteH + 12;
+    const shellH = topRailH + railHeaderH + 14 + bodyH + 18;
+    const svgH = shellY + shellH + legendH + 12;
     const scale = bodyH / railLen;
 
     const out = [];
@@ -397,14 +487,9 @@
 
     // Заголовок
     const title = o.title || `Шкаф ${cabNum} из ${totalCabs} · компоновка`;
-    const itemCount = rails.reduce((s, r) => s + r.items.length, 0);
-    const subtitle =
-      o.subtitle ||
-      `${rails.length} ${rails.length === 1 ? 'рейка' : rails.length < 5 ? 'рейки' : 'реек'} · ${railLen} мм · резерв ${reservePct}% · ${itemCount} модулей`;
     out.push(
       txt({ x: shellX + 2, y: 30, 'font-family': 'Arial, sans-serif', 'font-size': 18, 'font-weight': 'bold', fill: '#003466' }, title),
     );
-    out.push(txt({ x: shellX + 2, y: 50, 'font-family': 'Arial, sans-serif', 'font-size': 12, fill: '#526577' }, subtitle));
 
     // Корпус шкафа
     out.push(
@@ -436,44 +521,12 @@
     // Подписи берутся из placement; reference из чертежей только помогает
     // идентифицировать категорию и не задаёт количество устройств.
     const topRailY = shellY + 18;
-    out.push(
-      txt(
-        {
-          x: shellX + 2,
-          y: topRailY - 4,
-          'font-family': 'Arial, sans-serif',
-          'font-size': 9.5,
-          fill: '#64748b',
-        },
-        'Оборудование шкафа',
-      ),
-    );
-    renderServiceZone(out, shellX + padX, topRailY, innerW, collectServiceItems(placement, cabNum, o));
-    out.push(renderDinRailProfile(shellX + padX, topRailY + 38, innerW, 4));
+    renderServiceZone(out, shellX + padX, topRailY, innerW, blocks);
+    out.push(renderDinRailProfile(shellX + padX, topRailY + serviceZoneH + 4, innerW, 4));
 
-    const familyCounts = new Map();
     let curX = shellX + padX;
-    const drawDuct = (x, label) => {
+    const drawDuct = (x) => {
       out.push(el('rect', { x, y: bodyY, width: ductW, height: bodyH, rx: 2, fill: '#dde4e7', stroke: '#c3ced3', 'stroke-width': 0.8 }));
-      if (label) {
-        const cx = x + ductW / 2;
-        const cy = bodyY + bodyH / 2;
-        out.push(
-          el(
-            'text',
-            {
-              x: cx,
-              y: cy,
-              transform: `rotate(-90 ${cx} ${cy})`,
-              'text-anchor': 'middle',
-              'font-family': 'Arial, sans-serif',
-              'font-size': 8.5,
-              fill: '#7a8c9b',
-            },
-            esc(label),
-          ),
-        );
-      }
     };
 
     groups.forEach((group, gi) => {
@@ -485,7 +538,7 @@
             x1: divX,
             y1: bodyY - 26,
             x2: divX,
-            y2: bodyY + bodyH + footerBarH,
+            y2: bodyY + bodyH,
             stroke: '#94a3b8',
             'stroke-width': 1,
             'stroke-dasharray': '4 3',
@@ -512,7 +565,7 @@
         );
       }
 
-      drawDuct(curX, 'Кабельный короб');
+      drawDuct(curX);
       curX += ductW;
 
       group.forEach((rail) => {
@@ -571,21 +624,6 @@
               'stroke-dasharray': '4 2',
             }),
           );
-          if (exclH >= 16) {
-            out.push(
-              txt(
-                {
-                  x: rx + railColW / 2,
-                  y: exclY + Math.min(14, exclH / 2 + 3),
-                  'text-anchor': 'middle',
-                  'font-family': 'Arial, sans-serif',
-                  'font-size': 8,
-                  fill: '#9a3412',
-                },
-                `Резерв`,
-              ),
-            );
-          }
         }
 
         // Модули на рейке
@@ -594,7 +632,6 @@
         rail.items.forEach((it) => {
           const famKey = classifyItem(it);
           const fam = FAMILIES[famKey];
-          familyCounts.set(famKey, (familyCounts.get(famKey) || 0) + 1);
           const pos = Number(it.position_mm) || 0;
           const wMm = Number(it.width_mm) || 0;
           const my = bodyY + pos * scale;
@@ -630,69 +667,42 @@
           out.push(el('g', {}, inner.join('')));
         });
 
-        // Подвал рейки: полоса заполнения и цифры
-        const used = Math.round(rail.used_mm);
-        const cap = Math.round(rail.capacity_mm || usableMm);
-        const pct = cap > 0 ? Math.min(1, used / cap) : 0;
-        const barColor = pct > 0.92 ? '#dc2626' : pct > 0.75 ? '#d97706' : '#2563eb';
-        const footY = bodyY + bodyH + 10;
-        out.push(el('rect', { x: rx + 10, y: footY, width: railColW - 20, height: 6, rx: 3, fill: '#d6e0e7' }));
-        if (pct > 0) {
-          out.push(el('rect', { x: rx + 10, y: footY, width: Math.max(4, (railColW - 20) * pct), height: 6, rx: 3, fill: barColor }));
-        }
-        out.push(
-          txt(
-            {
-              x: rx + railColW / 2,
-              y: footY + 20,
-              'text-anchor': 'middle',
-              'font-family': 'Arial, sans-serif',
-              'font-size': 9.5,
-              'font-weight': '600',
-              fill: '#334155',
-            },
-            `${used} / ${cap} мм`,
-          ),
-        );
-
         curX += railColW;
-        drawDuct(curX, '');
+        drawDuct(curX);
         curX += ductW;
       });
     });
 
-    // Динамическая легенда (только присутствующие семейства)
+    // Легенда: присутствующие семейства модулей + резерв с процентом
     const legendY = shellY + shellH + 22;
-    if (o.showLegend !== false && familyCounts.size > 0) {
-      let lx = shellX + 4;
-      for (const [k, cnt] of familyCounts.entries()) {
-        const fam = FAMILIES[k];
-        const text = `${fam.label} (${cnt})`;
-        const w = text.length * 6.4 + 26;
-        if (lx + w > svgW - 12) break;
-        out.push(
-          el('rect', { x: lx, y: legendY - 10, width: 12, height: 12, rx: 2, fill: fam.fill, stroke: fam.stroke, 'stroke-width': 0.9 }),
-        );
-        out.push(txt({ x: lx + 17, y: legendY, 'font-family': 'Arial, sans-serif', 'font-size': 10.5, fill: '#334155' }, text));
-        lx += w;
-      }
-    }
-
-    // Примечание переносится, чтобы не обрезалось на узких схемах шкафов.
-    footNoteLines.forEach((line, index) => {
+    for (const item of legendLayout) {
+      const y = legendY + item.row * legendRowH;
       out.push(
-        txt(
-          {
-            x: shellX + 2,
-            y: svgH - 10 - (footNoteLines.length - 1 - index) * 12,
-            'font-family': 'Arial, sans-serif',
-            'font-size': 9.5,
-            fill: '#64748b',
-          },
-          line,
-        ),
+        item.kind === 'reserve'
+          ? el('rect', {
+              x: item.x,
+              y: y - 10,
+              width: 12,
+              height: 12,
+              rx: 2,
+              fill: 'url(#cab-excluded)',
+              stroke: '#c2410c',
+              'stroke-width': 0.9,
+              'stroke-dasharray': '3 2',
+            })
+          : el('rect', {
+              x: item.x,
+              y: y - 10,
+              width: 12,
+              height: 12,
+              rx: 2,
+              fill: item.fill,
+              stroke: item.stroke,
+              'stroke-width': 0.9,
+            }),
       );
-    });
+      out.push(txt({ x: item.x + 17, y, 'font-family': 'Arial, sans-serif', 'font-size': 10.5, fill: '#334155' }, item.text));
+    }
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(title)}">${out.join('')}</svg>`;
   }
