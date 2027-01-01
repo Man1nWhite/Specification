@@ -122,11 +122,16 @@ describe('cabinet-view', () => {
     assert.ok(!labels.includes('PS.4/24 /'), 'PS.4/24 не в верхней зоне — он на DIN-рейке');
   });
 
-  it('keeps the reserve zone label while dropping the decorative labels', () => {
+  it('keeps the reserve only in the legend while dropping the decorative labels', () => {
     const kp1 = placementFixture.controller_pairs['KP-1'];
     const svg = CV.renderCabinetSvg(kp1, { cabinet: 1 });
-    const labels = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).join(' | ');
-    assert.ok(labels.includes('Резерв'), 'зона резерва остаётся подписанной');
+    const texts = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]*>/g, ''));
+    const labels = texts.join(' | ');
+    assert.ok(
+      texts.some((t) => /^Резерв \d+%$/.test(t)),
+      'резерв с процентом остаётся в легенде',
+    );
+    assert.ok(!texts.includes('Резерв'), 'надпись «Резерв» внутри шкафа убрана');
     assert.ok(labels.includes('DIN 1'), 'названия реек на месте');
     assert.ok(!labels.includes('Оборудование шкафа'));
     assert.ok(!labels.includes('Кабельный короб'));

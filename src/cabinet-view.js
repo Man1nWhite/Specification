@@ -624,21 +624,6 @@
               'stroke-dasharray': '4 2',
             }),
           );
-          if (exclH >= 16) {
-            out.push(
-              txt(
-                {
-                  x: rx + railColW / 2,
-                  y: exclY + Math.min(14, exclH / 2 + 3),
-                  'text-anchor': 'middle',
-                  'font-family': 'Arial, sans-serif',
-                  'font-size': 8,
-                  fill: '#9a3412',
-                },
-                `Резерв`,
-              ),
-            );
-          }
         }
 
         // Модули на рейке
